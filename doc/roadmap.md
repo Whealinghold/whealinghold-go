@@ -20,6 +20,7 @@ which side it lives on, so we do not drift (see `driver/architecture.md`).
 - lexlegis laws for the loop, store, protection and keys.
 - **Accounts, phase 1** (ADR 0006): one account with several characters, roles on characters, hidden password prompt, argon2id hashing, reconnect rules, admin `/reset`, per-address connection limits, `std/accounts` and `std/login`.
 - **Driver safety and operations**: optional master applies `lib_error` (file, line, message, connection), `valid_connect` (ban hook) and `shutdown`/`valid_shutdown`; slow-apply statistics (`-slow-apply`); per-connection input flood control (`-input-rate`, `-input-burst`); idle timeout (`-idle-timeout`, `set_idle_timeout` efun); `shutdown` efun with a countdown (`-shutdown-countdown`); Prometheus `/metrics` and `/healthz` (`-metrics-addr`); error reporting to Sentry (`-tracker-dsn`). See `operations.md`.
+- **Outbound HTTP efun** (`http_request`): off by default; operator allow-list, named secrets, SSRF-safe dialer, size/time/rate limits, one log line per call. See `driver/http.md`.
 - **Client protocols** (see `driver/networking.md`): EOR/GA prompt markers (`prompt(id, text)` efun ends with `IAC EOR`, or `IAC GA` for telnet clients without EOR); NAWS (`get_option(id, "width"/"height")`, optional `resize(self, id, width, height)` apply, coalesced and flood-limited); CHARSET (raises UTF-8); MCCP2 output compression (`-mccp`, on by default); MSSP (`-mssp`, `-mud-name`, `-mssp-hostname`, `-mssp-website`, optional `mssp(self)` apply, bounded and sanitized).
 - **Client-to-lib GMCP**: optional master apply `gmcp(self, id, pkg, data)`, the `json_decode` efun, and the conventions doc `doc/contracts/gmcp.md`. The driver keeps `Core.Supports.*`.
 - **Slow-client drop and write-timeout tests** in `server` and `loop`; `ProtoLaw`, `ProtoMSSPLaw`, `ProtoFloodLaw`, `TelnetSplitLaw` and `MCCPLaw` cover the new protocol surface.
@@ -71,7 +72,7 @@ protocol beyond the MTTS screen-reader flag, so most of it is lib work and testi
 
 ## Integrations
 
-### Outbound HTTP efun
+### Outbound HTTP efun (built, see `driver/http.md`)
 A generic, async `http_request` for webhooks (Discord, Slack), issue trackers and email
 providers. Runs on a worker pool, never on the game loop. Safety rules from the start:
 
@@ -138,7 +139,7 @@ These live in `lib/`, built on the efuns above.
 
 1. Driver safety and operations: done (see Built). `valid_read` and `valid_write` wait for a file efun.
 2. The client protocol batch: done (see Built). MSDP stays optional.
-3. The outbound HTTP efun, then player bug reports with forwarding.
+3. The outbound HTTP efun: done (see Built). Next is player bug reports with forwarding.
 4. The object model, `destruct`, and the declarative builder layer.
 5. The LLM efun and the System One `decide` efun (they share their machinery), after
    the evaluation set exists.

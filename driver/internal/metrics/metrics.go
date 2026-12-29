@@ -30,6 +30,9 @@ type Set struct {
 	ApplyErrors atomic.Int64
 	CallOuts    atomic.Int64 // gauge: pending call_outs
 	WorkBusy    atomic.Int64 // Work calls refused because the pool queue was full
+	HTTPCalls   atomic.Int64 // http_request calls that ran
+	HTTPDenied  atomic.Int64 // ... refused by the host or address policy
+	HTTPFailed  atomic.Int64 // ... that ended in any error, denied ones included
 	FloodDrops  atomic.Int64 // clients disconnected for flooding
 	IdleKicks   atomic.Int64
 	BanRefusals atomic.Int64 // clients valid_connect refused
@@ -94,6 +97,9 @@ func (s Sources) Write(w io.Writer) {
 		m("wheal_store_busy_total", c, "Store calls refused because the queue was full.", s.Store.Busy())
 	}
 	m("wheal_work_busy_total", c, "Work calls refused because the pool queue was full.", set.WorkBusy.Load())
+	m("wheal_http_requests_total", c, "Outbound http_request calls that ran.", set.HTTPCalls.Load())
+	m("wheal_http_denied_total", c, "Outbound http_request calls refused by the host or address policy.", set.HTTPDenied.Load())
+	m("wheal_http_failures_total", c, "Outbound http_request calls that ended in an error, denied ones included.", set.HTTPFailed.Load())
 	m("wheal_flood_disconnects_total", c, "Clients disconnected for flooding.", set.FloodDrops.Load())
 	m("wheal_idle_disconnects_total", c, "Clients disconnected for being idle.", set.IdleKicks.Load())
 	m("wheal_refused_connections_total", c, "Clients refused by valid_connect.", set.BanRefusals.Load())

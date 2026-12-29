@@ -355,6 +355,52 @@ bind_connection(id, player)   -- the player object now gets this client's input
 bind_connection(id, nil)      -- the master gets it again
 ```
 
+## `http_request(request, obj, "method")`
+
+Call a web service, off the game loop. Later, as its own apply, the driver calls
+`obj:method(response)`. It returns nothing. **Off unless the operator turned it on**
+(`-http-allow`): otherwise it errors with `"outbound http is not configured"`.
+Details and the operator's settings are in `driver/http.md`.
+
+`request` is a table. Unknown fields are an error.
+
+- `url`: a string, or `{secret = "name"}` to use a URL the operator stored (a webhook
+  URL is itself a secret). `https` only, unless the operator allowed plain http for
+  that host. No `user:pass@`. At most 2048 bytes.
+- `method`: `GET` (default), `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`.
+- `headers`: name to value. A value is a string, or `{secret = "name", prefix = "Bearer "}`.
+  Up to 16 headers and 4096 bytes. `Authorization` is allowed only through a secret.
+  `Host`, `Cookie`, `Content-Length`, `Transfer-Encoding`, `Connection`,
+  `Accept-Encoding`, `User-Agent`, `Proxy-*` and `X-Forwarded-*` are refused.
+- `body`: a string, not with `GET` or `HEAD`; the operator sets the size limit.
+
+`response` is `{status, headers, body, err}`. On success `err` is `nil`, `status` is the
+HTTP status (a 3xx is returned as it is: redirects are not followed), `headers` holds
+only a short list of safe headers with lower-case names (`content-type`, `retry-after`,
+`etag`, `date` and a few more) and `body` is the whole body, or the call fails: a
+body over the limit is an error, never a cut-off. On failure `status` is `0`, `body` is
+`""` and `err` is a fixed sentence such as `"denied: host not allowed"`,
+`"denied: address not allowed"`, `"rate limited"`, `"busy"`, `"failed: timeout"`,
+`"failed: response is too big"` or `"bad request: ..."`. `err` never holds a URL, a header
+or a secret, and the driver hides a secret that a server echoes back.
+
+- Errors raised at once: bad arguments, `obj` has no `method`, HTTP is not configured,
+  `"busy"` when the queue is full, or the call is made from inside a `valid_*` hook.
+  A secret name the operator never defined is not an error here: it shows up as
+  `err = "bad request: unknown secret"` in the response.
+- The lib cannot read a secret, and no secret reaches a log, an error or the response.
+- At shutdown queued requests are dropped and running ones cancelled. The callback is
+  then not called.
+
+```lua
+http_request({
+  url = {secret = "discord_webhook"}, method = "POST",
+  headers = {["Content-Type"] = "application/json"},
+  body = '{"content": "The boss was slain."}',
+}, self, "posted")
+function Reporter:posted(res) if res.err then log("webhook: " .. res.err) end end
+```
+
 ## Planned
 
 The `idp_*` family is specified in `accounts.md` (phase 2). It is not built yet.

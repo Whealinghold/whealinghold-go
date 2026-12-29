@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Whealinghold/whealinghold-go/driver/internal/httpx"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/render"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/sched"
@@ -69,6 +70,8 @@ type Config struct {
 	Countdown time.Duration
 	// Metrics gets the loop's counters and heartbeat. Nil means a private set nobody reads.
 	Metrics *metrics.Set
+	// HTTP sends the lib's http_request calls. Nil means the efun fails: not configured.
+	HTTP *httpx.Client
 	// MSSP receives the server status snapshot (see mssp.go). Nil means MSSP is off.
 	MSSP *server.MSSP
 	// MSSPVars are the fixed MSSP variables (NAME, and HOSTNAME, WEBSITE if set). The
@@ -340,6 +343,7 @@ type game struct {
 	ctx    context.Context
 	loaded chan func() error // finished loads and Work results, to run as applies
 	work   chan workItem     // queued Work, taken by the pool
+	httpq  chan httpJob      // queued http_request calls (http.go)
 
 	started   time.Time        // for MSSP UPTIME
 	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
@@ -355,6 +359,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	}
 	g := &game{cfg: cfg, sched: sched.New(maxCallOuts), conns: make(map[vm.ConnID]*client),
 		ctx: ctx, loaded: make(chan func() error, maxLoaded), work: make(chan workItem, workQueue)}
+	g.initHTTP() // before the runtime exists: its efuns may queue calls at once
 	rt, err := newRuntime(g)
 	if err != nil {
 		return err
@@ -372,6 +377,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	for range workers {
 		pool.Go(g.workLoop)
 	}
+	g.startHTTP(&pool)
 	if c, ok := rt.(io.Closer); ok {
 		defer c.Close()
 	}

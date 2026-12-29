@@ -79,6 +79,11 @@ func run(cfg config.Config) int {
 	}
 
 	set := metrics.NewSet()
+	web, err := newHTTP(cfg, set)
+	if err != nil {
+		slog.Error("bad outbound http settings", "err", err)
+		return 2
+	}
 	var flood *server.Flood
 	if cfg.InputRate > 0 {
 		flood = &server.Flood{Rate: cfg.InputRate, Burst: cfg.InputBurst, Kicks: &set.FloodDrops}
@@ -163,7 +168,7 @@ func run(cfg config.Config) int {
 	// The game loop runs on this goroutine.
 	runErr := loop.Run(ctx, events, loop.Config{
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
-		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, MSSP: opts.MSSP, MSSPVars: mssp,
+		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
 		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, Stats: stats,
 	}))

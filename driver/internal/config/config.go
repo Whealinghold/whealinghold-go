@@ -51,7 +51,14 @@ type Config struct {
 	MSSP                        bool // answer MSSP (MUD server status) requests
 	MudName, MSSPHost, MSSPSite string
 
-	LogFormat string // "json" or anything else for readable text
+	// Outbound HTTP for the http_request efun (doc/driver/http.md). Empty HTTPAllow is off.
+	// The lists are comma-separated; main parses them (the syntax lives in httpx).
+	HTTPAllow, HTTPAllowIP, HTTPSecrets string
+	HTTPTimeout                         time.Duration
+	HTTPMaxRequest, HTTPMaxResponse     int64 // bytes
+	HTTPConcurrency, HTTPBurst          int
+	HTTPRate                            float64 // calls per second per host
+	LogFormat                           string  // "json" or anything else for readable text
 }
 
 // Bounds, in one place so Validate and the help text agree.
@@ -105,6 +112,16 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 	l.str(&c.MudName, "mud-name", "MUD_NAME", "Wheal", "the game's name in the MSSP status (NAME)")
 	l.str(&c.MSSPHost, "mssp-hostname", "MSSP_HOSTNAME", "", "public host name for the MSSP status (HOSTNAME); empty means not sent")
 	l.str(&c.MSSPSite, "mssp-website", "MSSP_WEBSITE", "", "web site for the MSSP status (WEBSITE); empty means not sent")
+
+	l.str(&c.HTTPAllow, "http-allow", "HTTP_ALLOW", "", "hosts http_request may call, comma-separated: host, *.suffix, optional :port, optional http:// prefix to allow plain http for it; empty means off")
+	l.str(&c.HTTPAllowIP, "http-allow-ip", "HTTP_ALLOW_IP", "", "private or local addresses or CIDR ranges http_request may reach, comma-separated; all others of those kinds stay blocked")
+	l.str(&c.HTTPSecrets, "http-secrets", "HTTP_SECRETS", "", "secrets the lib may use by name, comma-separated name=env:VAR or name=file:PATH; the lib never sees the value")
+	l.dur(&c.HTTPTimeout, "http-timeout", "HTTP_TIMEOUT", 10*time.Second, "time limit of one http_request, from 100ms to 2m")
+	l.i64(&c.HTTPMaxRequest, "http-max-request", "HTTP_MAX_REQUEST", 64<<10, "largest http_request body, in bytes, up to 1048576")
+	l.i64(&c.HTTPMaxResponse, "http-max-response", "HTTP_MAX_RESPONSE", 1<<20, "largest response body, in bytes, from 1024 to 16777216; a bigger one is an error")
+	l.int(&c.HTTPConcurrency, "http-concurrency", "HTTP_CONCURRENCY", 4, "http_request calls in flight at once, from 1 to 32")
+	l.float(&c.HTTPRate, "http-rate", "HTTP_RATE", 1, "http_request calls per second to one host, kept over time, from 0.01 to 100")
+	l.int(&c.HTTPBurst, "http-burst", "HTTP_BURST", 5, "http_request calls at once to one host before -http-rate applies, from 1 to 1000")
 
 	if err := l.fs.Parse(args); err != nil {
 		return Config{}, err // ErrHelp, or a bad flag that the FlagSet already printed
@@ -161,6 +178,24 @@ func (c Config) Validate() error {
 	}
 	if c.MudName == "" || len(c.MudName) > MaxMSSPText || len(c.MSSPHost) > MaxMSSPText || len(c.MSSPSite) > MaxMSSPText {
 		bad("-mud-name must not be empty, and it and -mssp-hostname and -mssp-website must be at most %d bytes", MaxMSSPText)
+	}
+	if c.HTTPTimeout < 100*time.Millisecond || c.HTTPTimeout > 2*time.Minute {
+		bad("-http-timeout %v must be from 100ms to 2m", c.HTTPTimeout)
+	}
+	if c.HTTPMaxRequest < 0 || c.HTTPMaxRequest > 1<<20 {
+		bad("-http-max-request %d must be from 0 to 1048576", c.HTTPMaxRequest)
+	}
+	if c.HTTPMaxResponse < 1024 || c.HTTPMaxResponse > 16<<20 {
+		bad("-http-max-response %d must be from 1024 to 16777216", c.HTTPMaxResponse)
+	}
+	if c.HTTPConcurrency < 1 || c.HTTPConcurrency > 32 {
+		bad("-http-concurrency %d must be from 1 to 32", c.HTTPConcurrency)
+	}
+	if !(c.HTTPRate >= 0.01 && c.HTTPRate <= 100) || c.HTTPBurst < 1 || c.HTTPBurst > 1000 { // the form catches NaN
+		bad("-http-rate must be from 0.01 to 100 and -http-burst from 1 to 1000 (rate %v, burst %d)", c.HTTPRate, c.HTTPBurst)
+	}
+	if c.HTTPAllow == "" && (c.HTTPSecrets != "" || c.HTTPAllowIP != "") {
+		bad("-http-secrets and -http-allow-ip need -http-allow")
 	}
 	return errors.Join(errs...)
 }

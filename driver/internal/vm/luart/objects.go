@@ -182,6 +182,7 @@ func (r *Runtime) registerEfuns() {
 		},
 	}
 	r.registerAccountEfuns(efuns)
+	r.registerHTTPEfuns(efuns)
 	for name, fn := range efuns {
 		r.L.SetGlobal(name, r.L.NewFunction(fn))
 	}

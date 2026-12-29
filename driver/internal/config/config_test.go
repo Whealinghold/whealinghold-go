@@ -27,6 +27,7 @@ func TestDefaults(t *testing.T) {
 		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024,
 		MCCP: true, MSSP: true, MudName: "Wheal",
 		InputRate: 10, InputBurst: 30, ShutdownCountdown: 10 * time.Second,
+		HTTPTimeout: 10 * time.Second, HTTPMaxRequest: 64 << 10, HTTPMaxResponse: 1 << 20, HTTPConcurrency: 4, HTTPRate: 1, HTTPBurst: 5,
 	}
 	if c != want {
 		t.Errorf("defaults:\n got %+v\nwant %+v", c, want)
@@ -169,6 +170,23 @@ func TestMetricsListenAddr(t *testing.T) {
 	for in, want := range map[string]string{":9100": "127.0.0.1:9100", "0.0.0.0:9100": "0.0.0.0:9100", "": ""} {
 		if got := (Config{MetricsAddr: in}).MetricsListenAddr(); got != want {
 			t.Errorf("MetricsListenAddr(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHTTPSettings(t *testing.T) {
+	c, err := load(t, []string{"-http-allow", "api.test", "-http-secrets", "a=env:A"}, map[string]string{"HTTP_RATE": "2.5", "HTTP_CONCURRENCY": "8"})
+	if err != nil || c.HTTPAllow != "api.test" || c.HTTPSecrets != "a=env:A" || c.HTTPRate != 2.5 || c.HTTPConcurrency != 8 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, args := range [][]string{
+		{"-http-secrets", "a=env:A"}, {"-http-allow-ip", "10.0.0.1"}, // need -http-allow
+		{"-http-timeout", "1ms"}, {"-http-timeout", "3m"}, {"-http-max-request", "-1"}, {"-http-max-request", "2000000"},
+		{"-http-max-response", "10"}, {"-http-max-response", "99999999"}, {"-http-concurrency", "0"}, {"-http-concurrency", "33"},
+		{"-http-rate", "0"}, {"-http-rate", "NaN"}, {"-http-rate", "101"}, {"-http-burst", "0"},
+	} {
+		if _, err := load(t, args, nil); err == nil {
+			t.Errorf("%v accepted", args)
 		}
 	}
 }
