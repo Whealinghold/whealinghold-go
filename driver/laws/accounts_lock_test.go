@@ -248,6 +248,16 @@ func (l *AccountsLockLaw) Actions() []lexlegis.ActionDef {
 			}
 			return nil
 		}),
+		// A stranger locks the staff name from one address, then the owner logs in from another.
+		// A fixed action so the case is reached on every run, not only on a lucky seed.
+		lexlegis.Action("owner", lexlegis.Inputs{lexlegis.In("addr", gen.Int(0, 2))}, func(a int) error {
+			for range 3 {
+				if err := l.attempt(a, "root", false); err != nil {
+					return err
+				}
+			}
+			return l.attempt((a+1)%3, "root", true)
+		}),
 		lexlegis.Action("lock", lexlegis.Inputs{}, func() error {
 			if err := l.admin("/lock pat spam {red}", "Locked account 'pat'"); err != nil {
 				return err
