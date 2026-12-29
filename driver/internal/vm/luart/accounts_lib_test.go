@@ -51,6 +51,7 @@ type world struct {
 	works   int // Work calls so far
 	workErr error
 	open    map[vm.ConnID]bool
+	opts    map[string]string // output options to report instead of "off" (world_test.go)
 }
 
 // newWorld copies lib/ to a temp dir, adds files (name -> source) and a
@@ -82,8 +83,13 @@ func newWorld(t *testing.T, cfg string, files map[string]string) *world {
 
 // vm.Host
 
-func (w *world) Send(id vm.ConnID, text string)           { w.sent[id] += text }
-func (w *world) Option(vm.ConnID, string) (string, error) { return "off", nil }
+func (w *world) Send(id vm.ConnID, text string) { w.sent[id] += text }
+func (w *world) Option(_ vm.ConnID, n string) (string, error) {
+	if v, ok := w.opts[n]; ok {
+		return v, nil
+	}
+	return "off", nil
+}
 func (w *world) SetOption(_ vm.ConnID, n, _ string) error {
 	if n == "bad" {
 		return errors.New("unknown option")
@@ -1077,7 +1083,7 @@ func TestBuilderCannotCloneTheService(t *testing.T) {
 			}
 			return w.rt.L.CallByParam(lua.P{Fn: w.rt.L.GetField(class, fn), Protect: true}, class, lua.LNumber(99))
 		})
-		if err == nil || !strings.Contains(err.Error(), "not the accounts service") && !strings.Contains(err.Error(), "not a login object") {
+		if err == nil || !strings.Contains(err.Error(), "not the accounts service") && !strings.Contains(err.Error(), "not a login object") && !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%s: %v", fn, err)
 		}
 	}

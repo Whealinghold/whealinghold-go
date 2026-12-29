@@ -77,14 +77,12 @@ func (r *Runtime) registerAccountEfuns(efuns map[string]lua.LGFunction) {
 	}
 	efuns["bind_connection"] = func(ls *lua.LState) int {
 		id := vm.ConnID(ls.CheckInt64(1))
-		switch v := ls.Get(2).(type) {
-		case *lua.LNilType:
+		if ls.Get(2) == lua.LNil {
 			delete(r.bound, id)
-		case *lua.LTable:
-			r.bound[id] = v
-		default:
-			ls.ArgError(2, "table or nil expected")
+			return 0
 		}
+		obj, _ := r.checkObject(ls, 2)
+		r.bound[id] = obj
 		return 0
 	}
 }

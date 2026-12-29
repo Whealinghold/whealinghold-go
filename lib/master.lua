@@ -2,6 +2,7 @@
 -- Keep state in fields of self, not in file-level locals: a reload (update)
 -- replaces the code but keeps the object, so fields survive and locals do not.
 local Master = {}
+local Cmd = load_object("std/cmd")
 
 function Master:create()
   self.players = {} -- connection id -> player object (characters being played)
@@ -14,11 +15,22 @@ function Master:create()
   self.bugs = clone_object("std/bugs")
   self.bugs.master, self.bugs.accounts = self, self.accounts
   self.bugs:boot()
+  -- The world: rooms, items and where players start (std/world.lua; settings in config/world.lua).
+  self.world = get_object("std/world")
+  self.world:boot()
+end
+
+-- Builder files get room { }, item { } and npc { } (std/prelude.lua). The lib itself gets none.
+function Master:prelude(path)
+  if path:match("^std/") or path:match("^config/") then return nil end
+  return load_object("std/prelude").env(path)
 end
 
 -- Tell everyone.
 function Master:say(text)
-  for _, p in pairs(self.players) do p:tell(text) end
+  for _, p in pairs(self.players) do
+    if objectp(p) then p:tell(text) end
+  end
 end
 
 -- Returning a login object makes the driver send this connection's input and
@@ -32,7 +44,7 @@ end
 -- True if some connection other than id is already playing this character (a takeover).
 local function elsewhere(self, id, name)
   for oid, q in pairs(self.players) do
-    if oid ~= id and q:name() == name then return true end
+    if oid ~= id and objectp(q) and q:name() == name then return true end
   end
   return false
 end
@@ -45,6 +57,7 @@ function Master:enter(id, name, role)
   p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
   if not took then self:say("* " .. p:name() .. " joined\n") end -- a takeover is not a join
   self.bugs:greet(id, name) -- reports closed while the player was away
+  p:enter_world() -- the saved room and belongings arrive, then the player is placed and looks
 end
 
 -- "/set colour 256", "/set utf8 on", "/set reader on", or "/set" to list.
@@ -66,7 +79,7 @@ end
 function Master:map(p)
   local sent = gmcp(p.id, "Room.Info", {num = 1, name = "The Start", x = 0, y = 0, z = 0, exits = {n = 2}})
   p:tell(sent and "Map position sent to your client.\n"
-              or "You are at The Start. {visual}[map]{/visual}\n")
+              or "You are at The Start. {visual}[map]{/visual}{reader}No map is drawn for your client.{/reader}\n")
 end
 
 -- Persistence policy (doc/contracts/master-object.md). The driver passes the
@@ -84,7 +97,25 @@ local PROTECTED = {
   ["name/"] = "std/accounts.lua",
   ["audit/"] = "std/accounts.lua",
   ["bug/"] = "std/bugs.lua", -- player bug reports
+  ["world/"] = "std/world.lua", -- room floors
 }
+
+-- Programs that only one file may make. valid_clone covers clone_object and get_object, so a
+-- builder cannot make a player and call its setup as an admin. Value: the file that may.
+local MAKERS = {
+  ["std/player"] = "master.lua", ["std/accounts"] = "master.lua", ["std/bugs"] = "master.lua",
+  ["std/world"] = "master.lua", ["std/login"] = "std/accounts.lua",
+}
+Master.valid_clone = function(_, caller, path)
+  local owner = MAKERS[path]
+  -- The accounts service also makes its own short-lived request objects.
+  return owner == nil or owner == caller or (path == "std/accounts" and caller == "std/accounts.lua")
+end
+-- Objects of those programs are destroyed only by the master.
+Master.valid_destruct = function(_, caller, obj)
+  local owner = MAKERS[object_path(obj)]
+  return owner == nil or caller == "master.lua"
+end
 
 local function allowed(caller, key)
   for prefix, owner in pairs(PROTECTED) do
@@ -132,6 +163,9 @@ function Master:input(id, line)
   if line == "/saved" then return p:saved() end
   local args = line:match("^/set%s*(.*)$")
   if args then return self:set(p, args) end
+  -- A leading ' is chat, never a command ("'get lost" says "get lost").
+  local quoted = line:match("^'%s*(.+)$")
+  if quoted then line = quoted elseif Cmd.run(p, line) then return end -- look, go, get, drop, inventory (std/cmd.lua)
   -- Player text is untrusted: escape it so it cannot inject markup.
   self:say(p:name() .. ": " .. escape(line) .. "\n")
 end
@@ -139,10 +173,12 @@ end
 function Master:disconnect(id)
   local p = self.players[id]
   if not p then return end
-  remove_call_outs(p) -- nothing may fire for a player who has gone
+  local name = p:name()
+  p:save() -- before remove(): the carried items are destroyed with the player
   self.accounts:left(id)
   self.players[id] = nil
-  if not elsewhere(self, id, p:name()) then self:say("* " .. p:name() .. " left\n") end
+  destruct(p) -- cancels its call_outs and gives its connection back
+  if not elsewhere(self, id, name) then self:say("* " .. name .. " left\n") end
 end
 
 -- An apply failed. The bug service keeps a ring of recent errors and may file a
@@ -161,6 +197,18 @@ end
 function Master:save_failed(key, reason)
   log("save failed: " .. key .. " (" .. reason .. ")")
   self.bugs:save_failed(key, reason) -- retries its own records
+  self.world:save_failed(key) -- and the world its room floors
 end
+
+-- Last call before the driver stops: write what is still waiting.
+function Master:shutdown(left)
+  if left ~= 0 then return end
+  self.world:flush()
+  for _, p in pairs(self.players) do
+    if objectp(p) then p:save() end
+  end
+end
+
+load_object("std/prompt").hook(Master) -- /prompt and the prompt line (std/prompt.lua)
 
 return Master

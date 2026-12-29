@@ -13,7 +13,7 @@ doc/
     gmcp.md              GMCP packages, JSON shapes, naming, limits, client messages
     accounts.md          accounts, characters, login, admin reset (phase 1 built)
     bugs.md              player bug reports: keys, lifecycle, forwarding (built)
-    object-model.md      object lifecycle: load, clone, destruct, environment, inventory
+    object-model.md      object lifecycle: clone, blueprint, destruct, environment, inventory, saving and rebuild, decisions (designed)
     lib-layout.md        required lib paths and file conventions
   driver/                how the driver works inside
     architecture.md      packages, goroutines, the single-threaded game loop
@@ -30,6 +30,7 @@ doc/
     accounts.md          the standard accounts lib: settings, /quit, /reset, override points
     bugs.md              /bug /typo /idea and /bugs: wizard and operator guide (built)
     traits.md            traits (`uses`) and the persistent-state trait
+    objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
     0001-own-language.md        superseded by 0003
@@ -41,6 +42,7 @@ doc/
     0007-declarative-builder-code.md
     0008-llm-access.md
     0009-system-one-decision-models.md
+    0010-object-model.md        driver owns identity and containment, lib owns policy
 ```
 
 ## Rules

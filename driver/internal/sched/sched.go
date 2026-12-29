@@ -18,7 +18,7 @@ var ErrFull = errors.New("too many pending call_outs")
 type entry struct {
 	due   time.Time
 	id    int64
-	owner vm.ConnID
+	owner vm.ConnID // a connection, not an object: luart indexes call_outs by object itself (doc/contracts/object-model.md)
 	fn    func() error
 	index int // position in the heap, for Remove
 }

@@ -366,10 +366,33 @@ function E:probe()
 end
 return E`
 
+// quietWorld makes the start room say nothing, so a law about accounts, chat or bug reports sees
+// only its own text. The world itself is tested in luart/world_test.go.
+func quietWorld(dir string) error {
+	files := map[string]string{
+		"config/world.lua": `return { start = "quiet" }`,
+		"quiet.lua": `local Q = setmetatable({ name = "an unknown place", no_persist = true }, { __index = inherit("std/room") })
+function Q:describe() return "" end
+function Q:tell_room() end
+function Q:_enter() end
+function Q:_leave() end
+return Q`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // accLib copies the real lib, and wraps its account settings so the builder file runs.
 func accLib(t *testing.T, cfg accCfg) string {
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../lib")); err != nil {
+		t.Fatal(err)
+	}
+	if err := quietWorld(dir); err != nil {
 		t.Fatal(err)
 	}
 	src := cfg.configSrc

@@ -1,0 +1,225 @@
+---@meta
+-- Type stubs for the driver's efuns. Never loaded by the driver: they exist
+-- for the Lua language server. doc/contracts/efuns.md is the source of truth;
+-- TestEfunStubs fails when this file and that document or the runtime differ.
+
+---@alias ConnID integer a connection id the driver passed to an apply
+---@alias Obj table a lib object (a table)
+
+---Queue markup text for client `id`.
+---@param id ConnID
+---@param text string markup; run player-written text through `escape` first
+function send(id, text) end
+
+---Make text safe to embed in markup (every `{` is doubled).
+---@param text string
+---@return string
+function escape(text) end
+
+---Read an output option or a read-only client fact (`colour`, `utf8`, `reader`, `gmcp`, `mtts_reader`, `width`, `height`).
+---@param id ConnID
+---@param name string
+---@return string|integer
+function get_option(id, name) end
+
+---Change how output is rendered for client `id`. Raises on an unknown option or bad value.
+---@param id ConnID
+---@param name "colour"|"utf8"|"reader"
+---@param value string
+function set_option(id, name, value) end
+
+---Like `send`, then end the prompt line with EOR or GA.
+---@param id ConnID
+---@param text string markup
+function prompt(id, text) end
+
+---Decode JSON text (at most 64 KiB, 16 levels). Returns `nil, message` on failure.
+---@param text string
+---@return any value
+---@return string? err
+function json_decode(text) end
+
+---Send a GMCP package to client `id`.
+---@param id ConnID
+---@param package string
+---@param value any string, number, boolean, nil or table
+function gmcp(id, package, value) end
+
+---Later, call `obj:method(...)` as its own apply. Returns a handle.
+---@param obj Obj
+---@param method string
+---@param seconds number
+---@param ... any
+---@return integer handle
+function call_out(obj, method, seconds, ...) end
+
+---Cancel a pending call_out that the calling file scheduled. True if it was still pending.
+---@param handle integer
+---@return boolean
+function remove_call_out(handle) end
+
+---Cancel the pending call_outs on `obj` that the calling file scheduled. Returns how many.
+---@param obj Obj
+---@return integer
+function remove_call_outs(obj) end
+
+---Save `table` under `key`; the write happens later, off the game loop.
+---@param key string
+---@param table table
+function save_object(key, table) end
+
+---Load the document under `key` and call `obj:method(doc)`.
+---@param key string
+---@param obj Obj
+---@param method string
+function restore_object(key, obj, method) end
+
+---List the keys under `prefix` and call `obj:method(keys)`.
+---@param prefix string
+---@param obj Obj
+---@param method string
+function list_objects(prefix, obj, method) end
+
+---Load the program at `path` and return its class table.
+---@param path string relative to the lib root
+---@return table class
+function load_object(path) end
+
+---Same as `load_object`, named for how it is used.
+---@param path string relative to the lib root
+---@return table class
+function inherit(path) end
+
+---Make a new object of a program; calls its `create()`.
+---@param path string
+---@return Obj
+function clone_object(path) end
+
+---The program path `clone_object` made `obj` from, or nil.
+---@param obj Obj
+---@return string?
+function object_path(obj) end
+
+---The lib file whose code called `clone_object` for `obj`, or nil.
+---@param obj Obj
+---@return string?
+function object_maker(obj) end
+
+---The program's one blueprint, made on first use (`create()` runs once).
+---@param path string
+---@return Obj
+function get_object(path) end
+
+---The blueprint of a program if it is loaded, else nil. Never loads.
+---@param path string
+---@return Obj?
+function find_object(path) end
+
+---True only for an object the driver made that is not destructed.
+---@param x any
+---@return boolean
+function objectp(x) end
+
+---`"path"` for a blueprint, `"path#serial"` for a clone. For logs, never for keys.
+---@param obj Obj
+---@return string
+function object_name(obj) end
+
+---True if the lib has a program file for `path`.
+---@param path string
+---@return boolean
+function has_program(path) end
+
+---Destroy an object: runs `remove()`, moves its contents out, then wipes it.
+---@param obj Obj
+---@return boolean
+function destruct(obj) end
+
+---The object that holds `obj`, or nil.
+---@param obj Obj
+---@return Obj?
+function environment(obj) end
+
+---A new array of what `obj` holds, in arrival order.
+---@param obj Obj
+---@return Obj[]
+function all_inventory(obj) end
+
+---Put `obj` into `dest` (nil is nowhere). Returns true, or false and a reason (`loop`, `full`, `deep`, `dying`).
+---@param obj Obj
+---@param dest Obj?
+---@return boolean ok
+---@return string? reason
+function move_object(obj, dest) end
+
+---Reload a program in place; live objects see the change.
+---@param path string
+function update(path) end
+
+---Write a line to the driver log.
+---@param text string
+function log(text) end
+
+---Ask client `id` for a hidden line, then call `obj:method(line)`.
+---@param id ConnID
+---@param prompt string
+---@param obj Obj
+---@param method string
+function read_secret(id, prompt, obj, method) end
+
+---Hash a password; calls `obj:method(hash)` later.
+---@param secret string
+---@param obj Obj
+---@param method string
+function hash_password(secret, obj, method) end
+
+---Check a password against a hash; calls `obj:method(ok)` later.
+---@param secret string
+---@param hash string
+---@param obj Obj
+---@param method string
+function check_password(secret, hash, obj, method) end
+
+---`n` (8 to 64) random bytes as lower-case hex.
+---@param n integer
+---@return string
+function random_secret(n) end
+
+---SHA-256 of `text` as lower-case hex. Not for passwords.
+---@param text string
+---@return string
+function digest(text) end
+
+---Send `text` (markup) to connection `id`, then close it.
+---@param id ConnID
+---@param text string
+function kick(id, text) end
+
+---The client's address without the port, or nil if gone. Personal data.
+---@param id ConnID
+---@return string?
+function peer_address(id) end
+
+---Start a graceful stop in `seconds` (0 to 3600, default 0). Needs `valid_shutdown`.
+---@param seconds? integer
+function shutdown(seconds) end
+
+---Drop a connection after `seconds` without input (0 turns the check off, else 10 to 86400).
+---@param id ConnID
+---@param seconds integer
+function set_idle_timeout(id, seconds) end
+
+---The current unix time in seconds.
+---@return integer
+function time() end
+
+---Hand connection `id` to `obj` (nil gives it back to the master).
+---@param id ConnID
+---@param obj Obj?
+function bind_connection(id, obj) end
+
+---Outbound HTTP request; calls `obj:method(result)` later. Off unless the operator allows it.
+---@param request table see doc/driver/http.md
+---@param obj Obj
+---@param method string
+function http_request(request, obj, method) end

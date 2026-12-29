@@ -448,7 +448,7 @@ return M
 	if len(rec.outs) != 3 || rec.delays[0] != 1500*time.Millisecond || rec.delays[1] != 0 || rec.delays[2] != 365*24*time.Hour {
 		t.Fatalf("scheduled %d calls, delays %v", len(rec.outs), rec.delays)
 	}
-	for _, s := range []string{"h=1|", `no method "nope"`, "finite number", "table expected", "at most 16"} {
+	for _, s := range []string{"h=1|", `no method "nope"`, "finite number", "live object expected", "at most 16"} {
 		if !strings.Contains(rec.sent[1], s) {
 			t.Errorf("output %q missing %q", rec.sent[1], s)
 		}

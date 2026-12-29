@@ -1,6 +1,6 @@
 # Efuns: functions the lib calls on the driver
 
-Registered as Lua globals in `driver/internal/vm/luart/objects.go`. Keep this file
+Registered as Lua globals in `driver/internal/vm/luart/objects.go` and `objmodel.go`. Keep this file
 and that list in step. Efuns run on the game loop goroutine, inside an apply.
 They never block and never call back into the lib (runtime.md, rules 4 and 5).
 On an error, an efun raises a Lua error. The lib can catch it with `pcall`, or it
@@ -88,7 +88,8 @@ if not v then return end
 Sends structured data to client `id` (see `doc/driver/networking.md`). `value`
 is a string, number, boolean, `nil` or table, encoded as JSON. A table with keys
 `1..n` is an array; any other table is an object (an empty one is `{}`). Object
-keys must be strings, functions are errors, and nesting stops at 16 levels.
+keys must be strings, functions and objects (registered handles) are errors, and
+nesting stops at 16 levels.
 
 Returns `true` if sent. Returns `false` if the client has no GMCP or did not ask
 for `package`, so the lib can send text instead. Errors: a bad package name, a
@@ -113,19 +114,23 @@ method is looked up when the call runs, not when it is scheduled, so an
 defined with, which is why the driver does not accept one.)
 
 - `remove_call_out(handle)` cancels one call. It returns `true` if it was still
-  pending.
-- `remove_call_outs(obj)` cancels every pending call on `obj` and returns how
-  many. Call it when an object goes away. The sample lib does it when a player
-  disconnects.
+  pending. Only the lib file that scheduled a call can cancel it: from any other
+  file it returns `false` and changes nothing, so builder code cannot stop the
+  lib's timers.
+- `remove_call_outs(obj)` cancels the pending calls on `obj` that the calling
+  file scheduled and returns how many. `obj` must be a live object. `destruct` does this for you.
 - The method runs under the same time limit as any apply. If it errors, or the
   object no longer has the method, the error is logged and the call is dropped.
   A call never repeats by itself.
 - Calls run in due order, and equal times in the order scheduled. A call added
   while others run waits for the next round, so a method that calls
   `call_out(self, "me", 0)` cannot starve the network.
+- `obj` must be a live object (see `objectp`). Destructing an object cancels its
+  pending calls, and a call that still arrives for a destructed object is dropped.
+  At most 256 pending calls per object.
 - Errors: the object has no such method now (this catches typos at once), `obj` is
-  not a table, a bad delay (NaN or infinite), more than 16 arguments, or too many
-  pending calls (100000).
+  not a live object, a bad delay (NaN or infinite), more than 16 arguments, or too many
+  pending calls (256 on one object, 100000 in all).
 - Arguments are held until the call runs, so do not pass large tables you could
   pass by id instead.
 
@@ -139,7 +144,8 @@ remove_call_outs(player)                         -- or: forget all of them
 
 Save `table` under `key` and return at once. The write happens later, off the game
 loop. Raises an error if the key is bad (`doc/driver/persistence.md`, "Keys and
-values"), the table cannot be encoded as JSON or is over 1 MiB, the master's
+values"), the table cannot be encoded as JSON or is over 1 MiB, or holds an object
+(`save_object: value.items[2] is an object; save its path or id`), the master's
 `valid_save` hook refuses, the write queue is full, or persistence is not
 configured. If the database fails later, the driver logs it and calls the master's optional
 `save_failed(key, reason)` apply (`doc/contracts/applies.md`).
@@ -204,26 +210,114 @@ local Player = setmetatable({}, {__index = Living})
 ## `clone_object(path)`
 
 Make a new object of the program at `path` and call its `create()` if it has
-one. Returns the object. Loads the program first if needed. Errors as for
-`load_object`, plus any error raised by `create()`.
+one. Returns the object. Loads the program first if needed. The driver records
+the program path and the calling file (`object_path`, `object_maker`).
+
+- The master's optional `valid_clone(self, caller, path)` is asked first. No hook
+  means yes. `false`, `nil`, any other value or an error means no, and the call
+  raises. The hook may not clone, destruct, move, save or restore.
+- `create()` runs inside the caller's apply, under its time limit. If it raises
+  or times out, the half-made object is unregistered and the error propagates, so
+  no half-built object survives. `create` and `remove` may nest 16 deep
+  (`apply nesting too deep`).
+- At most `-max-objects` live objects (a soft cap: dropped clones leave the count
+  after a garbage collection): `too many objects (100000); most are std/item`.
+- The master cannot be cloned after boot. Other errors are those of `load_object`.
 
 ```lua
 local p = clone_object("std/player")
 ```
 
+## `get_object(path)`
+
+The one object (the *blueprint*) of a program: made on the first call (`create()`
+runs once), the same table after that. Rooms and services are blueprints; items and
+NPCs are clones. Same checks and caps as `clone_object`, including `valid_clone`.
+A failed load or `create()` caches nothing: the next call tries again. A program
+whose `create()` is still running that is asked for again raises
+`blueprint cycle: a -> b -> a`. `destruct` forgets the blueprint, so the next call
+makes a fresh one. `update` keeps it, with its identity and fields.
+
+## `find_object(path)`
+
+The blueprint of `path` if it is loaded, else `nil`. Never loads anything.
+
+## `objectp(x)`
+
+`true` only for an object the driver made that has not been destructed. `false` for
+a destructed object, a forged `setmetatable({}, Class)`, a class table, and any
+other value. Never raises. This is the one liveness test: do not test a handle by
+its fields.
+
+## `object_name(obj)`
+
+`"path"` for a blueprint, `"path#serial"` for a clone, for logs and messages. Never
+build a key from it. Works on a destructed object. Raises for a non-object.
+
+## `has_program(path)`
+
+`true` if the lib has a program file for `path` (a regular file inside the lib
+root). It reveals nothing `load_object` would not. Use it to check exits.
+
+## `destruct(obj)`
+
+Destroy an object. Returns `true`, or `false` if `obj` is not a live object or is
+already being destructed. Raises for the master, and when the master's
+`valid_destruct(self, caller, obj)` refuses (same rules as `valid_clone`).
+
+1. The object is marked dying, and its optional `remove(self)` runs, in the same
+   apply and time limit. A `remove` that errors or times out is logged and
+   teardown goes on, so a broken object can still be destructed. While dying,
+   `move_object` into it returns `false, "dying"`.
+2. Teardown runs in Go and cannot fail half way: remaining contents move to the
+   object's environment (appended, not capped), or to nowhere; the object leaves
+   its environment; its call_outs are removed; a connection bound to it is given
+   back (as `bind_connection(id, nil)`); a blueprint is forgotten; all its fields
+   are cleared and it becomes a tombstone.
+
+The wipe is immediate: after `destruct(self)` a method must not touch `self`.
+Reading or writing a field of a tombstone raises `destructed object std/item#41`,
+`tostring` gives `<destructed std/item#41>`, and `setmetatable` on it fails.
+Callbacks that arrive for a destructed object (`restore_object`, `list_objects`,
+`hash_password`, `http_request`, `read_secret`, `call_out`) are dropped with a debug
+log.
+
+## `environment(obj)`
+
+The object that holds `obj`, or `nil`. `obj` must be a live object.
+
+## `all_inventory(obj)`
+
+A new array of the objects `obj` holds, in arrival order (at most `-max-contents`).
+Changing it changes nothing, so destructing while iterating is safe.
+
+## `move_object(obj, dest)`
+
+Put `obj` into `dest` (`nil` means nowhere). Returns `true`, or `false, reason`.
+Nothing changes on failure; no applies run (the lib does vetoes and notices, see
+`doc/contracts/object-model.md`).
+
+- Raises for misuse: `obj` or `dest` is not a live object, `obj` is the master, or
+  called inside a `valid_*` hook.
+- Returns `false` and a reason for a state failure: `"loop"` (`dest` is `obj` or
+  inside it), `"full"` (`dest` holds `-max-contents`), `"deep"` (the nest would be
+  deeper than 16, counting what `obj` holds), `"dying"` (`dest` is being
+  destructed).
+- Moving to the current environment is a no-op that returns `true`.
+
 ## `object_path(obj)`
 
-Returns the program path `clone_object` made `obj` from (`"std/player"`), or `nil` if
-`obj` did not come from `clone_object`. The driver records it, so lib code cannot
-fake it. `std/persistent.lua` uses it to keep each program's saved state in its own
-key namespace.
+Returns the program path the driver made `obj` from (`"std/player"`), or `nil` if
+`obj` is not an object. It also works on a destructed object, for logs. The driver
+records it, so lib code cannot fake it. `std/persistent.lua` uses it to keep each
+program's saved state in its own key namespace.
 
 ## `object_maker(obj)`
 
-Returns the lib file (`"master.lua"`) whose code called `clone_object` for `obj`, or
-`nil`. The driver records it, so lib code cannot fake it. `std/accounts.lua` serves
-records only when it was cloned by `master.lua`, so a builder who clones it gets
-nothing.
+Returns the lib file (`"master.lua"`) whose code called `clone_object` or
+`get_object` for `obj`, or `nil`. The driver records it, so lib code cannot fake it.
+`std/accounts.lua` serves records only when it was cloned by `master.lua`, so a
+builder who clones it gets nothing.
 
 ## `update(path)`
 
@@ -345,7 +439,8 @@ Returns the current unix time in seconds, as an integer-valued number.
 ## `bind_connection(id, obj)`
 
 Hand connection `id` to `obj`: the driver then calls `obj:input(id, line)` and
-`obj:disconnect(id)` instead of the master's. `obj` is a table. Pass `nil` to give
+`obj:disconnect(id)` instead of the master's. `obj` must be a live object (it is
+unbound if it is destructed). Pass `nil` to give
 the connection back to the master. The master's `connect` may return a table to
 bind it from the start (`applies.md`). The binding ends when `disconnect` is
 delivered, whether or not it fails.

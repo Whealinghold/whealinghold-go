@@ -8,6 +8,7 @@ import (
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/secret"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
+	lua "github.com/yuin/gopher-lua"
 )
 
 var cheap = secret.Params{Memory: 64, Time: 1, Threads: 1}
@@ -272,13 +273,31 @@ function M:connect(id) if id == 1 then return self.login end end`)
 }
 
 func TestBindConnection(t *testing.T) {
-	rt, h := newAcct(t, base+`
-function M:create()
-  self.a = { input = function(s, line) out("a", line); if line == "go" then bind_connection(1, self.b) end end }
-  self.b = { input = function(s, line) out("b", line); if line == "back" then bind_connection(1, nil) end end,
-             disconnect = function(s) out("b-disc") end }
-end
-function M:connect(id) return self.a end`)
+	dir := t.TempDir()
+	write(t, dir, "master.lua", "local M = {}\n"+base+`
+function M:create() self.a, self.b = clone_object("a"), clone_object("b"); self.a.peer = self.b end
+function M:connect(id) return self.a end`+"\nreturn M")
+	write(t, dir, "a.lua", `local C = {}
+function C:input(line) M_out("a", line); if line == "go" then bind_connection(1, self.peer) end end
+return C`)
+	write(t, dir, "b.lua", `local C = {}
+function C:input(line) M_out("b", line); if line == "back" then bind_connection(1, nil) end end
+function C:disconnect() M_out("b-disc") end
+return C`)
+	h := &recorder{sent: map[vm.ConnID]string{}}
+	rt, err := New(Config{LibDir: dir, Argon2: cheap, Now: func() time.Time { return fixedNow }}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	rt.L.SetGlobal("M_out", rt.L.NewFunction(func(ls *lua.LState) int {
+		var parts []string
+		for i := 1; i <= ls.GetTop(); i++ {
+			parts = append(parts, ls.ToStringMeta(ls.Get(i)).String())
+		}
+		h.sent[0] += strings.Join(parts, ",") + ";"
+		return 0
+	}))
 	rt.Connect(1)
 	for _, l := range []string{"x", "go", "y", "back", "z"} {
 		rt.Input(1, l)

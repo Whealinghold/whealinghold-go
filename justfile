@@ -46,3 +46,7 @@ vuln:
 # Turn on the git hooks in .githooks (pre-push runs the strict lint). Run once per clone
 hooks:
     git config core.hooksPath .githooks
+
+# Syntax and whitespace check of every lib/*.lua file, and that the efun stubs match the driver (lib/stubs)
+lua-check:
+    go test -count=1 -run 'TestLuaCheck|TestEfunStubs' ./driver/internal/vm/luart

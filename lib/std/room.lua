@@ -1,0 +1,140 @@
+-- A place. Built by the room { } constructor (std/prelude.lua); the definition (name, desc,
+-- exits, spawn) is class data, so editing the file and running update shows at once.
+-- A room holds paths to other rooms, never handles (doc/contracts/object-model.md, L4).
+local Object = inherit("std/object")
+local Room = setmetatable({}, { __index = Object })
+Room.is_room = true
+
+local RESET, RETRY, TRIES = 300, 5, 5
+
+-- Fresh state only. The floor comes back later, in floor_restored.
+function Room:create()
+  self.ready = false
+  local w = find_object("std/world")
+  if w and not self.no_persist and w:persistable(object_path(self)) then
+    w:restore_room(self)
+  else
+    if w and not self.no_persist then log(object_path(self) .. ": name not saveable, the floor will not persist") end
+    self.ready = true
+  end
+  self:top_up()
+  call_out(self, "do_reset", self.reset or RESET)
+end
+
+-- The saved floor arrived (found or not). Never save before this: it would overwrite it.
+function Room:floor_restored(key, data, err)
+  local w = find_object("std/world")
+  if not err and data ~= nil and (type(data) ~= "table" or data.v ~= 1) then err = "unrecognised document" end
+  if err then
+    self.tries = (self.tries or 0) + 1
+    log(key .. ": restore failed (" .. tostring(err) .. "), try " .. self.tries .. " of " .. TRIES)
+    if self.tries < TRIES then call_out(self, "restore_floor", RETRY) end
+    return
+  end
+  if data then self.lost = w:unpack(w:join(data.items, data.lost), self) end
+  self.ready = true
+end
+
+function Room:restore_floor() find_object("std/world"):restore_room(self) end
+
+-- Make NPCs (or items) from `spawn` up to their max. A broken file is logged, not fatal.
+function Room:top_up()
+  for _, s in ipairs(self.spawn or {}) do
+    local have = 0
+    for _, o in ipairs(all_inventory(self)) do
+      if object_path(o) == s[1] then have = have + 1 end
+    end
+    for _ = have + 1, s.max or 1 do
+      local ok, o = pcall(clone_object, s[1])
+      if ok then
+        o.spawned = true
+        move_object(o, self)
+      else
+        log(object_path(self) .. ": spawn " .. s[1] .. " failed: " .. tostring(o))
+      end
+    end
+  end
+end
+
+function Room:do_reset()
+  self:top_up()
+  if self.on_reset then
+    local ok, err = pcall(self.on_reset, self)
+    if not ok then log("on_reset failed in " .. object_name(self) .. ": " .. tostring(err)) end
+  end
+  call_out(self, "do_reset", self.reset or RESET)
+end
+
+function Room:mark_dirty()
+  local w = find_object("std/world")
+  if w then w:mark_dirty(self) end
+end
+
+function Room:remove()
+  local w = find_object("std/world")
+  if not w then return end
+  w:save_room(self)
+  -- destruct moves the floor out and leaves it alive: wipe the saved items, or their ids stay
+  -- live and the next load of this room cannot rebuild them.
+  for _, o in ipairs(all_inventory(self)) do
+    if o.persist == true and not o.spawned then w:wipe(o) end
+  end
+end
+
+-- A persistent item needs a floor that finished loading, and room on it.
+function Room:accept(what)
+  if what.persist then
+    if not self.ready then return "You cannot put that down here right now." end
+    local w = find_object("std/world")
+    if w and w:count(self) >= w.CAP then return "There is too much on the floor." end
+  end
+  return true
+end
+
+function Room:tell_room(text, except)
+  for _, o in ipairs(all_inventory(self)) do
+    if o ~= except and o.is_living then o:tell(text) end
+  end
+end
+
+function Room:_enter(what, from)
+  if what.persist then self:mark_dirty() end
+  if what.is_living then
+    self:tell_room(escape(what:short()) .. (from and " arrives.\n" or " appears.\n"), what)
+    if what.is_player then
+      for _, o in ipairs(all_inventory(self)) do
+        if o.is_npc then o:greet(what) end
+      end
+    end
+  end
+  Object._enter(self, what, from)
+end
+
+function Room:_leave(what, to)
+  if what.persist then self:mark_dirty() end
+  if what.is_living then self:tell_room(escape(what:short()) .. " leaves.\n", what) end
+  Object._leave(self, what, to)
+end
+
+-- What a player sees. {visual}/{reader} pairs: the same facts in both modes.
+function Room:describe(viewer)
+  local t = {
+    "{visual}{bold}" .. escape(self:short()) .. "{/}{/visual}{reader}You are in " .. escape(self:short()) .. ".{/reader}",
+    self:long(),
+  }
+  local dirs = {}
+  for d in pairs(self.exits or {}) do dirs[#dirs + 1] = d end
+  table.sort(dirs)
+  if #dirs == 0 then
+    t[#t + 1] = "There are no obvious exits."
+  else
+    t[#t + 1] = "{visual}Exits: {cyan}" .. table.concat(dirs, "{/}, {cyan}") .. "{/}{/visual}"
+      .. "{reader}Exits: " .. table.concat(dirs, ", ") .. ".{/reader}"
+  end
+  for _, o in ipairs(all_inventory(self)) do
+    if o ~= viewer then t[#t + 1] = escape(o:short()) .. (o.is_living and " is here." or " lies here.") end
+  end
+  return table.concat(t, "\n") .. "\n"
+end
+
+return Room

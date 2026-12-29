@@ -24,6 +24,10 @@ which side it lives on, so we do not drift (see `driver/architecture.md`).
 - **Client protocols** (see `driver/networking.md`): EOR/GA prompt markers (`prompt(id, text)` efun ends with `IAC EOR`, or `IAC GA` for telnet clients without EOR); NAWS (`get_option(id, "width"/"height")`, optional `resize(self, id, width, height)` apply, coalesced and flood-limited); CHARSET (raises UTF-8); MCCP2 output compression (`-mccp`, on by default); MSSP (`-mssp`, `-mud-name`, `-mssp-hostname`, `-mssp-website`, optional `mssp(self)` apply, bounded and sanitized).
 - **Client-to-lib GMCP**: optional master apply `gmcp(self, id, pkg, data)`, the `json_decode` efun, and the conventions doc `doc/contracts/gmcp.md`. The driver keeps `Core.Supports.*`.
 - **Player bug reports** (lib, `lib/std/bugs.lua`; see `doc/lib/bugs.md`, `doc/contracts/bugs.md`): `/bug`, `/typo` and `/idea` file a saved report with location and recent errors; `/bugs` lets holders of `bug.manage` list, claim, release, comment, close and reopen, and `bug.admin` purge and run `/bugs forward`; the reporter is told when it is closed, online or at next login. `lib_error` files automatic reports. Forwarding to Discord or a JSON endpoint goes through `http_request` and named secrets. Settings are in `config/bugs.lua`; reports live under the protected `bug/` keys. Covered by `BugsLaw` and `ForwardLaw`.
+- **Editor support for Lua** (see `doc/lib/editor.md`): `lib/.luarc.json`, `---@` stubs for every efun in `lib/stubs/efuns.lua` checked against the runtime and `efuns.md` by `TestEfunStubs`, and `just lua-check` (syntax and whitespace over `lib/`; not luacheck).
+- **Object model, `destruct` and the declarative builder layer** (ADR 0010, ADR 0007; see `doc/contracts/object-model.md`, `doc/lib/objects.md`): environment, inventory and exits, saved objects rebuilt at boot, `destruct` with call_out cleanup by object, and `room { ... }` style builder files with readable errors. Covered by `ObjectModelLaw`, `ObjectPersistLaw` and the object model end-to-end tests.
+- **Mail sender** (`lib/std/mail.lua`, `Mail.send`; see `doc/contracts/mail.md`, `doc/lib/mail.md`): off by default. Recovery and notifications that use it are not built.
+- **Accessibility, done rows**: the `{visual}`/`{reader}` lint and checklist, `Text.wrap` and `Text.wrap_for`, predictable prompts (`/prompt`), and the GMCP plain-text fallbacks. See the Accessibility section for what is left.
 - **Slow-client drop and write-timeout tests** in `server` and `loop`; `ProtoLaw`, `ProtoMSSPLaw`, `ProtoFloodLaw`, `TelnetSplitLaw` and `MCCPLaw` cover the new protocol surface.
 
 ## Under way
@@ -49,26 +53,23 @@ protocol beyond the MTTS screen-reader flag, so most of it is lib work and testi
 
 | Item | What for | Size |
 |---|---|---|
-| **Use the tags in the lib, and lint for them** | Today only the `/map` demo uses `{visual}`, and nothing uses `{reader}`. Add a checklist to `doc/lib/conventions.md` and a check that flags a `{visual}` block with no `{reader}` alternative where the content carries information. Can share the Lua style check | S |
-| **Line wrapping to the client's width** | Needs NAWS (client protocol batch). A `wrap(text, width)` helper, so narrow terminals do not break words oddly | S |
-| **Predictable prompts** | Needs EOR/GA. Short, consistent prompts the player can turn off or change | S |
-| **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S |
-| **GMCP plain-text fallbacks, and the `{reader}` question** | In `doc/contracts/gmcp.md`: for each package, what text the lib sends when the client did not subscribe. Decide whether GMCP replaces `{reader}` text for clients that support it (open in `output.md`) | S |
-| **Channel and tell history** (`/last`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S |
+| **Use the tags in the lib, and lint for them** | Today only the `/map` demo uses `{visual}`, and nothing uses `{reader}`. Add a checklist to `doc/lib/conventions.md` and a check that flags a `{visual}` block with no `{reader}` alternative where the content carries information. Can share the Lua style check | S. **Built:** checklist in `doc/lib/conventions.md`, and `driver/internal/render/a11y_lint_test.go` flags a `{visual}` with no `{reader}` within 3 lines in `lib/`; `-- a11y:decorative` waives |
+| **Line wrapping to the client's width** | Needs NAWS (client protocol batch). A `wrap(text, width)` helper, so narrow terminals do not break words oddly | S. **Built:** `Text.wrap` and `Text.wrap_for(id, text)` in `lib/std/text.lua`; callers must use them (nothing wraps automatically yet) |
+| **Predictable prompts** | Needs EOR/GA. Short, consistent prompts the player can turn off or change | S. **Built:** `lib/std/prompt.lua`: `/prompt on|off|set|reset`, saved per character, off by default |
+| **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S. **Waits for standard rooms.** `Text.pair` and `Text.of` (spelled-out numbers) are built |
+| **GMCP plain-text fallbacks, and the `{reader}` question** | In `doc/contracts/gmcp.md`: for each package, what text the lib sends when the client did not subscribe. Decide whether GMCP replaces `{reader}` text for clients that support it | S. **Built:** decided: GMCP never replaces text or `{reader}`; per-package table in `doc/contracts/gmcp.md` |
+| **Channel and tell history** (`/last`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S. **Not started: needs channels** |
 | **Test with real screen-reader players** | A short beta with a few blind players. Code review cannot judge how the output sounds | S |
 
 ### Objects and lifecycle
 | Item | Why | Size |
 |---|---|---|
-| **Object model** (`doc/contracts/object-model.md`) | Environment, inventory, exits, when objects save, how saved objects are rebuilt at boot. Needed before rooms | M |
-| **`destruct`** and call_out cleanup by object | Lifecycle for rooms and NPCs; the owner mechanism exists in the scheduler but is unused | M |
 | **Persistent call_outs** (optional) | Timers survive a reboot | M |
-| **Declarative builder layer** (ADR 0007) | `room { ... }` style files, a prelude, readable errors. Waits on the object model | M |
 
 ### Builder tooling
 | Item | Why | Size |
 |---|---|---|
-| **Debug Adapter Protocol (DAP) endpoint** | Builders set breakpoints and step through lib code from VS Code. A breakpoint stops the one game-loop goroutine, so it runs only on a dev instance with no players, and the driver refuses to start it otherwise. Off by default, bound to localhost, token-authenticated, tied to the privilege model. The per-apply time limit must pause at a breakpoint. First check how far gopher-lua's debug hooks go; line breakpoints may need work in the VM. Waits on the object model | M to L |
+| **Debug Adapter Protocol (DAP) endpoint** | Builders set breakpoints and step through lib code from VS Code. A breakpoint stops the one game-loop goroutine, so it runs only on a dev instance with no players, and the driver refuses to start it otherwise. Off by default, bound to localhost, token-authenticated, tied to the privilege model. The per-apply time limit must pause at a breakpoint. First check how far gopher-lua's debug hooks go; line breakpoints may need work in the VM. The object model is built | M to L |
 | **Custom language server** (only if needed) | Not needed while the builder layer is plain Lua, because the Lua language server plus the stubs above covers it. Revisit if ADR 0007 turns into a separate language | M |
 
 ## Integrations
@@ -116,8 +117,10 @@ OIDC and OAuth2 by device-code flow, LDAP bind, the `idp_*` efuns, and the opera
 (`driver operator ...`) that lets a locked-out admin back in. See ADR 0006. Size: L.
 
 ### Mail and notifications
-Email through an HTTP provider, for password recovery codes and notifications. Needs the
-outbound HTTP efun. Size: S once that exists.
+Status: **sender built** (`lib/std/mail.lua`, `Mail.send`). It is off by default. Contract:
+`doc/contracts/mail.md`; guide: `doc/lib/mail.md`. Not built: password recovery and
+notifications that use it (recovery needs a design first, see the guide), and a queue that
+survives a restart.
 
 ## Lib features (not driver work)
 
@@ -127,22 +130,21 @@ These live in `lib/`, built on the efuns above.
 - **Communications.** Channels, tell, who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
 - **Moderation and support.** Reports on players, an audit trail, and session transcripts (snoop) for wizards if we decide privacy allows it. Needs a policy first.
 - **LLM-backed content.** NPC dialogue, help search, moderation assistance. Only after the LLM efun exists and its rules are decided.
-- Standard rooms, items and NPCs once the object model is decided.
+- Standard rooms, items and NPCs now that the object model is built.
 
 ## Tooling and project
 
 - `git init`, the remote, and CI (`just test-postgres` in CI).
 - A `just` recipe or two for common tasks as they appear.
 - `lexlegis` CLI support for laws that live under `driver/` (laws run through `just laws` today).
-- **Editor support for Lua.** Type stubs for the efuns (`---@` annotations) and a `.luarc.json` in `lib/`, so the standard Lua language server gives builders autocomplete, hover docs and argument warnings in VS Code. Generate the stubs from `doc/contracts/efuns.md`, or add a test that fails when a stub and an efun differ. Includes a Lua syntax and style check (luacheck or similar) for lib files. Size: S.
 
 ## Suggested order
 
 1. Driver safety and operations: done (see Built). `valid_read` and `valid_write` wait for a file efun.
 2. The client protocol batch: done (see Built). MSDP stays optional.
 3. The outbound HTTP efun: done (see Built).
-4. Player bug reports with forwarding: done (see Built). Next is the object model, `destruct`, and the declarative builder layer.
-5. The LLM efun and the System One `decide` efun (they share their machinery), after
+4. Player bug reports with forwarding: done (see Built). Object model, `destruct`, the builder layer, editor support and the mail sender are done too (see Built).
+5. Next: the LLM efun and the System One `decide` efun (they share their machinery), after
    the evaluation set exists.
 6. TLS-fronted web: WebSockets and a browser client, then the JSON API.
 7. Accounts phase 2: external identity and the operator command.

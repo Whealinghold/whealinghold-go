@@ -1,0 +1,60 @@
+-- The few commands that move a player around the world: look, go, get, drop, inventory.
+-- Cmd.run(player, line) returns true if the line was a command, false to let it be chat.
+local Cmd = {}
+
+local DIRS = {
+  n = "north", s = "south", e = "east", w = "west", u = "up", d = "down",
+  ne = "northeast", nw = "northwest", se = "southeast", sw = "southwest",
+}
+for _, d in pairs({ "north", "south", "east", "west", "up", "down", "northeast", "northwest", "southeast", "southwest", "in", "out" }) do
+  DIRS[d] = d
+end
+
+local function look(who, word)
+  word = word:gsub("^at%s+", "")
+  local here = environment(who)
+  if word == "" then return who:show(here:describe(who)) end
+  local o = who.find_in(here, word, who) or who.find_in(who, word)
+  who:show(o and (o:long() .. "\n") or ("You see no " .. escape(word) .. " here.\n"))
+end
+
+local function inventory(who)
+  local names = {}
+  for _, o in ipairs(all_inventory(who)) do names[#names + 1] = escape(o:short()) end
+  who:show(#names == 0 and "You are carrying nothing.\n"
+    or ("You are carrying: " .. table.concat(names, ", ") .. ".\n"))
+end
+
+local function said(who, _, msg) who:show(msg .. "\n") end
+
+local VERBS = {
+  look = look, l = look,
+  i = inventory, inv = inventory, inventory = inventory, -- (only alone, see Cmd.run)
+  get = function(who, w) if w == "" then return who:show("Get what?\n") end said(who, who:take(w)) end,
+  drop = function(who, w) if w == "" then return who:show("Drop what?\n") end said(who, who:drop(w)) end,
+  go = function(who, w)
+    local dir = DIRS[w] or w
+    local ok, why = who:go(dir)
+    if ok then look(who, "") else who:show(why .. "\n") end
+  end,
+}
+VERBS.take, VERBS.grab = VERBS.get, VERBS.get
+VERBS.exa, VERBS.examine = look, look
+
+function Cmd.run(who, line)
+  local verb, rest = line:match("^%s*(%S+)%s*(.-)%s*$")
+  if not verb then return false end
+  verb = verb:lower()
+  local run = VERBS[verb]
+  if not run and DIRS[verb] and rest == "" then run, rest = VERBS.go, verb end
+  if run == inventory and rest ~= "" then return false end -- "i think so" is chat
+  if not run then return false end
+  if not environment(who) then
+    who:show("You are still arriving.\n")
+    return true
+  end
+  run(who, rest)
+  return true
+end
+
+return Cmd

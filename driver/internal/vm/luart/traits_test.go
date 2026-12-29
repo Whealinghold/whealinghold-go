@@ -50,7 +50,7 @@ func call(rt *Runtime, obj *lua.LTable, method string, args ...lua.LValue) (stri
 func mustClone(t *testing.T, rt *Runtime, path string) *lua.LTable {
 	t.Helper()
 	var obj *lua.LTable
-	err := rt.guard(func() (err error) { obj, err = rt.clone(path); return })
+	err := rt.guard(func() (err error) { obj, err = rt.make(path, false); return })
 	if err != nil {
 		t.Fatalf("clone %s: %v", path, err)
 	}

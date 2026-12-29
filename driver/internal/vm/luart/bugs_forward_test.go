@@ -119,6 +119,7 @@ func TestBugErrorRingAttachesAndDedups(t *testing.T) {
 	}
 	f.want(3, "/bugs show 1", "Errors in that place: 2.", "std/room.lua line 12, seen 2 times")
 	// Another character has no errors of its own; an old error is not attached.
+	f.want(3, "north", "Old Lane") // carol is in another room now; the errors belong to the square
 	f.want(3, "/bug mine is fine", "Report 2 filed")
 	if n := len(errorsOf(f.report(2))); n != 0 {
 		t.Errorf("carol got bobby's errors: %d", n)
@@ -278,7 +279,7 @@ func TestBugForwardDiscordPayload(t *testing.T) {
 		t.Fatalf("%d requests", len(f.reqs))
 	}
 	r := f.reqs[0]
-	want := "{\"allowed_mentions\":{\"parse\":[]},\"content\":\"\\\\[bug \\\\#1 in an unknown place\\\\] @\u200beveryone ‹@\u200b123› \\\\*\\\\*bold\\\\*\\\\* \\\\[x\\\\]\\\\(y\\\\)\"}"
+	want := "{\"allowed_mentions\":{\"parse\":[]},\"content\":\"\\\\[bug \\\\#1 in Town Square\\\\] @\u200beveryone ‹@\u200b123› \\\\*\\\\*bold\\\\*\\\\* \\\\[x\\\\]\\\\(y\\\\)\"}"
 	if string(r.Body) != want {
 		t.Errorf("body\n got %s\nwant %s", r.Body, want)
 	}
@@ -339,7 +340,7 @@ func TestBugForwardJSONPayload(t *testing.T) {
 	f.want(2, "/idea add \"doors\"", filed)
 	f.advance(2 * time.Second)
 	r := f.reqs[0]
-	want := fmt.Sprintf(`{"auto":false,"created":%d,"errors":[],"id":1,"kind":"idea","location":"an unknown place","reporter":"a player","status":"open","text":"add \"doors\""}`, fixedNow.Unix())
+	want := fmt.Sprintf(`{"auto":false,"created":%d,"errors":[],"id":1,"kind":"idea","location":"Town Square","reporter":"a player","status":"open","text":"add \"doors\""}`, fixedNow.Unix())
 	if string(r.Body) != want {
 		t.Errorf("body\n got %s\nwant %s", r.Body, want)
 	}

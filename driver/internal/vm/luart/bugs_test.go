@@ -166,7 +166,7 @@ func TestBugFiling(t *testing.T) {
 		t.Errorf("record: %v", r)
 	}
 	loc := r["location"].(map[string]any)
-	if loc["id"] != "none" || loc["name"] != "an unknown place" {
+	if loc["id"] != "world/start/square" || loc["name"] != "Town Square" {
 		t.Errorf("default location: %v", loc)
 	}
 	if rep := r["reporter"].(map[string]any); rep["name"] != "bobby" || rep["account"] == "" {
@@ -222,7 +222,7 @@ func TestBugWizardCommands(t *testing.T) {
 	w.want(3, "/bugs open 2", "There is no page 2.")
 	w.want(3, "/bugs claimed", "There are no claimed reports.")
 	w.want(3, "/bugs show 1", "Report 1.", "Kind: Bug.", "Status: Open.", "Filed by: bobby.",
-		"Filed: 2023-11-14 22:13 UTC.", "Where: an unknown place.", "Text: The door in the square",
+		"Filed: 2023-11-14 22:13 UTC.", "Where: Town Square.", "Text: The door in the square",
 		"Errors in that place: 0.", "Comments: 0.")
 
 	w.want(3, "/bugs claim 1", "Report 1 claimed.")

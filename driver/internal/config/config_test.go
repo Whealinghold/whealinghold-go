@@ -24,7 +24,7 @@ func TestDefaults(t *testing.T) {
 	}
 	want := Config{
 		Addr: ":4000", LibDir: "lib", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
-		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024,
+		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024, MaxObjects: 100000, MaxContents: 1024,
 		MCCP: true, MSSP: true, MudName: "Wheal",
 		InputRate: 10, InputBurst: 30, ShutdownCountdown: 10 * time.Second,
 		HTTPTimeout: 10 * time.Second, HTTPMaxRequest: 64 << 10, HTTPMaxResponse: 1 << 20, HTTPConcurrency: 4, HTTPRate: 1, HTTPBurst: 5,
@@ -79,6 +79,8 @@ func TestValidate(t *testing.T) {
 		"memory big":        func(c *Config) { c.ApplyMemoryMiB = MaxMemoryMiB + 1 },
 		"heap small":        func(c *Config) { c.HeapMiB = 32 },
 		"heap below memory": func(c *Config) { c.HeapMiB = 128; c.ApplyMemoryMiB = 256 },
+		"objects small":     func(c *Config) { c.MaxObjects = 10 },
+		"contents zero":     func(c *Config) { c.MaxContents = 0 },
 		"slow negative":     func(c *Config) { c.SlowApply = -1 },
 		"conn negative":     func(c *Config) { c.MaxConnPerIP = -1 },
 		"rate NaN":          func(c *Config) { c.InputRate = math.NaN() },

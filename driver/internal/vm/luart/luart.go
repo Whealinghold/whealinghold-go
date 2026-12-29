@@ -24,13 +24,15 @@ import (
 
 // Config configures the runtime.
 type Config struct {
-	LibDir  string            // root of the lib; master.lua lives here
-	Timeout time.Duration     // limit for one apply; default 1s
-	Memory  int64             // most the heap may grow during one apply, in bytes; default 256 MiB
-	Heap    int64             // most the whole heap may hold while lib code runs, in bytes; default 1 GiB
-	Argon2  secret.Params     // password hashing cost; the zero value means the OWASP minimum
-	Now     func() time.Time  // the clock time() reads; default time.Now
-	Stats   *applystats.Stats // times each apply by lib file and function; nil means off
+	LibDir      string            // root of the lib; master.lua lives here
+	Timeout     time.Duration     // limit for one apply; default 1s
+	Memory      int64             // most the heap may grow during one apply, in bytes; default 256 MiB
+	Heap        int64             // most the whole heap may hold while lib code runs, in bytes; default 1 GiB
+	Argon2      secret.Params     // password hashing cost; the zero value means the OWASP minimum
+	Now         func() time.Time  // the clock time() reads; default time.Now
+	Stats       *applystats.Stats // times each apply by lib file and function; nil means off
+	MaxObjects  int               // most live objects, a soft cap; default 100000
+	MaxContents int               // most objects one container holds; default 1024
 	// OnAbort, if set, hears of each apply the runtime stopped, with the reason:
 	// "timeout", "memory", "heap" or "panic". It runs on the game loop goroutine.
 	OnAbort func(reason string)
@@ -39,23 +41,31 @@ type Config struct {
 // Runtime runs the lib. Like all lib state it belongs to the game loop
 // goroutine: an lua.LState is not safe for concurrent use.
 type Runtime struct {
-	L       *lua.LState
-	host    vm.Host
-	root    *os.Root // confines file access to the lib directory
-	timeout time.Duration
-	memory  int64
-	heap    int64
-	classes map[string]*lua.LTable // loaded programs by path
-	origins origins                // object -> program path it was cloned from
-	loading map[string]bool        // programs being loaded now (cycle check)
-	master  *lua.LTable            // the master object
-	pending map[int64]*lua.LTable  // call_out handle -> target object, for remove_call_outs
-	argon2  secret.Params
-	now     func() time.Time
-	bound   map[vm.ConnID]*lua.LTable // connection -> login object (bind_connection)
-	stats   *applystats.Stats
-	onAbort func(reason string)
-	inHook  bool // a valid_* hook is running; it may not save or restore
+	L                       *lua.LState
+	host                    vm.Host
+	root                    *os.Root // confines file access to the lib directory
+	timeout                 time.Duration
+	memory                  int64
+	heap                    int64
+	classes                 map[string]*lua.LTable // loaded programs by path
+	objs                    objects                // the object registry: program, maker, containment
+	blueprints              map[string]*lua.LTable // program path -> its one blueprint (held strongly)
+	bpLoading               map[string]bool        // blueprints whose create() is running
+	bpStack                 []string               // the same, in order, for the cycle message
+	depth                   int                    // nested create/remove/prelude calls in this apply
+	tomb                    *lua.LTable            // metatable of destructed objects
+	lastGC                  time.Time              // last collection forced at the object cap
+	maxObjects, maxContents int
+	inPrelude               bool
+	loading                 map[string]bool       // programs being loaded now (cycle check)
+	master                  *lua.LTable           // the master object
+	pending                 map[int64]pendingCall // call_out handle -> who it is for and who scheduled it
+	argon2                  secret.Params
+	now                     func() time.Time
+	bound                   map[vm.ConnID]*lua.LTable // connection -> login object (bind_connection)
+	stats                   *applystats.Stats
+	onAbort                 func(reason string)
+	inHook                  bool // a valid_* hook is running; it may not save or restore
 }
 
 // Factory returns a vm.Factory for cfg.
@@ -78,6 +88,12 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 	if cfg.Heap <= 0 {
 		cfg.Heap = defaultHeap
 	}
+	if cfg.MaxObjects <= 0 {
+		cfg.MaxObjects = defaultMaxObjects
+	}
+	if cfg.MaxContents <= 0 {
+		cfg.MaxContents = defaultMaxContents
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -88,22 +104,25 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 		onAbort: cfg.OnAbort,
 		bound:   map[vm.ConnID]*lua.LTable{},
 		// RegistryMaxSize bounds the Lua data stack. There is no heap limit (ADR 0003).
-		L:       lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20}),
-		host:    host,
-		root:    root,
-		timeout: cfg.Timeout,
-		memory:  cfg.Memory,
-		heap:    cfg.Heap,
-		classes: map[string]*lua.LTable{},
-		loading: map[string]bool{},
-		pending: map[int64]*lua.LTable{},
+		L:          lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20}),
+		host:       host,
+		root:       root,
+		timeout:    cfg.Timeout,
+		memory:     cfg.Memory,
+		heap:       cfg.Heap,
+		classes:    map[string]*lua.LTable{},
+		loading:    map[string]bool{},
+		pending:    map[int64]pendingCall{},
+		blueprints: map[string]*lua.LTable{},
+		bpLoading:  map[string]bool{},
+		maxObjects: cfg.MaxObjects, maxContents: cfg.MaxContents,
 	}
 	r.openLibs()
 	limitStringRep(r.L, r.memory)
 	r.registerEfuns()
 
 	err = r.guard(func() error {
-		m, err := r.clone("master")
+		m, err := r.make("master", false)
 		r.master = m
 		return err
 	})
@@ -117,6 +136,7 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 // Close releases the Lua state and the lib directory.
 func (r *Runtime) Close() error {
 	r.L.Close()
+	r.objs.clear()
 	return r.root.Close()
 }
 

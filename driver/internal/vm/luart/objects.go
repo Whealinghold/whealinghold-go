@@ -70,7 +70,7 @@ func (r *Runtime) registerEfuns() {
 		// JSON). Returns true if sent, false if the client has no GMCP or did not
 		// ask for the package, so the lib can send text instead.
 		"gmcp": func(ls *lua.LState) int {
-			v, err := toJSON(ls.Get(3), 0)
+			v, err := toJSON(ls.Get(3), 0, r.isObject, "")
 			var b []byte
 			if err == nil {
 				b, err = json.Marshal(v)
@@ -112,21 +112,17 @@ func (r *Runtime) registerEfuns() {
 		"call_out": r.efunCallOut,
 		// remove_call_out(handle): cancel. Returns true if it was still pending.
 		"remove_call_out": func(ls *lua.LState) int {
-			h := ls.CheckInt64(1)
-			delete(r.pending, h)
-			ls.Push(lua.LBool(r.host.RemoveCallOut(h)))
+			ls.Push(lua.LBool(r.cancel(ls.CheckInt64(1), callerFile(ls))))
 			return 1
 		},
-		// remove_call_outs(obj): cancel every pending call_out on obj. Returns how many.
+		// remove_call_outs(obj): cancel the pending call_outs on obj that the calling file scheduled.
+		// Returns how many. remove_call_out(h) likewise cancels only the calling file's own.
 		"remove_call_outs": func(ls *lua.LState) int {
-			obj := ls.CheckTable(1)
-			n := 0
-			for h, o := range r.pending {
-				if o == obj {
-					delete(r.pending, h)
-					if r.host.RemoveCallOut(h) {
-						n++
-					}
+			_, rec := r.checkObject(ls, 1)
+			n, file := 0, callerFile(ls)
+			for h := range rec.calls {
+				if r.cancel(h, file) {
+					n++
 				}
 			}
 			ls.Push(lua.LNumber(n))
@@ -139,20 +135,11 @@ func (r *Runtime) registerEfuns() {
 		// load_object(path) / inherit(path): load a program, return its class.
 		"load_object": r.efunLoad,
 		"inherit":     r.efunLoad,
-		// clone_object(path): new object of a program; calls its create().
-		"clone_object": func(ls *lua.LState) int {
-			obj, err := r.clone(ls.CheckString(1))
-			if err != nil {
-				ls.RaiseError("%s", err)
-			}
-			ls.Push(obj)
-			return 1
-		},
-		// object_path(obj): the program path clone_object made obj from, or nil. The
-		// driver records it, so lib code cannot fake it.
+		// object_path(obj): the program path the driver made obj from, or nil. The
+		// driver records it, so lib code cannot fake it. Works on a dead object.
 		"object_path": func(ls *lua.LState) int {
-			if o, ok := r.origins.get(ls.CheckTable(1)); ok {
-				ls.Push(lua.LString(o.path))
+			if _, rec := r.object(ls.Get(1)); rec != nil {
+				ls.Push(lua.LString(rec.path))
 			} else {
 				ls.Push(lua.LNil)
 			}
@@ -161,8 +148,8 @@ func (r *Runtime) registerEfuns() {
 		// object_maker(obj): the lib file ("master.lua") whose code called
 		// clone_object for obj, or nil. Recorded by the driver like object_path.
 		"object_maker": func(ls *lua.LState) int {
-			if o, ok := r.origins.get(ls.CheckTable(1)); ok && o.maker != "" {
-				ls.Push(lua.LString(o.maker))
+			if _, rec := r.object(ls.Get(1)); rec != nil && rec.maker != "" {
+				ls.Push(lua.LString(rec.maker))
 			} else {
 				ls.Push(lua.LNil)
 			}
@@ -181,6 +168,7 @@ func (r *Runtime) registerEfuns() {
 			return 0
 		},
 	}
+	r.registerObjectEfuns(efuns)
 	r.registerAccountEfuns(efuns)
 	r.registerHTTPEfuns(efuns)
 	for name, fn := range efuns {
@@ -238,6 +226,13 @@ func (r *Runtime) exec(k string) (*lua.LTable, error) {
 	if err != nil {
 		return nil, err
 	}
+	env, err := r.fileEnv(k)
+	if err != nil {
+		return nil, err
+	}
+	if env != nil {
+		r.L.SetFEnv(fn, env)
+	}
 	if err := r.L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}); err != nil {
 		return nil, err
 	}
@@ -251,26 +246,6 @@ func (r *Runtime) exec(k string) (*lua.LTable, error) {
 		class.RawSetString("__index", class) // so instances find the class's methods
 	}
 	return class, nil
-}
-
-// clone makes a new object of program path and calls its create().
-func (r *Runtime) clone(path string) (*lua.LTable, error) {
-	class, err := r.load(path)
-	if err != nil {
-		return nil, err
-	}
-	obj := r.L.NewTable()
-	r.L.SetMetatable(obj, class)
-	r.origins.set(obj, key(path), callerFile(r.L)) // the file that called clone_object
-	if r.master == nil && key(path) == "master" {
-		r.master = obj // create() may save or list: the valid_* hooks need the master to exist
-	}
-	if create, ok := r.L.GetField(obj, "create").(*lua.LFunction); ok {
-		if err := r.L.CallByParam(lua.P{Fn: create, NRet: 0, Protect: true}, obj); err != nil {
-			return nil, err
-		}
-	}
-	return obj, nil
 }
 
 // Reload re-runs a program's file and updates its class table in place. Live
@@ -307,7 +282,8 @@ const maxCallOutArgs = 16
 
 // efunCallOut is call_out(obj, method, seconds, ...).
 func (r *Runtime) efunCallOut(ls *lua.LState) int {
-	obj, method := ls.CheckTable(1), ls.CheckString(2)
+	obj, rec := r.checkObject(ls, 1)
+	method := ls.CheckString(2)
 	secs := float64(ls.CheckNumber(3))
 	if math.IsNaN(secs) || math.IsInf(secs, 0) {
 		ls.ArgError(3, "delay must be a finite number")
@@ -322,24 +298,59 @@ func (r *Runtime) efunCallOut(ls *lua.LState) int {
 	if len(args) > maxCallOutArgs {
 		ls.ArgError(4, fmt.Sprintf("at most %d arguments", maxCallOutArgs))
 	}
+	if len(rec.calls) >= maxCallOutsPerObj || len(r.pending) >= maxCallOutsTotal {
+		ls.RaiseError("call_out: too many pending call_outs (%d on %s, %d in all)", len(rec.calls), rec.name(), len(r.pending))
+	}
 	delay := time.Duration(min(max(secs, 0), maxDelaySeconds) * float64(time.Second))
 
 	var h int64
 	h, err := r.host.CallOut(0, delay, func() error {
-		delete(r.pending, h)
+		r.forgetCall(h)
 		return r.callMethod("call_out", obj, method, args...)
 	})
 	if err != nil {
 		ls.RaiseError("%s", err)
 	}
-	r.pending[h] = obj
+	r.pending[h] = pendingCall{rec, callerFile(ls)}
+	if rec.calls == nil {
+		rec.calls = map[int64]struct{}{}
+	}
+	rec.calls[h] = struct{}{}
 	ls.Push(lua.LNumber(h))
 	return 1
+}
+
+// forgetCall drops call_out h from the indexes (by handle and by object).
+func (r *Runtime) forgetCall(h int64) {
+	if p, ok := r.pending[h]; ok {
+		delete(p.rec.calls, h)
+		delete(r.pending, h)
+	}
+}
+
+// pendingCall is a scheduled call_out: its target and the lib file that scheduled it. Only
+// that file may cancel it, so a builder's code cannot stop the lib's timers.
+type pendingCall struct {
+	rec  *objRec
+	file string
+}
+
+// cancel removes call_out h if file scheduled it. It reports whether one was still pending.
+func (r *Runtime) cancel(h int64, file string) bool {
+	if p, ok := r.pending[h]; !ok || p.file != file {
+		return false
+	}
+	r.forgetCall(h)
+	return r.host.RemoveCallOut(h)
 }
 
 // callMethod runs obj:method(args...) as its own apply, under the time limit.
 // The method is looked up now, so it sees any reload since it was scheduled.
 func (r *Runtime) callMethod(what string, obj *lua.LTable, method string, args ...lua.LValue) error {
+	if _, rec := r.object(obj); rec != nil && rec.dead {
+		slog.Debug("dropped a callback for a destructed object", "what", what, "object", rec.name(), "method", method)
+		return nil
+	}
 	return r.guard(func() error {
 		fn, ok := r.L.GetField(obj, method).(*lua.LFunction)
 		if !ok {
@@ -348,4 +359,83 @@ func (r *Runtime) callMethod(what string, obj *lua.LTable, method string, args .
 		defer r.observe(fn, method)()
 		return r.L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, append([]lua.LValue{obj}, args...)...)
 	})
+}
+
+// fileEnv runs the master's optional prelude(path) and builds the global environment
+// for the file of program k: writes stay in the file, reads see the table prelude
+// returned and then the shared globals. It is nil (the shared globals) for the master,
+// before there is a master, while prelude itself runs, and when there is no prelude.
+func (r *Runtime) fileEnv(k string) (*lua.LTable, error) {
+	if r.master == nil || k == "master" || r.inPrelude {
+		return nil, nil
+	}
+	fn, ok := r.L.GetField(r.master, "prelude").(*lua.LFunction)
+	if !ok {
+		return nil, nil
+	}
+	r.inPrelude = true
+	defer func() { r.inPrelude = false }()
+	if err := r.nested(fn, 1, r.master, lua.LString(k)); err != nil {
+		return nil, fmt.Errorf("prelude(%q): %w", k, err)
+	}
+	ret := r.L.Get(-1)
+	r.L.Pop(1)
+	if ret == lua.LNil {
+		return nil, nil
+	}
+	l, ok := ret.(*lua.LTable)
+	if !ok || r.L.GetMetatable(l) != lua.LNil {
+		return nil, fmt.Errorf("prelude(%q) must return a plain table or nil", k)
+	}
+	if _, isObj := r.objs.get(l); isObj {
+		return nil, fmt.Errorf("prelude(%q) must not return an object", k)
+	}
+	shared := r.L.NewTable()
+	shared.RawSetString("__index", r.L.Get(lua.GlobalsIndex))
+	r.L.SetMetatable(l, shared)
+	mt := r.L.NewTable()
+	mt.RawSetString("__index", l)
+	env := r.L.NewTable()
+	r.L.SetMetatable(env, mt)
+	r.sealEnv(env, l, shared)
+	return env, nil
+}
+
+// sealEnv closes the ways a file could reach the shared globals from its own environment:
+// _G is the environment itself, getfenv and setfenv are refused, getmetatable will not show
+// the environment's chain or the string metatable, and string, table and math are copies, so
+// `string.rep = nil` changes only this file. Efuns are plain globals, so this is what keeps
+// one file from replacing them for everyone.
+func (r *Runtime) sealEnv(env, prelude, shared *lua.LTable) {
+	globals := r.L.Get(lua.GlobalsIndex)
+	env.RawSetString("_G", env)
+	refuse := r.L.NewFunction(func(ls *lua.LState) int {
+		ls.RaiseError("not available")
+		return 0
+	})
+	env.RawSetString("getfenv", refuse)
+	env.RawSetString("setfenv", refuse)
+	env.RawSetString("getmetatable", r.L.NewFunction(func(ls *lua.LState) int {
+		v := ls.CheckAny(1)
+		switch v {
+		case env, prelude, shared, globals:
+			ls.Push(lua.LNil)
+			return 1
+		}
+		if _, isString := v.(lua.LString); isString {
+			ls.Push(lua.LNil)
+		} else {
+			ls.Push(ls.GetMetatable(v))
+		}
+		return 1
+	}))
+	for _, lib := range []string{lua.StringLibName, lua.TabLibName, lua.MathLibName} {
+		src, ok := r.L.GetGlobal(lib).(*lua.LTable)
+		if !ok {
+			continue
+		}
+		cp := r.L.NewTable()
+		src.ForEach(func(k, v lua.LValue) { cp.RawSet(k, v) })
+		env.RawSetString(lib, cp)
+	}
 }

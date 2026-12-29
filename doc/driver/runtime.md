@@ -33,9 +33,11 @@ are added to `Host` and documented in `contracts/efuns.md`.
    is dropped during an apply, the loop notifies the lib with `Disconnect`
    *after* that apply returns, so the lib is never re-entered from inside its own
    call.
-   The one exception is a `valid_*` hook (`contracts/master-object.md`): the
-   efun it guards calls it, inside the same apply, and a hook may not save or
-   restore.
+   The exceptions run inside the same apply, under its time limit: a `valid_*`
+   hook (`contracts/master-object.md`), which may not save, restore, clone,
+   destruct or move; and the object applies `create()` and `remove()`, which
+   `clone_object`, `get_object` and `destruct` call (`contracts/object-model.md`).
+   Both nest at most 16 deep. `move_object` runs no apply at all.
 5. **Efuns do not block.** They follow architecture rule 3. `save_object` and
    `restore_object` only queue work for the store worker. Password hashing runs on
    the `Host.Work` pool (2 workers, queue 64) and its result comes back as its own
@@ -61,6 +63,23 @@ are added to `Host` and documented in `contracts/efuns.md`.
   to the master. `bind_connection` changes the binding. `luart.Config` also has
   `Argon2` (hash cost, zero means the OWASP minimum) and `Now` (the clock for
   `time()`), so tests can use cheap hashes and a fixed time.
+- The object model (`contracts/object-model.md`, ADR 0010). `objects` in
+  `origins.go` is the registry: program path, maker file, serial and place of each
+  object (its container and contents, in Go), keyed by weak pointer. The handle
+  the lib holds is the object table itself. A container holds its contents strongly
+  and an object links to its container weakly, so an unreferenced container is
+  garbage collected with what it holds; blueprints are strong. A clone with no
+  pending call_out that nothing holds leaves the live count
+  (`-max-objects`, soft). `-max-contents` caps one container, depth is 16.
+  Liveness is the registry flag, never the metatable. `destruct` runs `remove()`
+  (errors tolerated), then tears down in Go and leaves a tombstone. call_outs are
+  indexed by object in luart (`sched` keeps its connection owner). `callMethod` is
+  the one place callbacks for a dead object are dropped.
+- Per-file globals: if the master has `prelude(self, path)`, it returns a plain
+  table `L` for each program file (not for `master.lua`, nested loads from
+  `prelude`, or when absent). The file runs with an environment of its own: reads
+  fall through `L` and then the shared globals; writes stay in the file. Closures
+  inherit it. `L` must have no metatable.
 - Optional runtime interfaces: `vm.ConnectGuard` (`valid_connect`, asked by the loop
   before `Connect`; no hook allows, an error or a non-true answer refuses), `vm.SaveFailer` (`save_failed`), `vm.GMCPReceiver` (`gmcp`) and `vm.ErrorReporter`
   (`lib_error`, called by the loop after a failed apply; its own error is only logged).
@@ -83,7 +102,3 @@ are added to `Host` and documented in `contracts/efuns.md`.
   fails with "the heap is over its limit" until the lib is fixed or the driver
   restarted.
   `TestSandboxAndLimits` and `TestTimeLimitVariants` cover the time limit; `TestMemoryLimit` and `TestHeapLimit` cover memory.
-
-## Not decided yet
-
-- How the lib loads objects and how efuns identify objects (not just clients).

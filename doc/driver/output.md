@@ -114,6 +114,6 @@ when it exists. Rendered text never contains 0xFF, so no IAC escaping is needed.
 - Done: the telnet reader and TTYPE/MTTS negotiation feed the profile
   (`networking.md`).
 - Next: a `style` module in the lib; GMCP; NAWS and CHARSET if needed.
-- Not decided: whether GMCP replaces `{reader}` text for clients that support
-  it, and how `{reader}` text should look for a room (one sentence, or the
+- Decided: GMCP never replaces text or `{reader}`; see `doc/contracts/gmcp.md`.
+- Not decided: how `{reader}` text should look for a room (one sentence, or the
   full description plus exits).

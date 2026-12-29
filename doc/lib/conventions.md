@@ -41,6 +41,29 @@ Full rules in `driver/output.md` (ADR 0004).
 - Never use colour as the only carrier of meaning, and do not redraw output in
   place. Output only appends.
 
+## Accessibility checklist
+
+Check these before you merge lib code that sends text. Reader mode (ADR 0004) and the
+helpers are in `std/text.lua` and `std/prompt.lua`.
+
+- [ ] Every `{visual}` block that carries information has a `{reader}` twin within three
+      lines. A test (`driver/internal/render/a11y_lint_test.go`) fails the build if not.
+      Pure decoration (a ruler) may end its line with `-- a11y:decorative`.
+- [ ] Numbers with a maximum use `Text.pair("HP", 20, 30)`: "HP 20/30" on screen, "HP 20 of 30"
+      for a reader. `Text.of(20, 30)` gives just "20 of 30".
+- [ ] Long text goes through `Text.wrap_for(id, text)`. It wraps to the client's NAWS width
+      (no wrap if the client sent none), counts only visible characters and drops the half
+      of `{visual}`/`{reader}` the client will not see. Wrap before you add a prefix you
+      do not want wrapped, and not twice.
+- [ ] No blank-line padding, no output that only works if redrawn in place, no colour as the
+      only signal ("{red}Danger{/}" needs the word).
+- [ ] Prompts use the `prompt` efun, never `send`. The player's prompt is `std/prompt.lua`
+      (`/prompt on|off|set <text>|reset`); it is off until the player turns it on, and the
+      setting is saved per character. Do not add a second prompt line.
+- [ ] Anything sent with `gmcp()` also exists as text (see `contracts/gmcp.md`, "Plain-text
+      fallback").
+- [ ] Player text goes through `escape()`.
+
 ## Bug reports
 
 Player reports (`/bug`, `/typo`, `/idea`), automatic error reports and forwarding live in `std/bugs.lua`, which owns the `bug/` key family. Settings are in `config/bugs.lua`. See `doc/lib/bugs.md` (guide) and `doc/contracts/bugs.md` (contract). Rooms plug in by defining `player:location()`.

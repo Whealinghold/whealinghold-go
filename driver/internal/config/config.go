@@ -31,6 +31,8 @@ type Config struct {
 	ApplyMemoryMiB int64         // most memory one apply may add
 	HeapMiB        int64         // most memory the whole driver may hold while lib code runs
 	SlowApply      time.Duration // log applies at least this slow; 0 is off
+	MaxObjects     int           // most live objects (a soft cap, see doc/contracts/object-model.md)
+	MaxContents    int           // most objects one container holds
 
 	// Limits on clients.
 	MaxConnPerIP int           // 0 is no limit
@@ -92,6 +94,8 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 	l.dur(&c.ApplyTimeout, "timeout", "APPLY_TIMEOUT", time.Second, "wall-clock limit for one run of lib code, such as a command or a call_out, e.g. 500ms or 2s")
 	l.i64(&c.ApplyMemoryMiB, "memory", "APPLY_MEMORY", 256, "most memory one run of lib code may add, in MiB, from 16 to 16384")
 	l.i64(&c.HeapMiB, "heap", "HEAP_LIMIT", 1024, "most memory the whole driver may hold while lib code runs, in MiB, from 64 to 262144")
+	l.int(&c.MaxObjects, "max-objects", "MAX_OBJECTS", 100000, "most live objects (clones and blueprints) at once, from 100 to 10000000; a soft cap, dropped clones leave the count after a garbage collection")
+	l.int(&c.MaxContents, "max-contents", "MAX_CONTENTS", 1024, "most objects one container (a room, a bag, a player) holds, from 1 to 100000")
 	l.dur(&c.SlowApply, "slow-apply", "SLOW_APPLY", 0, "log lib applies that take at least this long, e.g. 100ms; 0 means off")
 
 	l.int(&c.MaxConnPerIP, "max-conn-per-ip", "MAX_CONN_PER_IP", 0, "most connections open at once from one address, over all ports; 0 means no limit")
@@ -156,6 +160,12 @@ func (c Config) Validate() error {
 	}
 	if c.HeapMiB < MinHeapMiB || c.HeapMiB > MaxHeapMiB || c.HeapMiB < c.ApplyMemoryMiB {
 		bad("-heap %d must be from %d to %d MiB, and not below -memory", c.HeapMiB, MinHeapMiB, MaxHeapMiB)
+	}
+	if c.MaxObjects < 100 || c.MaxObjects > 10_000_000 {
+		bad("-max-objects %d must be from 100 to 10000000", c.MaxObjects)
+	}
+	if c.MaxContents < 1 || c.MaxContents > 100_000 {
+		bad("-max-contents %d must be from 1 to 100000", c.MaxContents)
 	}
 	if c.SlowApply < 0 {
 		bad("-slow-apply must not be negative")

@@ -17,7 +17,7 @@ func (r *Runtime) efunSave(ls *lua.LState) int {
 	if err := r.checkAccess(ls, "valid_save", key, store.CheckKey); err != nil {
 		ls.RaiseError("save_object: %s", err)
 	}
-	v, err := toJSON(val, 0)
+	v, err := toJSON(val, 0, r.isObject, "")
 	var b []byte
 	if err == nil {
 		b, err = json.Marshal(v)
@@ -93,10 +93,10 @@ func (r *Runtime) efunList(ls *lua.LState) int {
 }
 
 // checkAccess validates key, then asks the master's hook (valid_save or
-// valid_restore) whether the calling code may use it. No hook means yes. A hook
+// valid_restore, or valid_clone and valid_destruct with args) whether the calling code may use it. No hook means yes. A hook
 // that returns anything but true, or that fails, means no: it fails closed.
 // See doc/contracts/master-object.md.
-func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(string) error) error {
+func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(string) error, args ...lua.LValue) error {
 	if err := valid(key); err != nil {
 		return err
 	}
@@ -108,8 +108,11 @@ func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(strin
 		return nil
 	}
 	caller := callerFile(ls)
+	if args == nil {
+		args = []lua.LValue{lua.LString(key)} // the hook gets the key unless the caller passes something else, such as an object
+	}
 	r.inHook = true
-	err := ls.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, r.master, lua.LString(caller), lua.LString(key))
+	err := ls.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, append([]lua.LValue{r.master, lua.LString(caller)}, args...)...)
 	r.inHook = false
 	if err != nil {
 		slog.Error("lib error", "hook", hook, "caller", caller, "key", key, "err", err)

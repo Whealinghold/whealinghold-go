@@ -74,3 +74,24 @@ Standard packages the std lib will send, all subscription checked:
 
 Unlisted packages are not part of the std lib. Builders that add one use the `Lode.`
 prefix and document it next to the code that sends it.
+
+## Plain-text fallback, and `{reader}`
+
+**Decision: GMCP never replaces text.** Every fact a package carries is also sent as text, always,
+whether or not the client subscribed. GMCP is data for panels and mappers, sent beside the text.
+Reasons: a screen-reader player may use a client that shows no panels, and the lib cannot
+know what the client does with a package (`gmcp()` only says it was accepted). `{reader}` text
+does not change with GMCP: it depends on reader mode alone. The one exception is data with
+no text meaning (map coordinates). Use `gmcp()`'s result only to skip work, never to skip text.
+
+| Package | Text the lib sends (subscribed or not) |
+|---|---|
+| `Char.Vitals` | The prompt and the score line, with `Text.pair`: "HP 20/30" on screen, "HP 20 of 30" in reader mode. |
+| `Char.Status` | The login line and the score line (name, level, state in words). |
+| `Room.Info` | The room name, description and exits as sentences, as on every look. `x`, `y`, `z` have no text. A map drawn in text goes in `{visual}` with a `{reader}` twin. |
+| `Room.Players` | The "Also here: ..." line of the room text. |
+| `Comm.Channel.Text` | The channel line itself. The package is a copy for client-side logs and panels. |
+| `Comm.Channel.List` | The `channels` command lists them as text. |
+
+Status: this is the rule the std lib will follow when it sends these packages. The `/map` demo
+in `master.lua` is the only sender today and follows it for coordinates only.

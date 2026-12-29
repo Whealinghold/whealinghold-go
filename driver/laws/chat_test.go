@@ -2,6 +2,7 @@ package laws_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,7 @@ type ChatLaw struct {
 	connected map[vm.ConnID]bool
 	expect    map[vm.ConnID]string // the text each client should have received
 	beats     int
+	dir       string // a copy of the lib with a silent start room
 }
 
 var ids = []vm.ConnID{1, 2, 3}
@@ -69,7 +71,18 @@ func (l *ChatLaw) Given() error {
 	l.made = map[vm.ConnID]bool{}
 	l.connected = map[vm.ConnID]bool{}
 	l.expect = map[vm.ConnID]string{}
-	rt, err := luart.New(luart.Config{LibDir: "../../lib", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
+	dir, err := os.MkdirTemp("", "chatlaw")
+	if err != nil {
+		return err
+	}
+	l.dir = dir
+	if err := os.CopyFS(dir, os.DirFS("../../lib")); err != nil {
+		return err
+	}
+	if err := quietWorld(dir); err != nil {
+		return err
+	}
+	rt, err := luart.New(luart.Config{LibDir: dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
 	l.rt = rt
 	if err != nil {
 		return err
@@ -148,6 +161,9 @@ func (l *ChatLaw) login(id vm.ConnID) error {
 }
 
 func (l *ChatLaw) AfterRun() error {
+	if l.dir != "" {
+		defer os.RemoveAll(l.dir)
+	}
 	if l.rt != nil {
 		return l.rt.Close()
 	}
