@@ -50,8 +50,13 @@ between reads, removing `escape` from the lib, letting negotiation override a
 player's `/set colour`, and matching GMCP packages without their parents. Each
 failed with a short sequence.
 
-Not covered yet: slow clients being dropped, and the 250 ms negotiation hold
-(both need real sockets or a clock). The laws for accounts do not model `multiplay = "any"`, a reset landing in the middle of
+Not a law, but covered by plain tests with real sockets (`server/slow_test.go`,
+`loop/slow_test.go`; the 10 s ones skip under `-short`): the 10 s write deadline,
+the goroutines of a stalled client ending, a client whose queue fills being
+dropped with one `Disconnect` while another client is still served, `Kick`
+text flushed to a slow reader, shutdown with a stalled client, and the 250 ms
+negotiation hold. Not covered: a client that reads just fast enough to keep each
+write under the deadline (see networking.md). The laws for accounts do not model `multiplay = "any"`, a reset landing in the middle of
 another client's login, or real argon2 cost; the luart tests cover some of these.
 
 ## Writing one
