@@ -26,7 +26,7 @@ Each is a flag with an environment variable (flag first, then variable, then def
 |---|---|---|---|
 | `-http-allow` | `HTTP_ALLOW` | empty (off) | Comma list of allowed hosts (rules below) |
 | `-http-allow-ip` | `HTTP_ALLOW_IP` | empty | Addresses or CIDR ranges that may be reached even if private or local |
-| `-http-secrets` | `HTTP_SECRETS` | empty | `name=env:VAR` or `name=file:PATH`, comma-separated |
+| `-http-secrets` | `HTTP_SECRETS` | empty | `name=env:VAR` or `name=file:PATH`, comma-separated, each with an optional `@host\|*.suffix` binding |
 | `-http-timeout` | `HTTP_TIMEOUT` | `10s` | Whole call, including the body; 100ms to 2m |
 | `-http-max-request` | `HTTP_MAX_REQUEST` | 65536 | Request body bytes; 0 to 1048576 |
 | `-http-max-response` | `HTTP_MAX_RESPONSE` | 1048576 | Response body bytes; 1024 to 16777216 |
@@ -109,6 +109,18 @@ the same host and address policy. The lib cannot read a secret. A secret never a
 a log line, an error, the metrics or the response: errors are fixed sentences, and if a
 server echoes a secret it sent back in the body or a header, the driver replaces it with
 `[redacted]`. A name the operator did not define is `"bad request: unknown secret"`.
+
+A secret may be bound to hosts: `mail=env:MAIL_KEY@api.mail.test|*.mail.test`. The tail
+after the last `@` is host names or `*.suffix` entries (no scheme, no port) separated by
+`|`. If a call uses a bound secret (as the URL, a header value or its prefix) for a
+host outside the binding, nothing is sent and the lib gets `"denied: secret not allowed
+for this host"`, counted in `wheal_http_denied_total`. The error and the log never show
+the secret or the binding. The host is the one of the final request URL; for a secret
+URL, that is the secret's own host. A secret with no `@` tail keeps the old behaviour:
+any allowed host may receive it, so keep the allow list tight. A bad tail (empty, a
+scheme or port, a bad name) stops startup. A file path that holds `@` is misread; bind
+that secret or rename the file.
+
 Limit: only the secrets used by that call are scrubbed, and only the exact value (not a
 changed form of it, such as URL-encoded).
 
@@ -132,5 +144,5 @@ ones included). A call refused as `"busy"` because the queue was full counts in
   certificates, a custom CA setting (the code has a hook for tests only).
 - A per-call timeout or size chosen by the lib. Only the operator sets limits.
 - Retries. The lib sees `"rate limited"`, `"busy"` and timeouts and decides.
-- A per-secret allowed-host binding (a secret usable only for one host). Today any
-  allowed host may receive any secret the lib names. Keep the allow list tight.
+- A binding is optional. Without one, any allowed host may receive any secret the lib
+  names.

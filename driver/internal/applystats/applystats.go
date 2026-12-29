@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/hist"
 )
 
 // MaxKeys bounds the table. Keys past it are counted under OtherKey.
@@ -29,18 +31,31 @@ type Entry struct {
 type Stats struct {
 	slow  time.Duration // log applies at least this long; 0 means never
 	slows atomic.Int64  // applies at least slow long
+	hist  *hist.H       // every apply's duration, unlabelled
 	mu    sync.Mutex
 	m     map[string]*Entry
 }
 
 // New makes a Stats that logs a warning for any apply of at least slow (0 means off).
-func New(slow time.Duration) *Stats { return &Stats{slow: slow, m: map[string]*Entry{}} }
+func New(slow time.Duration) *Stats {
+	// Bounds reach the default 1s apply_timeout, so p99 creeping toward it shows.
+	return &Stats{slow: slow, m: map[string]*Entry{}, hist: hist.New(0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1)}
+}
+
+// Durations is the histogram of every apply's duration. It is nil for a nil *Stats.
+func (s *Stats) Durations() *hist.H {
+	if s == nil {
+		return nil
+	}
+	return s.hist
+}
 
 // Record adds one apply of length d under key.
 func (s *Stats) Record(key string, d time.Duration) {
 	if s == nil {
 		return
 	}
+	s.hist.Observe(d)
 	if s.slow > 0 && d >= s.slow {
 		s.slows.Add(1)
 		slog.Warn("slow apply", "apply", key, "took", d, "threshold", s.slow)

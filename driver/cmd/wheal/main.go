@@ -25,7 +25,10 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm/luart"
 )
 
-const heartbeat = 2 * time.Second
+const (
+	heartbeat  = 2 * time.Second
+	eventQueue = 256 // network events that may wait for the game loop
+)
 
 // version is the driver version shown by -banner; a release build can set it with -ldflags "-X main.version=1.2.3".
 var version = "dev"
@@ -63,6 +66,9 @@ func run(cfg config.Config) int {
 		logger = slog.New(tracker.Handler(logger.Handler()))
 		defer tracker.Close(3 * time.Second) // send the queued error reports
 	}
+	set := metrics.NewSet()
+	set.Loading.Store(true) // until the lib has loaded: /healthz allows it, /readyz does not
+	logger = slog.New(metrics.CountLogs(logger.Handler(), set))
 	slog.SetDefault(logger)
 
 	reader, err := loop.ParseReaderPolicy(cfg.Reader)
@@ -78,7 +84,6 @@ func run(cfg config.Config) int {
 		}
 	}
 
-	set := metrics.NewSet()
 	web, err := newHTTP(cfg, set)
 	if err != nil {
 		slog.Error("bad outbound http settings", "err", err)
@@ -109,7 +114,7 @@ func run(cfg config.Config) int {
 		}
 	}()
 
-	slog.Info("starting", "addr", cfg.Addr, "tls_addr", cfg.TLSAddr, "lib_dir", cfg.LibDir, "reader_policy", cfg.Reader, "apply_timeout", cfg.ApplyTimeout, "apply_memory_mib", cfg.ApplyMemoryMiB, "heap_limit_mib", cfg.HeapMiB, "heartbeat", heartbeat, "database", cfg.DatabaseLabel(), "max_conn_per_ip", cfg.MaxConnPerIP)
+	slog.Info("starting", "version", version, "addr", cfg.Addr, "tls_addr", cfg.TLSAddr, "lib_dir", cfg.LibDir, "reader_policy", cfg.Reader, "apply_timeout", cfg.ApplyTimeout, "apply_memory_mib", cfg.ApplyMemoryMiB, "heap_limit_mib", cfg.HeapMiB, "heartbeat", heartbeat, "database", cfg.DatabaseLabel(), "max_conn_per_ip", cfg.MaxConnPerIP)
 
 	// Saved data. The worker runs the lib's saves and loads off the game loop.
 	st, err := store.Open(ctx, cfg.Database)
@@ -125,11 +130,12 @@ func run(cfg config.Config) int {
 		return 1
 	}
 
-	events := make(chan server.Event, 256)
+	events := make(chan server.Event, eventQueue)
+	set.EventsCap.Store(eventQueue)
 	serveErrCh := make(chan error, len(lns))
 	var ids atomic.Int64                         // shared, so connection ids are unique across listeners
 	limit := server.NewLimiter(cfg.MaxConnPerIP) // shared too, so the per-address count covers every port
-	opts := server.Options{MCCP: cfg.MCCP}
+	opts := server.Options{MCCP: cfg.MCCP, Metrics: set}
 	var mssp []telnet.MSSPVar
 	if cfg.MSSP {
 		opts.MSSP = new(server.MSSP)
@@ -155,7 +161,7 @@ func run(cfg config.Config) int {
 			slog.Error("metrics listen failed", "err", err)
 			return 1
 		}
-		src := metrics.Sources{Set: set, Stats: stats, Store: saver, Heartbeat: heartbeat}
+		src := metrics.Sources{Set: set, Stats: stats, Store: saver, Heartbeat: heartbeat, Version: version, HeapLimit: cfg.HeapMiB << 20}
 		if tracker != nil {
 			src.Tracker = tracker
 		}
@@ -171,7 +177,7 @@ func run(cfg config.Config) int {
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
 		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
-		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, Stats: stats,
+		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, Stats: stats, OnAbort: set.Abort,
 	}))
 	stop() // if the lib failed to load, stop Serve too
 	snap := stats.Snapshot()
@@ -195,6 +201,7 @@ func run(cfg config.Config) int {
 		slog.Error("server failed", "err", serveErr)
 		return 1
 	}
+	slog.Info("stopped") // without this a clean exit looks like a crash in the log
 	return 0
 }
 

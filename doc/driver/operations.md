@@ -12,34 +12,67 @@ with no host, such as `:9100`, binds to `127.0.0.1`. To expose it, give a host
 | Path | Answer |
 |---|---|
 | `/metrics` | Prometheus text format (hand written, no client library) |
-| `/healthz` | `200 ok`, or `503` when the game loop has not ticked for 3 heartbeats (6 s) |
+| `/healthz` | liveness: `200 ok`, or `503` when the game loop has not ticked for 3 heartbeats (6 s by default) |
+| `/readyz` | readiness: `200 ok`, or `503` while the lib loads, during a shutdown countdown, or when the store queue is full |
 
 `/healthz` checks progress, not just that the process runs. The loop stores the
 time of each heartbeat tick, so an apply stuck past its timeout, or a loop that
-is deadlocked, turns it red. A fresh driver starts healthy.
+is deadlocked, turns it red. A fresh driver starts healthy, and so does one whose
+lib is still loading (a slow load is not a stall). Restart on `/healthz`; stop
+routing traffic on `/readyz`. `/healthz` stays `200` during a shutdown countdown,
+`/readyz` does not.
+
+Every series below is present from the first scrape, at 0, except the `apply`
+series (they appear after the first apply of that key) and the tracker series
+(only with a tracker). Duration histograms are classic Prometheus histograms
+(`_bucket{le}`, `_sum`, `_count`).
 
 | Metric | Type | Meaning |
 |---|---|---|
+| `wheal_build_info{version,go_version}` | gauge | always 1; which build runs |
+| `wheal_start_time_seconds` | gauge | Unix time the driver started; a jump means a restart |
+| `wheal_shutting_down`, `wheal_shutdown_remaining_seconds` | gauge | 1 while a shutdown countdown runs, and its seconds left |
 | `wheal_connections` | gauge | clients connected now |
-| `wheal_connections_total` | counter | clients that connected, refused ones included |
+| `wheal_connections_total` | counter | clients that reached the game loop, `valid_connect` refusals included (per-address limit refusals are not: see `wheal_refused_connections_total`) |
+| `wheal_refused_connections_total{reason}` | counter | `ban`: refused by `valid_connect`; `per_ip_limit`: refused at accept by `-max-conn-per-ip` |
 | `wheal_events_total` | counter | network events the loop handled |
-| `wheal_applies_total`, `wheal_apply_errors_total` | counter | lib applies run, and failed |
+| `wheal_events_queue_depth`, `wheal_events_queue_capacity` | gauge | events waiting for the loop, and the queue size; depth near capacity means the loop is saturated |
+| `wheal_applies_total`, `wheal_apply_errors_total` | counter | lib applies run, and failed for any reason |
+| `wheal_apply_aborts_total{reason}` | counter | applies the runtime stopped: `timeout`, `memory` (per-apply growth), `heap` (whole heap), `panic`. Also counted in `wheal_apply_errors_total` |
+| `wheal_apply_duration_seconds` | histogram | all applies together, buckets 0.1 ms to 1 s (the default `-timeout`); watch the p99 move toward the timeout |
 | `wheal_slow_applies_total` | counter | applies at least `-slow-apply` long |
-| `wheal_apply_seconds_total{apply}`, `wheal_apply_calls_total{apply}` | counter | time and calls by lib file and function |
+| `wheal_apply_seconds_total{apply}`, `wheal_apply_calls_total{apply}` | counter | time and calls by lib file and function, sorted by key |
 | `wheal_save_queue_depth` | gauge | store jobs waiting |
 | `wheal_save_failures_total` | counter | saves that failed in the database (data lost) |
+| `wheal_load_failures_total` | counter | loads and lists that failed in the database (a missing key is not a failure) |
+| `wheal_store_duration_seconds{op}` | histogram | database call time; `op` is `save`, `load` or `list` |
 | `wheal_store_busy_total` | counter | store calls refused, queue full |
 | `wheal_work_busy_total` | counter | `work` calls refused, pool queue full |
-| `wheal_flood_disconnects_total`, `wheal_idle_disconnects_total`, `wheal_refused_connections_total` | counter | clients dropped for flooding, idling, or by `valid_connect` |
+| `wheal_http_requests_total`, `wheal_http_denied_total`, `wheal_http_failures_total` | counter | outbound calls run, refused by policy, and ended in an error (denied ones included, so do not add denied to failures) |
+| `wheal_http_in_flight` | gauge | outbound calls being made now |
+| `wheal_http_request_duration_seconds` | histogram | outbound call time, denied and failed ones included; buckets 10 ms to 10 s |
+| `wheal_http_rejected_total{reason}` | counter | refused by the driver's own limits: `rate` (per host), `concurrency`, `queue` (wait queue full). `rate` and `concurrency` are also in `wheal_http_failures_total` |
+| `wheal_flood_disconnects_total`, `wheal_idle_disconnects_total` | counter | clients dropped for flooding, or idling |
+| `wheal_slow_client_disconnects_total` | counter | clients dropped because their output buffer was full |
+| `wheal_mccp_connections_total` | counter | MCCP2 sessions started |
+| `wheal_output_bytes_total{compressed}` | counter | bytes written to sockets; `true` is what left inside MCCP2 streams |
+| `wheal_mccp_uncompressed_bytes_total` | counter | the same MCCP2 text before compression; this divided by `wheal_output_bytes_total{compressed="true"}` is the ratio |
+| `wheal_input_bytes_total` | counter | bytes read from sockets |
+| `wheal_mssp_requests_total` | counter | MSSP requests answered |
+| `wheal_gmcp_messages_total{direction,outcome}` | counter | `in`: from clients, `dropped` means a bad package name or body (Core.Supports.* is the driver's and not counted); `out`: from the lib, `dropped` means the client did not ask for the package or was dropped |
 | `wheal_call_outs_pending` | gauge | pending call_outs |
-| `wheal_tracker_dropped_total` | counter | error reports dropped (only with a tracker) |
-| `wheal_heap_bytes` | gauge | Go heap in use |
-| `wheal_loop_heartbeat_age_seconds` | gauge | time since the loop last ticked |
+| `wheal_log_messages_total{level}` | counter | log records at `warn`, and at `error` or above, whatever `-log-level` is |
+| `wheal_tracker_dropped_total`, `wheal_tracker_failed_total` | counter | error reports dropped (queue full), and not delivered (only with a tracker) |
+| `wheal_heap_bytes`, `wheal_heap_limit_bytes` | gauge | Go heap in use, and the `-heap` setting in bytes |
+| `wheal_goroutines`, `wheal_gc_pause_seconds_total` | gauge, counter | goroutines now (a climb is a leak), and total collector pause |
+| `wheal_loop_heartbeat_age_seconds` | gauge | seconds since the last heartbeat tick: 0 up to the tick period (2 s), so it shows a stuck loop, not loop latency |
 
-Label cardinality: the only label is `apply`, the lib file and function. The
-apply-time table keeps at most 256 keys and counts the rest under `(other)`
-(see `contracts/applies.md`). Players, addresses and other lib strings are never
-labels.
+Label cardinality: `apply` (the lib file and function) is bounded by the
+apply-time table, at most 256 keys plus `(other)` (see `contracts/applies.md`).
+Every other label is a fixed enum of at most 4 values (`reason`, `op`, `level`,
+`direction`, `outcome`, `compressed`), plus the single `version` and `go_version`
+of `wheal_build_info`. Players, addresses, hosts, URLs and other lib strings are
+never labels.
 
 ## Error reporting to a tracker
 

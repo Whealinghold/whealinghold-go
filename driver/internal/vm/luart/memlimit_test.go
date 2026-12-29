@@ -76,3 +76,22 @@ func TestHeapLimit(t *testing.T) {
 		t.Fatalf("after the leak: %v, %q", err, h.sent[1])
 	}
 }
+
+// A per-apply memory kill reaches OnAbort as "memory".
+func TestMemoryAbortReported(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "master.lua", hogMaster)
+	var got []string
+	h := &recorder{sent: map[vm.ConnID]string{}}
+	rt, err := New(Config{LibDir: dir, Timeout: 20 * time.Second, Memory: 64 << 20, OnAbort: func(r string) { got = append(got, r) }}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	if err := rt.Input(1, "table"); err == nil {
+		t.Fatal("want a memory error")
+	}
+	if len(got) != 1 || got[0] != "memory" {
+		t.Fatalf("aborts %v, want [memory]", got)
+	}
+}

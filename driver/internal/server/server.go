@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/telnet"
 )
 
@@ -73,6 +74,8 @@ func ServeMCCP(ctx context.Context, ln net.Listener, events chan<- Event, nextID
 type Options struct {
 	MCCP bool  // offer MCCP2 output compression
 	MSSP *MSSP // answer MSSP requests from this snapshot; nil means MSSP is not answered
+	// Metrics, if set, counts refusals, bytes, MCCP sessions and MSSP requests.
+	Metrics *metrics.Set
 }
 
 // MSSP holds the frame sent to a client that asks for MSSP. The game loop builds it
@@ -111,6 +114,9 @@ func ServeOptions(ctx context.Context, ln net.Listener, events chan<- Event, nex
 		}
 		ip := peerIP(c.RemoteAddr().String())
 		if !lim.Acquire(ip) {
+			if opt.Metrics != nil {
+				opt.Metrics.PerIPRefusals.Add(1)
+			}
 			wg.Go(func() {
 				_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 				io.WriteString(c, tooMany) //nolint:errcheck // closing anyway
@@ -119,6 +125,7 @@ func ServeOptions(ctx context.Context, ln net.Listener, events chan<- Event, nex
 			continue
 		}
 		conn := newConn(nextID.Add(1), c.RemoteAddr().String())
+		conn.m = opt.Metrics
 		wg.Go(func() {
 			defer lim.Release(ip)
 			handleConn(ctx, c, conn, events, flood, opt)
@@ -193,13 +200,20 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 	}
 	connected := false
 	var early []Event // GMCP sent during negotiation (often Core.Supports.Set): delivered right after Connect
-	tr := telnet.NewReader(c, conn.sendCtl, func(caps telnet.Caps) {
+	var in io.Reader = c
+	if conn.m != nil {
+		in = countReader{c, &conn.m.InBytes}
+	}
+	tr := telnet.NewReader(in, conn.sendCtl, func(caps telnet.Caps) {
 		if connected {
 			emit(ctx, events, Event{Kind: Terminal, Conn: conn, Caps: caps})
 		}
 	})
 	tr.MCCP2 = opt.MCCP
 	tr.OnMSSP = func() {
+		if conn.m != nil {
+			conn.m.MSSPRequests.Add(1)
+		}
 		if f := opt.MSSP; f != nil {
 			if b := f.frame.Load(); b != nil {
 				conn.sendCtl(*b)
@@ -324,8 +338,15 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 			if _, err = io.WriteString(zw, s); err == nil {
 				err = zw.Flush() // Z_SYNC_FLUSH
 			}
+			if conn.m != nil {
+				conn.m.OutZlibRaw.Add(int64(len(s)))
+			}
 		} else {
-			_, err = io.WriteString(c, s)
+			var n int
+			n, err = io.WriteString(c, s)
+			if conn.m != nil {
+				conn.m.OutPlain.Add(int64(n))
+			}
 		}
 		if err != nil {
 			log.Warn("write failed", "err", err)
@@ -346,7 +367,12 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 			}
 			if zw == nil && string(b) == start { // only the reader queues this, and only after DO MCCP2
 				zw, _ = zpool.Get().(*zlib.Writer) // the pool only holds *zlib.Writer
-				zw.Reset(c)
+				if conn.m != nil {
+					conn.m.MCCPStarts.Add(1)
+					zw.Reset(countWriter{c, &conn.m.OutZlib})
+				} else {
+					zw.Reset(c)
+				}
 			}
 		case <-conn.done:
 			for { // flush what is already queued, then stop
@@ -361,4 +387,27 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 			}
 		}
 	}
+}
+
+// countReader and countWriter add the bytes that pass through to a counter.
+type countReader struct {
+	io.Reader
+	n *atomic.Int64
+}
+
+func (r countReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.n.Add(int64(n))
+	return n, err
+}
+
+type countWriter struct {
+	io.Writer
+	n *atomic.Int64
+}
+
+func (w countWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.n.Add(int64(n))
+	return n, err
 }

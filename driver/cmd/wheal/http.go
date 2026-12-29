@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/config"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/httpx"
@@ -23,11 +24,23 @@ func newHTTP(cfg config.Config, set *metrics.Set) (*httpx.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("-http-secrets: %w", err)
 	}
+	bindings, err := httpx.ParseBindings(cfg.HTTPSecrets)
+	if err != nil {
+		return nil, fmt.Errorf("-http-secrets: %w", err)
+	}
 	return httpx.New(httpx.Config{
-		Policy: pol, Secrets: secrets, Timeout: cfg.HTTPTimeout,
+		Policy: pol, Secrets: secrets, Bindings: bindings, Timeout: cfg.HTTPTimeout,
 		MaxRequest: int(cfg.HTTPMaxRequest), MaxResponse: cfg.HTTPMaxResponse,
 		Concurrency: cfg.HTTPConcurrency, Rate: cfg.HTTPRate, Burst: cfg.HTTPBurst,
-		OnResult: func(denied, failed bool) {
+		OnReject: func(reason string) {
+			if reason == "rate" {
+				set.HTTPRejectRate.Add(1)
+			} else {
+				set.HTTPRejectConc.Add(1)
+			}
+		},
+		OnResult: func(denied, failed bool, took time.Duration) {
+			set.HTTPDur.Observe(took)
 			set.HTTPCalls.Add(1)
 			if denied {
 				set.HTTPDenied.Add(1)

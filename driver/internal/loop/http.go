@@ -30,6 +30,7 @@ func (g *game) HTTPRequest(req vm.HTTPRequest, done func(vm.HTTPResponse, error)
 		return nil
 	default:
 		g.cfg.Metrics.WorkBusy.Add(1)
+		g.cfg.Metrics.HTTPRejectQ.Add(1)
 		return ErrBusy
 	}
 }
@@ -75,6 +76,8 @@ func (g *game) doHTTP(r vm.HTTPRequest) (res vm.HTTPResponse, err error) {
 			res, err = vm.HTTPResponse{}, errors.New("failed: internal error")
 		}
 	}()
+	g.cfg.Metrics.HTTPInFlight.Add(1)
+	defer g.cfg.Metrics.HTTPInFlight.Add(-1)
 	req := httpx.Request{Method: r.Method, URL: r.URL, URLSecret: r.URLSecret, Body: r.Body, Caller: r.Caller}
 	for _, h := range r.Headers {
 		req.Headers = append(req.Headers, httpx.Header(h))

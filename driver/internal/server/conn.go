@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/telnet"
 )
 
@@ -40,6 +41,7 @@ type Event struct {
 type Conn struct {
 	ID     int64
 	Remote string
+	m      *metrics.Set // counts bytes and MCCP sessions; nil when no metrics are wanted
 	out    chan string
 	ctl    chan []byte // telnet replies from the reader goroutine
 	done   chan struct{}

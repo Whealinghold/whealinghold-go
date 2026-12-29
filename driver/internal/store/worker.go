@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/hist"
 )
 
 // Worker lets the game loop use a Store without waiting for it. Save and Load
@@ -18,9 +21,11 @@ type Worker struct {
 	jobs    chan job
 	done    chan struct{}
 
-	failed atomic.Int64 // saves that failed in the store
-	busy   atomic.Int64 // jobs refused because the queue was full
-	onFail atomic.Pointer[func(key string, err error)]
+	failed     atomic.Int64 // saves that failed in the store
+	loadFailed atomic.Int64 // loads and lists that failed for a reason other than a missing key
+	dur        [3]*hist.H   // how long each store call took, by Op
+	busy       atomic.Int64 // jobs refused because the queue was full
+	onFail     atomic.Pointer[func(key string, err error)]
 
 	mu     sync.RWMutex // guards closed, so Save never sends on a closed channel
 	closed bool
@@ -37,6 +42,9 @@ type job struct {
 // limits each store call.
 func NewWorker(s Store, depth int, timeout time.Duration) *Worker {
 	w := &Worker{s: s, timeout: timeout, jobs: make(chan job, depth), done: make(chan struct{})}
+	for i := range w.dur {
+		w.dur[i] = hist.New(0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5) // the call timeout is 5s by default
+	}
 	go w.run()
 	return w
 }
@@ -45,21 +53,58 @@ func (w *Worker) run() {
 	defer close(w.done)
 	for j := range w.jobs {
 		ctx, cancel := context.WithTimeout(context.Background(), w.timeout)
+		start := time.Now()
 		if j.load != nil {
-			j.load(w.s.Load(ctx, j.key))
+			data, err := w.s.Load(ctx, j.key)
+			w.finish(OpLoad, start, err)
+			j.load(data, err)
 		} else if j.list != nil {
-			j.list(w.s.List(ctx, j.key))
+			keys, err := w.s.List(ctx, j.key)
+			w.finish(OpList, start, err)
+			j.list(keys, err)
 		} else if err := w.s.Save(ctx, j.key, j.data); err != nil {
+			w.dur[OpSave].Observe(time.Since(start))
 			// The lib was told "queued", so the log has the detail and a handler, if set, tells the lib.
 			w.failed.Add(1)
 			slog.Error("save failed, data lost", "key", j.key, "err", err)
 			if f := w.onFail.Load(); f != nil {
 				(*f)(j.key, err)
 			}
+		} else {
+			w.dur[OpSave].Observe(time.Since(start))
 		}
 		cancel()
 	}
 }
+
+// Op names a kind of store call, for the duration histograms.
+type Op int
+
+const (
+	OpSave Op = iota
+	OpLoad
+	OpList
+)
+
+// String is the label value used in metrics.
+func (o Op) String() string { return [...]string{"save", "load", "list"}[o] }
+
+// finish records a load or list: its time, and a failure unless the key was just missing.
+func (w *Worker) finish(op Op, start time.Time, err error) {
+	w.dur[op].Observe(time.Since(start))
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		w.loadFailed.Add(1)
+	}
+}
+
+// Durations is the histogram of how long calls of kind op took. Safe from any goroutine.
+func (w *Worker) Durations(op Op) *hist.H { return w.dur[op] }
+
+// LoadFailed counts loads and lists that failed for a reason other than a missing key.
+func (w *Worker) LoadFailed() int64 { return w.loadFailed.Load() }
+
+// Cap is how many jobs may wait.
+func (w *Worker) Cap() int { return cap(w.jobs) }
 
 func (w *Worker) enqueue(j job) error {
 	check := CheckKey

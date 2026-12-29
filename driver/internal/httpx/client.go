@@ -36,6 +36,9 @@ type Resolver interface {
 type Config struct {
 	Policy  *Policy
 	Secrets map[string]string // name -> value; never printed
+	// Bindings limits a secret to some hosts. A secret with no entry may go to any
+	// allowed host.
+	Bindings map[string]Binding
 
 	Timeout     time.Duration // whole call, including the body
 	MaxRequest  int           // request body bytes
@@ -46,7 +49,8 @@ type Config struct {
 	Resolver    Resolver       // nil is the system resolver
 	RootCAs     *x509.CertPool // nil is the system pool; verification is always on
 	Now         func() time.Time
-	OnResult    func(denied, failed bool) // metrics hook, may be nil
+	OnResult    func(denied, failed bool, took time.Duration) // metrics hook, may be nil
+	OnReject    func(reason string)                           // a call refused by our own limits: "rate" or "concurrency"; may be nil
 }
 
 // Request is one call. A header value is Value, or the secret named Secret with Prefix
@@ -83,6 +87,9 @@ type Client struct {
 	sem  chan struct{}
 	mu   sync.Mutex
 	rate map[string]*bucket
+	// dialHook, tests only: maps the address about to be dialled, to stand in for a
+	// name that answers differently at connect time. Nil in production.
+	dialHook func(string) string
 }
 
 type bucket struct {
@@ -190,7 +197,11 @@ func (c *Client) dial(d *net.Dialer) func(context.Context, string, string) (net.
 		}
 		var last error
 		for _, a := range ips {
-			conn, err := d.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+			target := net.JoinHostPort(a.String(), port)
+			if c.dialHook != nil {
+				target = c.dialHook(target)
+			}
+			conn, err := d.DialContext(ctx, network, target)
 			if err == nil {
 				return conn, nil
 			}
@@ -241,6 +252,12 @@ func validHeaderValue(v string) bool {
 	return true
 }
 
+func (c *Client) reject(reason string) {
+	if c.cfg.OnReject != nil {
+		c.cfg.OnReject(reason)
+	}
+}
+
 // Do sends r. It returns a *Error for anything the lib may be told about.
 func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 	start := c.cfg.Now()
@@ -252,7 +269,7 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 			reason = err.Error()
 		}
 		if c.cfg.OnResult != nil {
-			c.cfg.OnResult(denied, err != nil)
+			c.cfg.OnResult(denied, err != nil, c.cfg.Now().Sub(start))
 		}
 		// One line, no URL, query, header or body: a path or query may hold a token.
 		slog.Info("http_request", "host", host, "method", r.Method, "status", status, "bytes", len(resp.Body),
@@ -285,17 +302,23 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 		denied = true
 		return resp, fail("denied: %s", perr)
 	}
+	if !c.bound(r, host) {
+		denied = true
+		return resp, fail("denied: secret not allowed for this host")
+	}
 	hdr, err := c.buildHeaders(r.Headers)
 	if err != nil {
 		return resp, err
 	}
 	if err := c.allow(host); err != nil {
+		c.reject("rate")
 		return resp, err
 	}
 	select {
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()
 	default:
+		c.reject("concurrency")
 		return resp, fail("busy")
 	}
 
@@ -366,6 +389,21 @@ func (c *Client) scrub(r Request, b []byte) []byte {
 		}
 	}
 	return []byte(s)
+}
+
+// bound reports whether every secret this call uses may go to host. The error the lib
+// gets is fixed, so it never shows the secret or its binding.
+func (c *Client) bound(r Request, host string) bool {
+	names := []string{r.URLSecret}
+	for _, h := range r.Headers {
+		names = append(names, h.Secret)
+	}
+	for _, n := range names {
+		if b, ok := c.cfg.Bindings[n]; ok && n != "" && !b.Allows(host) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Client) resolveURL(r Request) (string, error) {

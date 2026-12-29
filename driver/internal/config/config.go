@@ -115,7 +115,7 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 
 	l.str(&c.HTTPAllow, "http-allow", "HTTP_ALLOW", "", "hosts http_request may call, comma-separated: host, *.suffix, optional :port, optional http:// prefix to allow plain http for it; empty means off")
 	l.str(&c.HTTPAllowIP, "http-allow-ip", "HTTP_ALLOW_IP", "", "private or local addresses or CIDR ranges http_request may reach, comma-separated; all others of those kinds stay blocked")
-	l.str(&c.HTTPSecrets, "http-secrets", "HTTP_SECRETS", "", "secrets the lib may use by name, comma-separated name=env:VAR or name=file:PATH; the lib never sees the value")
+	l.str(&c.HTTPSecrets, "http-secrets", "HTTP_SECRETS", "", "secrets the lib may use by name, comma-separated name=env:VAR or name=file:PATH, optional @host|*.suffix to bind a secret to hosts; the lib never sees the value")
 	l.dur(&c.HTTPTimeout, "http-timeout", "HTTP_TIMEOUT", 10*time.Second, "time limit of one http_request, from 100ms to 2m")
 	l.i64(&c.HTTPMaxRequest, "http-max-request", "HTTP_MAX_REQUEST", 64<<10, "largest http_request body, in bytes, up to 1048576")
 	l.i64(&c.HTTPMaxResponse, "http-max-response", "HTTP_MAX_RESPONSE", 1<<20, "largest response body, in bytes, from 1024 to 16777216; a bigger one is an error")

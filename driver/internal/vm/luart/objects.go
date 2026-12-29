@@ -177,7 +177,7 @@ func (r *Runtime) registerEfuns() {
 		},
 		// log(text): write to the driver log.
 		"log": func(ls *lua.LState) int {
-			slog.Info("lib", "msg", ls.CheckString(1))
+			slog.Info("lib", "text", ls.CheckString(1)) // not "msg": the record already has that key
 			return 0
 		},
 	}

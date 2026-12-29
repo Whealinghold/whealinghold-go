@@ -17,7 +17,8 @@ import (
 // model. A URL is allowed exactly when some listed rule fits its host, port and scheme
 // (and it has no credentials). An address is refused exactly when it is in a blocked
 // class and the operator did not list it. Nothing blocked gets through, and nothing
-// listed is refused.
+// listed is refused. A secret binding allows a host exactly when it equals an entry or
+// ends in ".suffix" of a wildcard entry.
 type HTTPPolicyLaw struct{ p *httpx.Policy }
 
 // The operator's list for the law.
@@ -117,6 +118,18 @@ func modelIPAllowed(a netip.Addr) bool {
 var v4Heads = []int{0, 1, 8, 10, 100, 127, 169, 172, 192, 198, 224, 240, 255}
 var v6Heads = []string{"::", "::ffff:", "fc00::", "fd12::", "fe80::", "fec0::", "ff02::", "2606:4700::", "2002:1::", "64:ff9b::", "64:ff9a::", "fd00:1::", "fd00::", "100::"}
 
+// Secret bindings: the operator's tail, and the plain model of what it allows.
+var (
+	httpLawBinding  = "api.example.com|*.hooks.test|192.168.5.5"
+	httpLawBindHost = []string{"api.example.com", "API.EXAMPLE.COM.", "x.api.example.com", "evilapi.example.com", "a.hooks.test",
+		"hooks.test", "xhooks.test", "a.b.hooks.test", "192.168.5.5", "192.168.5.55", "other.test", "api.example.com.evil.test"}
+)
+
+func modelBound(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return host == "api.example.com" || host == "192.168.5.5" || strings.HasSuffix(host, ".hooks.test")
+}
+
 func (l *HTTPPolicyLaw) Actions() []lexlegis.ActionDef {
 	oct := func(n string) lexlegis.Input { return lexlegis.In(n, gen.Int(0, 255)) }
 	return []lexlegis.ActionDef{
@@ -140,6 +153,15 @@ func (l *HTTPPolicyLaw) Actions() []lexlegis.ActionDef {
 			want := modelURLAllowed(scheme, host, port, userinfo)
 			if got := l.p.CheckURL(u) == nil; got != want {
 				panic(fmt.Sprintf("%s: policy allowed=%v, model %v", raw, got, want))
+			}
+		}),
+		lexlegis.Action("bound", lexlegis.Inputs{lexlegis.In("host", gen.Choice(httpLawBindHost))}, func(host string) {
+			b, err := httpx.ParseBindings("s=env:S@" + httpLawBinding)
+			if err != nil {
+				panic(err)
+			}
+			if got, want := b["s"].Allows(host), modelBound(host); got != want {
+				panic(fmt.Sprintf("binding %q: allowed=%v, model %v", host, got, want))
 			}
 		}),
 		lexlegis.Action("ip4", lexlegis.Inputs{

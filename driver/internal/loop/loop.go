@@ -361,6 +361,8 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		ctx: ctx, loaded: make(chan func() error, maxLoaded), work: make(chan workItem, workQueue)}
 	g.initHTTP() // before the runtime exists: its efuns may queue calls at once
 	rt, err := newRuntime(g)
+	cfg.Metrics.Beat.Store(time.Now().UnixNano()) // a slow load must not look like a stall
+	cfg.Metrics.Loading.Store(false)              // loaded or failed, the lib is no longer loading
 	if err != nil {
 		return err
 	}
@@ -438,6 +440,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		}
 		g.cfg.Metrics.Conns.Store(int64(len(g.conns)))
 		g.cfg.Metrics.CallOuts.Store(int64(g.sched.Len()))
+		g.cfg.Metrics.EventsQueue.Store(int64(len(events)))
 		if g.cdDue { // never inside another apply: the efun only sets this
 			g.cdDue = false
 			left := max(0, int((time.Until(g.stopAt)+time.Second-1)/time.Second))
@@ -465,6 +468,7 @@ func (g *game) Shutdown(d time.Duration) error {
 		return errors.New("already shutting down")
 	}
 	g.stopAt, g.cdDue = time.Now().Add(d), true
+	g.cfg.Metrics.StopAt.Store(g.stopAt.UnixNano())
 	g.cdTick = time.NewTicker(time.Second)
 	return nil
 }
@@ -500,7 +504,7 @@ func (g *game) handle(ev server.Event) {
 	case server.Terminal:
 		if known {
 			g.conns[id].negotiated(ev.Caps, g.cfg.Reader)
-			slog.Info("terminal", "conn", id, "profile", g.conns[id].profile)
+			slog.Debug("terminal", "conn", id, "profile", g.conns[id].profile)
 		}
 	case server.Resize:
 		if known {
@@ -512,7 +516,14 @@ func (g *game) handle(ev server.Event) {
 		}
 	case server.GMCP:
 		if known {
-			if g.conns[id].clientGMCP(id, ev.Pkg, ev.Data) {
+			ok := g.conns[id].clientGMCP(id, ev.Pkg, ev.Data)
+			switch {
+			case ok:
+				g.cfg.Metrics.GMCPInOK.Add(1)
+			case !strings.HasPrefix(strings.ToLower(ev.Pkg), "core.supports."): // those are the driver's, not dropped
+				g.cfg.Metrics.GMCPInDropped.Add(1)
+			}
+			if ok {
 				if gr, ok := g.rt.(vm.GMCPReceiver); ok {
 					g.finish("gmcp", id, gr.GMCP(id, ev.Pkg, ev.Data))
 				}
@@ -548,7 +559,7 @@ func (g *game) admit(id vm.ConnID, c *server.Conn) bool {
 	}
 	if !allowed {
 		g.cfg.Metrics.BanRefusals.Add(1)
-		slog.Warn("connection refused", "conn", id, "remote", c.IP())
+		slog.Info("connection refused", "conn", id, "remote", c.IP()) // a ban is expected, so not a warning
 		c.Send(refused)
 		c.Close()
 	}
@@ -646,6 +657,7 @@ func (g *game) write(id vm.ConnID, text string, prompt bool) {
 	if !c.Send(out) {
 		// Too slow. Drop it now, and tell the lib once the current apply returns,
 		// so the lib is never called back from inside its own call.
+		g.cfg.Metrics.SlowDrops.Add(1)
 		slog.Warn("output buffer full, dropping client", "conn", id)
 		delete(g.conns, id)
 		c.Close()
@@ -692,15 +704,19 @@ func (g *game) GMCP(id vm.ConnID, pkg, data string) (bool, error) {
 		return false, fmt.Errorf("GMCP %s: invalid JSON", pkg)
 	}
 	if !cl.wants(pkg) {
+		g.cfg.Metrics.GMCPOutDrop.Add(1)
 		return false, nil
 	}
 	if !cl.conn.Send(string(telnet.GMCP(pkg, data))) { // same queue as text, so order is kept
+		g.cfg.Metrics.SlowDrops.Add(1)
+		g.cfg.Metrics.GMCPOutDrop.Add(1)
 		slog.Warn("output buffer full, dropping client", "conn", id)
 		delete(g.conns, id)
 		cl.conn.Close()
 		g.drops = append(g.drops, id)
 		return false, nil
 	}
+	g.cfg.Metrics.GMCPOutOK.Add(1)
 	return true, nil
 }
 

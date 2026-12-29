@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
@@ -30,6 +31,9 @@ type Config struct {
 	Argon2  secret.Params     // password hashing cost; the zero value means the OWASP minimum
 	Now     func() time.Time  // the clock time() reads; default time.Now
 	Stats   *applystats.Stats // times each apply by lib file and function; nil means off
+	// OnAbort, if set, hears of each apply the runtime stopped, with the reason:
+	// "timeout", "memory", "heap" or "panic". It runs on the game loop goroutine.
+	OnAbort func(reason string)
 }
 
 // Runtime runs the lib. Like all lib state it belongs to the game loop
@@ -50,6 +54,7 @@ type Runtime struct {
 	now     func() time.Time
 	bound   map[vm.ConnID]*lua.LTable // connection -> login object (bind_connection)
 	stats   *applystats.Stats
+	onAbort func(reason string)
 	inHook  bool // a valid_* hook is running; it may not save or restore
 }
 
@@ -77,10 +82,11 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 		cfg.Now = time.Now
 	}
 	r := &Runtime{
-		argon2: cfg.Argon2,
-		now:    cfg.Now,
-		stats:  cfg.Stats,
-		bound:  map[vm.ConnID]*lua.LTable{},
+		argon2:  cfg.Argon2,
+		now:     cfg.Now,
+		stats:   cfg.Stats,
+		onAbort: cfg.OnAbort,
+		bound:   map[vm.ConnID]*lua.LTable{},
 		// RegistryMaxSize bounds the Lua data stack. There is no heap limit (ADR 0003).
 		L:       lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20}),
 		host:    host,
@@ -146,8 +152,13 @@ func (r *Runtime) guard(fn func() error) (err error) {
 		switch cause := context.Cause(parent); {
 		case errors.Is(cause, errMemory):
 			err = fmt.Errorf("%w (limit %d MiB)", errMemory, r.memory>>20)
+			r.aborted("memory")
 		case errors.Is(cause, errHeap):
 			err = fmt.Errorf("%w (limit %d MiB)", errHeap, r.heap>>20)
+			r.aborted("heap")
+		// The VM raises ctx.Err() as a Lua error string, so match its text, not just the clock.
+		case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && strings.Contains(err.Error(), context.DeadlineExceeded.Error()):
+			r.aborted("timeout")
 		}
 	}()
 	r.L.SetContext(ctx)
@@ -155,9 +166,16 @@ func (r *Runtime) guard(fn func() error) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("lib panic: %v", p)
+			r.aborted("panic")
 		}
 	}()
 	return fn()
+}
+
+func (r *Runtime) aborted(reason string) {
+	if r.onAbort != nil {
+		r.onAbort(reason)
+	}
 }
 
 // call runs an apply on the master object.

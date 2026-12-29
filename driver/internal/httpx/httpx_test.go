@@ -370,10 +370,12 @@ func TestCancel(t *testing.T) {
 }
 
 func TestConcurrencyLimit(t *testing.T) {
+	rejected := make(chan string, 4)
 	release := make(chan struct{})
 	started := make(chan struct{}, 4)
 	c, u := local(t, func(w http.ResponseWriter, r *http.Request) { started <- struct{}{}; <-release }, func(c *Config) {
 		c.Concurrency, c.Rate, c.Burst = 2, 1000, 1000
+		c.OnReject = func(r string) { rejected <- r }
 	})
 	errs := make(chan error, 2)
 	for range 2 {
@@ -383,6 +385,9 @@ func TestConcurrencyLimit(t *testing.T) {
 	<-started
 	if _, err := get(c, u); err == nil || err.Error() != "busy" {
 		t.Fatalf("third call: %v", err)
+	}
+	if r := <-rejected; r != "concurrency" {
+		t.Errorf("reject reason %q", r)
 	}
 	close(release)
 	for range 2 {
@@ -397,8 +402,17 @@ func TestConcurrencyLimit(t *testing.T) {
 
 func TestRateLimit(t *testing.T) {
 	now := time.Unix(1000, 0)
+	var rejects []string
+	var results int
 	c, u := local(t, func(http.ResponseWriter, *http.Request) {}, func(c *Config) {
 		c.Rate, c.Burst, c.Now = 1, 2, func() time.Time { return now }
+		c.OnReject = func(r string) { rejects = append(rejects, r) }
+		c.OnResult = func(_, _ bool, took time.Duration) {
+			results++
+			if took < 0 {
+				t.Errorf("negative duration %v", took)
+			}
+		}
 	})
 	for range 2 {
 		if _, err := get(c, u); err != nil {
@@ -407,6 +421,9 @@ func TestRateLimit(t *testing.T) {
 	}
 	if _, err := get(c, u); err == nil || err.Error() != "rate limited" {
 		t.Fatalf("third: %v", err)
+	}
+	if len(rejects) != 1 || rejects[0] != "rate" || results != 3 {
+		t.Errorf("rejects %v, results %d: a rate-limited call is still a result", rejects, results)
 	}
 	now = now.Add(1500 * time.Millisecond)
 	if _, err := get(c, u); err != nil {
@@ -566,4 +583,106 @@ func TestBadRequests(t *testing.T) {
 func TestMain(m *testing.M) {
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	os.Exit(m.Run())
+}
+
+func TestParseBindings(t *testing.T) {
+	b, err := ParseBindings("a=env:A@x.test|*.y.test, b=file:/f, c=env:C@z.test")
+	if err != nil || len(b) != 2 || b["b"] != nil {
+		t.Fatal(b, err)
+	}
+	for h, want := range map[string]bool{"x.test": true, "X.TEST.": true, "a.y.test": true, "y.test": false, "evilx.test": false, "x.test.evil": false} {
+		if b["a"].Allows(h) != want {
+			t.Errorf("a allows %q = %v", h, !want)
+		}
+	}
+	for _, s := range []string{"a=env:A@", "a=env:A@x.test|", "a=env:A@https://x.test", "a=env:A@x.test:443", "a=env:A@*.", "a=env:A@bad_host"} {
+		if _, err := ParseBindings(s); err == nil {
+			t.Errorf("%q accepted", s)
+		} else if strings.Contains(err.Error(), "x.test") {
+			t.Errorf("error shows the binding: %v", err)
+		}
+	}
+	if _, err := ParseBindings("k=env:K@[2001:db8::1]"); err == nil || !strings.Contains(err.Error(), "IPv6") {
+		t.Errorf("IPv6 literal error should say IPv6 is unsupported: %v", err)
+	}
+	// ParseSecrets reads the same text and ignores the tail.
+	env := func(string) string { return "v" }
+	if m, err := ParseSecrets("a=env:A@x.test", env, nil); err != nil || m["a"] != "v" {
+		t.Fatal(m, err)
+	}
+}
+
+// A secret bound to other hosts is refused before anything is sent, whether it is the
+// URL, a header value or a prefix; the error shows neither secret nor binding.
+func TestSecretBinding(t *testing.T) {
+	const tok = "BOUNDTOKEN-9"
+	buf := logs(t)
+	var hits atomic.Int32
+	c, u := local(t, func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }, nil)
+	host := strings.TrimPrefix(u, "http://")
+	hostname, _, _ := strings.Cut(host, ":")
+	c.cfg.Secrets = map[string]string{"k": tok, "free": "FREE", "url": u + "/x"}
+	call := func(r Request) error { _, err := c.Do(context.Background(), r); return err }
+	hdr := []Header{{Name: "X-Key", Secret: "k", Prefix: "Key "}}
+	c.cfg.Bindings = map[string]Binding{"k": mustBinding(t, "other.test|*.elsewhere.test"), "url": mustBinding(t, "other.test")}
+	for _, r := range []Request{
+		{Method: "GET", URL: u, Headers: hdr},
+		{Method: "GET", URLSecret: "url"},
+		{Method: "GET", URL: u, Headers: []Header{{Name: "X-A", Secret: "free"}, hdr[0]}},
+	} {
+		err := call(r)
+		if err == nil || err.Error() != "denied: secret not allowed for this host" {
+			t.Errorf("%+v: %v", r, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("server hit %d times", hits.Load())
+	}
+	// Allowed host, and an unbound secret anywhere, go through.
+	c.cfg.Bindings["k"] = mustBinding(t, hostname)
+	c.cfg.Bindings["url"] = mustBinding(t, hostname)
+	for _, r := range []Request{{Method: "GET", URL: u, Headers: hdr}, {Method: "GET", URLSecret: "url"},
+		{Method: "GET", URL: u, Headers: []Header{{Name: "X-A", Secret: "free"}}}} {
+		if err := call(r); err != nil {
+			t.Errorf("%+v: %v", r, err)
+		}
+	}
+	if hits.Load() != 3 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+	if strings.Contains(buf.String(), tok) || strings.Contains(buf.String(), "elsewhere") {
+		t.Fatalf("log leaks: %s", buf)
+	}
+}
+
+func mustBinding(t *testing.T, hosts string) Binding {
+	t.Helper()
+	b, err := ParseBindings("n=env:N@" + hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b["n"]
+}
+
+// The real rebinding order: the resolver answers public once (then private), the call
+// is checked against the public answer, and the socket really connects to a private
+// address. The connected-IP check in Control must still refuse it.
+func TestRebindingAtConnect(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	_, port, _ := strings.Cut(strings.TrimPrefix(srv.URL, "http://"), ":")
+	res := &fakeResolver{answers: map[string][][]netip.Addr{"rebind.test": {ips("203.0.113.9"), ips("127.0.0.1")}}}
+	c, err := New(Config{Policy: policy(t, []string{"http://rebind.test:" + port}, nil), Resolver: res})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.dialHook = func(string) string { return "127.0.0.1:" + port } // the name now points inside
+	_, err = get(c, "http://rebind.test:"+port+"/")
+	if err == nil || err.Error() != "denied: "+ErrIPDenied.Error() {
+		t.Fatalf("rebind at connect: %v", err)
+	}
+	if hits.Load() != 0 || res.calls["rebind.test"] != 1 {
+		t.Fatalf("hits %d, lookups %d", hits.Load(), res.calls["rebind.test"])
+	}
 }

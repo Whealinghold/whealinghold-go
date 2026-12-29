@@ -12,6 +12,7 @@ doc/
     master-object.md     what the master object must provide (connect, valid_* hooks)
     gmcp.md              GMCP packages, JSON shapes, naming, limits, client messages
     accounts.md          accounts, characters, login, admin reset (phase 1 built)
+    bugs.md              player bug reports: keys, lifecycle, forwarding (built)
     object-model.md      object lifecycle: load, clone, destruct, environment, inventory
     lib-layout.md        required lib paths and file conventions
   driver/                how the driver works inside
@@ -27,7 +28,9 @@ doc/
     conventions.md       naming, directory structure, coding style
     domains.md           domain and wizard structure
     accounts.md          the standard accounts lib: settings, /quit, /reset, override points
+    bugs.md              /bug /typo /idea and /bugs: wizard and operator guide (built)
     traits.md            traits (`uses`) and the persistent-state trait
+  contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
     0001-own-language.md        superseded by 0003
     0002-persistence-backend.md
@@ -50,3 +53,11 @@ doc/
   consequences. Do not rewrite old ADRs. Add a new one that supersedes them.
 - Create a file when it has content. This tree is the plan, not a set of
   empty stubs.
+
+## CI and vulnerability scanning
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`: gofmt,
+`go vet`, golangci-lint, `go test -race ./...` (with a Postgres service, so the
+store tests and the laws run on Postgres too), a build of `cmd/wheal`, and
+`govulncheck`. Run the same checks locally with `just lint`, `just test-postgres`
+and `just vuln`. See `contributing.md` for the whole workflow.
