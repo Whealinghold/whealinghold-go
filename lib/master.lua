@@ -105,6 +105,10 @@ function Master:input(id, line)
   -- The accounts service finds who you are from its own session table.
   local target = line:match("^/reset%s+(%S+)%s*$")
   if target or line == "/reset" then return self.accounts:reset(id, target) end
+  local lock, why = line:match("^/lock%s+(%S+)%s*(.*)$")
+  if lock or line == "/lock" then return self.accounts:lock(id, lock, why ~= "" and why or nil) end
+  local unlock = line:match("^/unlock%s+(%S+)%s*$")
+  if unlock or line == "/unlock" then return self.accounts:unlock(id, unlock) end
   if line == "/map" then return self:map(p) end
   if line == "/later" then -- call_out demo: ding() runs on the player in 2 seconds
     p:tell("Something will happen in 2 seconds.\n")

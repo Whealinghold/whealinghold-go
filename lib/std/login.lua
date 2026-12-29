@@ -114,7 +114,10 @@ end
 -- The password for an existing account arrived.
 Login.got_password = cb(function(self, _, line)
   self:arm()
-  local wait = self.svc:locked(self.login_name, self.addr)
+  -- With a staff_lockout rule the name's lockout waits until the account is known
+  -- (see checked), so that a locked name still costs one password check.
+  local early = self.svc:cfg().staff_lockout == "normal" and self.login_name or nil
+  local wait = self.svc:locked(early, self.addr)
   if wait > 0 then
     self.secret = nil
     return self:fail(false, wait)
@@ -169,7 +172,7 @@ function Login:fail(count, wait)
     self.fail_text = "Login failed.\n"
     if count ~= false then
       local name = self.mode == "elevated" and self.account.login or self.login_name
-      delay = self.svc:fail(name, self.addr)
+      delay = self.svc:fail(name, self.addr, self.candidate)
     end
   end
   self.fails = self.fails + 1
@@ -190,16 +193,32 @@ end)
 Login.checked = cb(function(self, ok, rehash, err)
   if err then return self:unavailable() end
   local acc = self.candidate
+  if self.mode ~= "elevated" and self.svc:cfg().staff_lockout ~= "normal" then
+    -- The name's lockout, now that we know whether the account is staff. A name
+    -- whose lockout a staff account ignores ("shadow") still gets the lockout
+    -- reply for a wrong password, so it looks like any other name.
+    local wait, shadow = self.svc:locked(self.login_name, self.addr, acc)
+    if wait > 0 then return self:fail(false, wait) end
+    if shadow > 0 and not (ok and acc) then return self:fail(false, shadow) end
+  end
   if not ok or not acc then return self:fail() end
   -- An admin reset after this attempt started makes the account we read stale.
   if self.svc:reset_since(acc.id, self.stamp) then return self:fail(false) end
+  -- A locked account is refused only after the right password, so the message
+  -- cannot be used to find out which names exist. A lock that landed after we
+  -- read the record counts too.
+  if acc.locked or self.svc:lock_since(acc.id, self.stamp) then
+    self.secret, self.candidate, self.mode = nil, nil, nil
+    self:say("This account is locked. Ask an administrator.\n")
+    return self:prompt_account()
+  end
   local secret = self.secret
   self.secret = nil
   if self.mode == "elevated" then
     self.mode = nil
     return self:play(self.pending_char)
   end
-  self.svc:succeeded(self.login_name)
+  self.svc:succeeded(self.login_name, self.addr)
   self.account = acc
   self.fails = 0
   if acc.must_change then
@@ -404,7 +423,7 @@ end
 
 Login.got_elevated = cb(function(self, _, line)
   self:arm()
-  local wait = self.svc:locked(self.account.login, self.addr)
+  local wait = self.svc:locked(self.account.login, self.addr, self.account)
   if wait > 0 then return self:fail(false, wait) end
   self.secret, self.stamp = line:sub(1, 200), self.svc:tick()
   self:check(self.account)

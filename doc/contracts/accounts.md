@@ -25,7 +25,7 @@ return {
   roles = {                     -- role -> what it may do
     player = {},
     wizard = { "build" },
-    admin  = { "build", "account.reset", "role.set" },
+    admin  = { "build", "account.reset", "account.lock", "role.set" },
   },
   role_order   = { "player", "wizard", "admin" },  -- lowest rank first
   password_min    = 10,
@@ -38,6 +38,8 @@ return {
   lockout_seconds = 300,          -- length of a lockout
   reset_limit     = 5,            -- /reset uses per admin character ...
   reset_window    = 3600,         -- ... per this many seconds
+  staff_roles     = {},           -- roles that count as staff; {} = every role above the lowest
+  staff_lockout   = "normal",     -- failed-login lockout of staff: "normal" | "off" | "address"
   reserved_names  = { "new", "quit", "system", "guest" },
 }
 ```
@@ -76,11 +78,11 @@ master's `valid_*` hooks enforce it, as they do for `player/` and `state/`.
 
 | Key | Holds |
 |---|---|
-| `account/<id>` | `id`, `created`, `identities`, `characters`, and for `local`: `hash`, `must_change`, `expires` |
+| `account/<id>` | `id`, `created`, `identities`, `characters`, and for `local`: `hash`, `must_change`, `expires`; after `/lock`: `locked` (true), `locked_by` (character name), `locked_at` (seconds), `locked_reason` (at most 100 characters, optional). `/unlock` removes all four. |
 | `identity/<provider>/<digest>` | the account id for an identity. `digest` is `digest(subject)` because subjects hold characters a key cannot |
 | `name/<name>` | the account id that owns a character name (uniqueness) |
 | `player/<name>` | the character itself (existing), including its `role` |
-| `audit/<time>-<n>` | who did what to whom, for resets and role changes |
+| `audit/<time>-<n>` | who did what to whom. Fields `kind`, `by`, `by_account`, `account`, `login`, `time`. `kind` is `reset`, `lock` (also `reason`) or `unlock`; role changes are not built. |
 
 `<id>` is `random_secret(12)`, so it is lower-case hex and valid in a key.
 
@@ -193,6 +195,27 @@ the backstop.
    so and offers to unlink an external identity, or to add a temporary local one.
 
 Resets are rate-limited per admin.
+
+**Admin lock.** `/lock <name> [reason]` and `/unlock <name>` need the permission
+`account.lock` and follow the same rank rule, target lookup (login name or
+character name), caller lookup and rate limit (`reset_limit` per `reset_window`,
+shared with `/reset`) as above. Nobody can lock their own account. Locking saves
+the flag in the account record, kicks the account's sessions and logins, and writes
+an `audit/` entry of kind `lock` (or `unlock`). A login whose account read began
+before the lock was saved is refused as well (the same stale-read rule as for a
+reset). At login a locked account is refused only after the correct password, with
+"This account is locked. Ask an administrator."; before that it looks like any
+failure ("Login failed."), and the refusal does not count as a failed login.
+
+**Failed-login lockout of staff.** `staff_lockout` (`"normal"`, `"off"`,
+`"address"`) changes how failures lock an account that has a character in a staff
+role (`staff_roles`, default: every role above the lowest). Whether the account is
+staff is read from its record after the password prompt; replies, delays and
+messages must not differ between an unknown name, a staff name and a player name.
+`"off"` ignores the name's lockout for staff when the password is right (a wrong
+password still gets the same lockout reply); `"address"` keys staff failures by name
+and address, in a table a typed name cannot forge. The per-address limit applies in
+every mode.
 
 ## Open questions
 

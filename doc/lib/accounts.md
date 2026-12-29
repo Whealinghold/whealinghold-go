@@ -14,7 +14,7 @@ and the driver side is in `doc/contracts/accounts.md`.
    message, after a short delay.
 4. Pick a character by number or name, or type `new`. The first character of an
    account is named at once: the lib asks for the name.
-5. In the game: `/quit` leaves. `/reset <name>` is for admins (below).
+5. In the game: `/quit` leaves. `/reset`, `/lock` and `/unlock` are for admins (below).
 
 The first account created on an empty database gets `first_account_role`
 (default `admin`) for its first character. Nobody else gets a role this way. Until
@@ -30,7 +30,7 @@ After an edit run `update("config/accounts")` or restart.
 |---|---|---|
 | `multiplay` | `"characters"` | `"one"`: one connection per account (a second character is refused and its connection closed). `"characters"` and `"any"`: one account may play several characters at once. In every mode, logging in again as a character that is already online closes the old connection. |
 | `providers` | `{"local"}` | Login methods. Only `"local"` (password) exists. Without it nobody can log in. |
-| `roles` | player, wizard (`build`), admin (`build`, `account.reset`, `role.set`) | Role name to its permissions. |
+| `roles` | player, wizard (`build`), admin (`build`, `account.reset`, `account.lock`, `role.set`) | Role name to its permissions. |
 | `role_order` | `{"player","wizard","admin"}` | Roles from lowest rank to highest. Lua tables have no order, so the order is its own list. The first role is what new characters get. Roles missing from it come last, fewest permissions first. |
 | `password_min` | `10` | Shortest password (never below 8). Maximum is 200. |
 | `max_characters` | `5` | Characters per account. |
@@ -40,18 +40,75 @@ After an edit run `update("config/accounts")` or restart.
 | `first_account_role` | `"admin"` | Role of the first character on an empty database. |
 | `max_failures` | `5` | Failed logins for one account name before it is locked. |
 | `lockout_seconds` | `300` | Length of a lockout, and the window failures are counted in. |
-| `reset_limit`, `reset_window` | `5`, `3600` | One admin character may use `/reset` this many times per window. |
+| `reset_limit`, `reset_window` | `5`, `3600` | One admin character may use `/reset`, `/lock` and `/unlock` (together) this many times per window. |
+| `staff_roles` | `{}` | Roles that make an account "staff". An account is staff if any of its characters has one of these roles. `{}` means every role above the lowest one in `role_order`. |
+| `staff_lockout` | `"normal"` | How failed logins lock a staff account. `"normal"`: like every account. `"off"`: failures never lock the name. `"address"`: failures lock only the address they came from. Any other value means `"normal"`. See "Locking staff accounts". |
 | `reserved_names` | `new quit system guest` | Not allowed as character names. |
 
 Failed logins are counted per account name (existing or not) and per address (four
 times `max_failures`, because addresses are shared). Replies to a failure are
 delayed up to 10 seconds with `call_out`; after three failures on one connection it
-is closed. `permissions` are plain strings. Only `account.reset` is checked by the
-standard lib today; `build` and `role.set` are for your own code and later work.
+is closed. `permissions` are plain strings. `account.reset` and `account.lock` are
+checked by the standard lib today; `build` and `role.set` are for your own code and
+later work.
+
+The failure table is not a fixed size. When it holds more than 2000 entries the lib
+removes every entry that is old and not locked. So its size is about the number of
+distinct names and addresses that failed in one `lockout_seconds` window, plus what
+arrives before the next sweep. It is not capped at 2000.
+
+### Locking staff accounts
+
+A stranger can lock any account by typing wrong passwords for its name. For a
+player that is a nuisance; for the only admin it is a way to lock the admin out.
+`staff_lockout` lets you choose the trade:
+
+- `"normal"` (default): a staff account locks like any other.
+- `"address"`: failures are counted per name **and address** for staff accounts. A
+  stranger locks only their own address. The owner, from another address, can still
+  log in. Behind a shared address (one office, a proxy) people share a lockout.
+- `"off"`: the name of a staff account is never locked by failures. Guessing is
+  then limited only by the delay of each reply (up to 10 seconds, three tries per
+  connection) and by the per-address limit, which still applies. Use it only with a
+  strong password rule (`password_min`) and when losing an admin to a lockout
+  costs more than a slow guess.
+
+In every mode a stranger cannot tell a staff name from a player name or from a
+name that does not exist. Staff status is read from the account record after the
+password prompt, and replies, delays and lockout messages are the same for all three:
+with `"off"` the lib still counts failures for the name, still answers wrong
+passwords with the lockout message and the same delay, and ignores that lockout
+only when the password is right. (So the right password gets in while a wrong one
+is told "Too many failed attempts".) In the two non-default modes a name's lockout is
+checked after one password hash, not before it, so a locked name costs the server one
+hash per attempt. The per-address lockout still stops that before the hash.
+
+### Locking an account by hand
+
+`/lock <login name or character name> [reason]` sets a lock in the account record
+(`locked`, `locked_by`, `locked_at`, `locked_reason`). `/unlock <name>` clears it.
+Rules, the same as for `/reset`:
+
+- the caller's character needs `account.lock`;
+- the caller's role must outrank every character on the target account, and nobody
+  can lock their own account;
+- `/reset`, `/lock` and `/unlock` share one rate limit (`reset_limit` per
+  `reset_window`, per admin character);
+- the reason is cut to 100 characters, control characters become spaces, and it is
+  escaped when shown to the admin. The locked player is not shown it.
+
+Locking closes every connection of the account (playing or logging in) with a
+message. A locked account is refused at login **after the right password** with
+"This account is locked. Ask an administrator." A wrong password, or a name that
+does not exist, gets the usual "Login failed.", so the lock message cannot be used
+to find which names exist. A login that read the account before the lock was saved
+is refused too. The lock is in the record, so it survives a restart, and it lasts
+until `/unlock`. Both commands write an `audit/` entry (`lock`, `unlock`).
 
 ## Commands
 
 - `/quit`: close your connection.
+- `/lock <name> [reason]` and `/unlock <name>`: see "Locking an account by hand".
 - `/reset <login name or character name>`: needs a character whose role has
   `account.reset`, and a role that outranks every character on the target account.
   The command shows a temporary password once. The lib stores only its hash, marks
@@ -79,6 +136,7 @@ Accounts need persistence. Without a database nobody can register.
 Override one method on the login class instead of editing `std/`:
 
 ```lua
+local traits = load_object("std/traits")
 local Mine = {}   -- lib/mud/login.lua
 function Mine:greeting() self:say("Welcome to {green}My MUD{/}.\n") end
 function Mine:check_password_text(pw)       -- return a message to refuse a password
@@ -95,3 +153,20 @@ Supported override points on `std/login.lua`: `greeting`, `say`,
 `check_password_text`. On `std/accounts.lua`: `check_login_name` and
 `check_char_name` (return a message to refuse a name). The prompts are plain
 strings in the login methods.
+
+`check_login_name` and `check_char_name` belong to the accounts object, not to the
+login class, so a trait on the login class cannot change them. Set them as fields
+of that one object in `Master:create`, after it is made:
+
+```lua
+function Master:create()
+  ...
+  self.accounts = clone_object("std/accounts")
+  self.accounts.check_char_name = function(_, name)
+    if name:find("orc") then return "No orcs." end
+  end
+```
+
+The function replaces the whole check (including the length and reserved-name
+rules), so repeat the ones you want to keep. A reload of `std/accounts` keeps the
+field.

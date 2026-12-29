@@ -31,6 +31,7 @@ function Accounts:create()
   self.boot_tries = 0
   self.seq = 0       -- counts login attempts and resets, to tell which came first
   self.reset_seq = {} -- account id -> seq of its latest admin reset
+  self.lock_seq = {}  -- account id -> seq of its latest admin lock
 end
 
 function Accounts:tick()
@@ -41,6 +42,11 @@ end
 -- Did an admin reset this account after attempt stamp began?
 function Accounts:reset_since(id, stamp)
   return (self.reset_seq[id] or 0) > (stamp or 0)
+end
+
+-- Did an admin lock this account after attempt stamp began?
+function Accounts:lock_since(id, stamp)
+  return ((self.lock_seq or {})[id] or 0) > (stamp or 0)
 end
 
 function Accounts:cfg() return settings() end
@@ -148,14 +154,46 @@ local function entry(tbl, key, now, window)
   return e
 end
 
+-- Staff accounts (cfg.staff_roles) may get their own lockout rule (cfg.staff_lockout).
+function Accounts:is_staff(acc, cfg)
+  cfg = cfg or settings()
+  for _, ch in ipairs(acc and acc.characters or {}) do
+    if cfg.staff[ch.role] then return true end
+  end
+  return false
+end
+
+-- Which table and key count failures for this name: a staff account in "address"
+-- mode is counted per name+address, in its own table so that a typed name can
+-- never forge such a key.
+local function slot(self, cfg, name, addr, acc)
+  local t = self.throttle
+  if cfg.staff_lockout == "address" and acc and self:is_staff(acc, cfg) then
+    t.pairs = t.pairs or {}
+    return t.pairs, name .. "\0" .. addr, true
+  end
+  return t.names, name, false
+end
+
 -- Seconds left on a lockout for this name or address (0 if none). name may be nil.
-function Accounts:locked(name, addr)
-  local now, cfg, left = time(), settings(), 0
+-- acc (the account record, when known) lets a staff account follow staff_lockout:
+--   "off": its name's lockout is ignored, but still returned as the second value
+--          ("shadow") so the reply can look exactly like that of any other name;
+--   "address": only the lockout of this name+address counts.
+-- Without acc, or with staff_lockout "normal", every name is treated alike.
+function Accounts:locked(name, addr, acc)
+  local now, cfg, left, shadow = time(), settings(), 0, 0
+  local staff = acc and cfg.staff_lockout ~= "normal" and self:is_staff(acc, cfg)
+  local tbl, key, own = slot(self, cfg, name or "", addr, acc)
   local en = name and entry(self.throttle.names, name, now, cfg.lockout_seconds)
   local ep = entry(self.throttle.peers, addr, now, cfg.lockout_seconds)
-  if en then left = math.max(left, en.locked - now) end
+  if en then
+    if not staff then left = en.locked - now elseif cfg.staff_lockout == "off" then shadow = en.locked - now end
+  end
+  local eo = name and own and entry(tbl, key, now, cfg.lockout_seconds)
+  if eo then left = math.max(left, eo.locked - now) end
   if ep then left = math.max(left, ep.locked - now) end
-  return left
+  return math.max(left, 0), math.max(shadow, 0)
 end
 
 local function bump(self, tbl, key, now, cfg, limit)
@@ -173,19 +211,27 @@ end
 
 -- Count a failure. Returns how many seconds to delay the reply (never blocks).
 -- Addresses may be shared, so their limit is higher than the per-name one.
-function Accounts:fail(name, addr)
+-- acc is the account record when the name exists (see locked).
+function Accounts:fail(name, addr, acc)
   local now, cfg = time(), settings()
   if self.throttle.size > 2000 then self:_sweep(now, cfg) end
-  local n = name and bump(self, self.throttle.names, name, now, cfg, cfg.max_failures) or 0
+  local n = 0
+  if name then
+    local tbl, key = slot(self, cfg, name, addr, acc)
+    n = bump(self, tbl, key, now, cfg, cfg.max_failures)
+  end
   local p = bump(self, self.throttle.peers, addr, now, cfg, cfg.max_failures * 4)
   return math.min(math.max(n, p), 10)
 end
 
-function Accounts:succeeded(name) self.throttle.names[name] = nil end
+function Accounts:succeeded(name, addr)
+  self.throttle.names[name] = nil
+  if self.throttle.pairs and addr then self.throttle.pairs[name .. "\0" .. addr] = nil end
+end
 
 function Accounts:_sweep(now, cfg)
   local size = 0
-  for _, tbl in pairs({ self.throttle.names, self.throttle.peers }) do
+  for _, tbl in pairs({ self.throttle.names, self.throttle.peers, self.throttle.pairs or {} }) do
     for k, e in pairs(tbl) do
       if now - e.last > cfg.lockout_seconds and now >= e.locked then tbl[k] = nil else size = size + 1 end
     end
@@ -329,8 +375,17 @@ function Accounts:left(id)
   if self.online[s.name] == id then self.online[s.name] = nil end
 end
 
-------------------------------------------------------------------------------
--- Admin reset: /reset <login name or character name>
+------------------------------------------------------------------------------------------------------------------------------------------------------
+-- Admin actions: /reset, /lock and /unlock <login name or character name>
+-- They share one request flow and one rate limit (reset_limit per reset_window).
+
+local PERMISSION = { reset = "account.reset", lock = "account.lock", unlock = "account.lock" }
+local USAGE = {
+  reset = "Usage: /reset <account login name or character name>\n",
+  lock = "Usage: /lock <account login name or character name> [reason]\n",
+  unlock = "Usage: /unlock <account login name or character name>\n",
+}
+local REASON_MAX = 100
 
 local function finish(self, msg)
   if msg then tell(self.admin.id, msg) end
@@ -338,14 +393,14 @@ local function finish(self, msg)
   self.temp, self.new_hash = nil, nil
 end
 
--- Called by the master for /reset typed on connection id. The caller is found in
--- our own session table, never taken from an argument.
-function Accounts:reset(id, target)
+-- Called by the master for /reset, /lock or /unlock typed on connection id. The
+-- caller is found in our own session table, never taken from an argument.
+function Accounts:admin_action(id, action, target, reason)
   local s = self.sessions[id]
   if not s then return end
   local cfg, now = settings(), time()
-  if not self:can(cfg, s.role, "account.reset") then return tell(id, "You may not do that.\n") end
-  if not target then return tell(id, "Usage: /reset <account login name or character name>\n") end
+  if not self:can(cfg, s.role, PERMISSION[action]) then return tell(id, "You may not do that.\n") end
+  if not target then return tell(id, USAGE[action]) end
   target = target:lower()
   if #target > 40 or not target:match("^[a-z0-9_-]+$") then return tell(id, "No such account or character.\n") end
 
@@ -355,19 +410,26 @@ function Accounts:reset(id, target)
   end
   if #recent >= cfg.reset_limit then
     self.resets[s.name] = recent
-    return tell(id, "You have reset too many accounts recently. Try again later.\n")
+    return tell(id, (action == "reset" and "You have reset too many accounts recently."
+      or "You have used /reset, /lock and /unlock too many times recently.") .. " Try again later.\n")
   end
   recent[#recent + 1] = now
   self.resets[s.name] = recent
 
   local req = clone_object("std/accounts")
-  req.svc, req.target = self, target
+  req.svc, req.target, req.action = self, target, action
+  -- Keep the reason short and free of control characters; it is escaped when shown.
+  req.reason = reason and reason:gsub("%c", " "):sub(1, REASON_MAX) or nil
   req.admin = { id = id, name = s.name, role = s.role, account = s.account }
   self.live[req] = true
   if not pcall(restore_object, "name/" .. target, req, "_r_name") then
     finish(req, "The server is busy. Try again in a moment.\n")
   end
 end
+
+function Accounts:reset(id, target) return self:admin_action(id, "reset", target) end
+function Accounts:lock(id, target, reason) return self:admin_action(id, "lock", target, reason) end
+function Accounts:unlock(id, target) return self:admin_action(id, "unlock", target) end
 
 local NOPE = "No such account or character.\n"
 local BUSY = "That did not work. Try again in a moment.\n"
@@ -395,10 +457,11 @@ end
 -- Returns nil if so, else a message ("" means say nothing).
 function Accounts:_r_refuse(cfg, acc)
   local s = self.svc.sessions[self.admin.id]
-  if not s or s.name ~= self.admin.name or not self.svc:can(cfg, s.role, "account.reset") then return "" end
-  if not acc.hash then
+  if not s or s.name ~= self.admin.name or not self.svc:can(cfg, s.role, PERMISSION[self.action]) then return "" end
+  if self.action == "reset" and not acc.hash then
     return "That account has no local password, so a password reset does not apply to it.\n"
   end
+  if self.action == "lock" and acc.id == s.account then return "You cannot lock your own account.\n" end
   if (cfg.rank[s.role] or 0) <= highest(cfg, acc) then
     return "Your role does not outrank every character on that account.\n"
   end
@@ -409,6 +472,7 @@ function Accounts:_r_acct(_, acc, err)
   if not acc then return finish(self, NOPE) end
   local msg = self:_r_refuse(settings(), acc)
   if msg then return finish(self, msg ~= "" and msg or nil) end
+  if self.action ~= "reset" then return self:_r_commit(nil, acc) end -- no hashing to wait for
   self.temp = random_secret(8)
   if not pcall(hash_password, self.temp, self, "_r_hashed") then finish(self, BUSY) end
 end
@@ -420,32 +484,66 @@ function Accounts:_r_hashed(hash, err)
   if not pcall(restore_object, "account/" .. self.acc_id, self, "_r_commit") then finish(self, BUSY) end
 end
 
+-- Close every connection of the account that is playing or logging in.
+local function kick_account(svc, id, text)
+  for sid, s in pairs(svc.sessions) do
+    if s.account == id then kick(sid, text) end
+  end
+  for sid, l in pairs(svc.logins) do
+    local known = l.account or l.candidate
+    if known and known.id == id then kick(sid, text) end
+  end
+end
+
+-- Lock or unlock the account record (fields: locked, locked_by, locked_at,
+-- locked_reason). Returns the message for the admin, or nil if nothing changed.
+function Accounts:_r_flag(acc, now)
+  if self.action == "lock" then
+    acc.locked, acc.locked_by, acc.locked_at, acc.locked_reason = true, self.admin.name, now, self.reason
+    return "Locked account '" .. acc.login .. "'" .. (self.reason and (" (" .. escape(self.reason) .. ")") or "")
+      .. ". Its open connections were closed.\n"
+  end
+  if not acc.locked then return nil, "That account is not locked.\n" end
+  acc.locked, acc.locked_by, acc.locked_at, acc.locked_reason = nil, nil, nil, nil
+  return "Unlocked account '" .. acc.login .. "'.\n"
+end
+
 function Accounts:_r_commit(_, acc, err)
   if err or not acc then return finish(self, BUSY) end
   local cfg, now = settings(), time()
   local msg = self:_r_refuse(cfg, acc)
   if msg then return finish(self, msg ~= "" and msg or nil) end
-  acc.hash, acc.must_change = self.new_hash, true
-  acc.expires, acc.reset_by = now + cfg.reset_ttl, self.admin.name
+  local done
+  if self.action == "reset" then
+    acc.hash, acc.must_change = self.new_hash, true
+    acc.expires, acc.reset_by = now + cfg.reset_ttl, self.admin.name
+  else
+    local nothing
+    done, nothing = self:_r_flag(acc, now)
+    if nothing then return finish(self, nothing) end
+  end
   local ok = pcall(function()
     save_object("account/" .. acc.id, acc)
     save_object("audit/" .. now .. "-" .. random_secret(8), {
-      kind = "reset", by = self.admin.name, by_account = self.admin.account,
+      kind = self.action, by = self.admin.name, by_account = self.admin.account,
       account = acc.id, login = acc.login, time = now,
+      reason = self.action == "lock" and self.reason or nil,
     })
   end)
   if not ok then return finish(self, BUSY) end
-  log("accounts: " .. self.admin.name .. " reset the password of account " .. acc.id)
+  log("accounts: " .. self.admin.name .. " did " .. self.action .. " on account " .. acc.id)
 
   local svc = self.svc
+  if self.action == "lock" then
+    svc.lock_seq = svc.lock_seq or {}
+    svc.lock_seq[acc.id] = svc:tick()
+    kick_account(svc, acc.id, "\n{yellow}An administrator locked this account.{/}\n")
+    return finish(self, done)
+  elseif self.action == "unlock" then
+    return finish(self, done)
+  end
   svc.reset_seq[acc.id] = svc:tick()
-  for sid, s in pairs(svc.sessions) do
-    if s.account == acc.id then kick(sid, "\n{yellow}An administrator reset this account's password.{/}\n") end
-  end
-  for sid, l in pairs(svc.logins) do
-    local known = l.account or l.candidate
-    if known and known.id == acc.id then kick(sid, "\n{yellow}An administrator reset this account's password.{/}\n") end
-  end
+  kick_account(svc, acc.id, "\n{yellow}An administrator reset this account's password.{/}\n")
   finish(self, "Password reset for account '" .. acc.login .. "'. Temporary password (shown once): "
     .. self.temp .. "\nIt works for " .. math.floor(cfg.reset_ttl / 3600) .. " hours. The player must choose a new one at login.\n")
 end

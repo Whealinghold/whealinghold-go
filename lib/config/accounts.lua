@@ -8,7 +8,7 @@ return {
   roles = {                        -- role -> permissions
     player = {},
     wizard = { "build" },
-    admin = { "build", "account.reset", "role.set" },
+    admin = { "build", "account.reset", "account.lock", "role.set" },
   },
   role_order = { "player", "wizard", "admin" }, -- lowest rank first
   password_min = 10,
@@ -21,5 +21,7 @@ return {
   lockout_seconds = 300,           -- length of a lockout, and the window failures are counted in
   reset_limit = 5,                 -- /reset uses per admin character ...
   reset_window = 3600,             -- ... per this many seconds
+  staff_roles = {},                -- roles that count as staff; {} = every role above the lowest in role_order
+  staff_lockout = "normal",        -- failed-login lockout of a staff account: "normal" | "off" | "address"
   reserved_names = { "new", "quit", "system", "guest" }, -- not allowed as character names
 }
