@@ -148,6 +148,11 @@ function Accounts:peer(id)
   return ok and addr or "unknown"
 end
 
+-- Throttle keys are capped so a typed name of any length costs bounded memory.
+-- Valid names are at most 20 bytes, so they never collide; only junk names can
+-- share a key, and they are never real accounts.
+local function nkey(name) return name and name:sub(1, 64) end
+
 local function entry(tbl, key, now, window)
   local e = tbl[key]
   if e and now - e.last > window and now >= e.locked then e = nil end -- stale
@@ -168,6 +173,7 @@ end
 -- never forge such a key.
 local function slot(self, cfg, name, addr, acc)
   local t = self.throttle
+  name = nkey(name)
   if cfg.staff_lockout == "address" and acc and self:is_staff(acc, cfg) then
     t.pairs = t.pairs or {}
     return t.pairs, name .. "\0" .. addr, true
@@ -185,7 +191,7 @@ function Accounts:locked(name, addr, acc)
   local now, cfg, left, shadow = time(), settings(), 0, 0
   local staff = acc and cfg.staff_lockout ~= "normal" and self:is_staff(acc, cfg)
   local tbl, key, own = slot(self, cfg, name or "", addr, acc)
-  local en = name and entry(self.throttle.names, name, now, cfg.lockout_seconds)
+  local en = name and entry(self.throttle.names, nkey(name), now, cfg.lockout_seconds)
   local ep = entry(self.throttle.peers, addr, now, cfg.lockout_seconds)
   if en then
     if not staff then left = en.locked - now elseif cfg.staff_lockout == "off" then shadow = en.locked - now end
@@ -225,6 +231,7 @@ function Accounts:fail(name, addr, acc)
 end
 
 function Accounts:succeeded(name, addr)
+  name = nkey(name)
   self.throttle.names[name] = nil
   if self.throttle.pairs and addr then self.throttle.pairs[name .. "\0" .. addr] = nil end
 end
@@ -253,6 +260,17 @@ local function highest(cfg, acc)
   local top = 0
   for _, ch in ipairs(acc.characters or {}) do top = math.max(top, cfg.rank[ch.role] or 0) end
   return top
+end
+
+------------------------------------------------------------------------------
+-- Audit entries for other services (std/bugs.lua): only this file may write audit/.
+-- fields holds ids and numbers, never player text. It cannot override kind, by or time.
+function Accounts:audit(kind, by, fields)
+  local now = time()
+  local entry = {}
+  for k, v in pairs(fields or {}) do entry[k] = v end
+  entry.kind, entry.by, entry.time = kind, by, now
+  save_object("audit/" .. now .. "-" .. random_secret(8), entry)
 end
 
 ------------------------------------------------------------------------------

@@ -40,3 +40,7 @@ Full rules in `driver/output.md` (ADR 0004).
   version in `{reader}...{/reader}`.
 - Never use colour as the only carrier of meaning, and do not redraw output in
   place. Output only appends.
+
+## Bug reports
+
+Player reports (`/bug`, `/typo`, `/idea`), automatic error reports and forwarding live in `std/bugs.lua`, which owns the `bug/` key family. Settings are in `config/bugs.lua`. See `doc/lib/bugs.md` (guide) and `doc/contracts/bugs.md` (contract). Rooms plug in by defining `player:location()`.

@@ -7,7 +7,11 @@ local Settings = {}
 local DEFAULTS = {
   multiplay = "characters",
   providers = { "local" },
-  roles = { player = {}, wizard = { "build" }, admin = { "build", "account.reset", "account.lock", "role.set" } },
+  roles = {
+    player = {},
+    wizard = { "build", "bug.manage" },
+    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
+  },
   role_order = { "player", "wizard", "admin" },
   password_min = 10,
   max_characters = 5,
@@ -76,6 +80,66 @@ function Settings.get()
   end
   if not LOCKOUT[cfg.staff_lockout] then cfg.staff_lockout = DEFAULTS.staff_lockout end
   if not cfg.rank[cfg.first_account_role] then cfg.first_account_role = cfg.default_role end
+  return cfg
+end
+
+-- Bug report settings (config/bugs.lua, doc/lib/bugs.md). A missing or wrongly
+-- typed key uses its default; numbers must be whole and at least 1.
+local BUGS = {
+  text_max = 500, comment_max = 500, resolution_text_max = 200, comments_max = 20,
+  errors_per_report = 5, error_msg_max = 256, page_size = 10,
+  rate_limit = 3, rate_window = 600, rate_account = 5,
+  max_open = 500, max_open_each = 5, max_reports = 9000,
+  error_ring = 50, auto_report = true, auto_min_count = 1, auto_rate = 5,
+  auto_window = 600, auto_max_open = 50, auto_reopen_after = 86400,
+}
+local FORWARD = {
+  kind = "none", url_secret = "bug_webhook", kinds = { "bug", "error" },
+  names = false, max = 1500, tries = 6, gap = 15,
+}
+local FORWARD_KINDS = { none = true, discord = true, json = true }
+local REPORT_KINDS = { bug = true, typo = true, idea = true, error = true }
+
+local function typed(user, key, default)
+  local v = user[key]
+  if type(v) ~= type(default) then return default end
+  if type(v) == "number" then
+    if v ~= v or v < 1 or v == math.huge then return default end
+    v = math.floor(v)
+  end
+  return v
+end
+
+function Settings.bugs()
+  local ok, user = pcall(load_object, "config/bugs") -- no file: all defaults
+  if not ok or type(user) ~= "table" then user = {} end
+  local cfg = {}
+  for key, default in pairs(BUGS) do cfg[key] = typed(user, key, default) end
+  local fu = type(user.forward) == "table" and user.forward or {}
+  local fwd = {}
+  for key, default in pairs(FORWARD) do
+    if key ~= "kinds" then fwd[key] = typed(fu, key, default) end
+  end
+  if not FORWARD_KINDS[fwd.kind] then fwd.kind = "none" end
+  fwd.auth_secret = type(fu.auth_secret) == "string" and fu.auth_secret or nil
+  fwd.kinds = {}
+  if type(fu.kinds) == "table" then
+    for _, k in ipairs(fu.kinds) do
+      if REPORT_KINDS[k] then fwd.kinds[#fwd.kinds + 1] = k end
+    end
+  else
+    fwd.kinds = FORWARD.kinds
+  end
+  -- A literal URL or token must never sit in a file that is committed: name a secret instead.
+  for _, tbl in ipairs({ user, fu }) do
+    for _, bad in ipairs({ "url", "token", "webhook", "auth", "authorization", "password" }) do
+      if tbl[bad] ~= nil then
+        log("bugs: config/bugs.lua has a literal '" .. bad .. "'; forwarding is off. Use url_secret / auth_secret.")
+        fwd.kind = "none"
+      end
+    end
+  end
+  cfg.forward = fwd
   return cfg
 end
 

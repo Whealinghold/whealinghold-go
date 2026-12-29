@@ -23,6 +23,7 @@ which side it lives on, so we do not drift (see `driver/architecture.md`).
 - **Outbound HTTP efun** (`http_request`): off by default; operator allow-list, named secrets, SSRF-safe dialer, size/time/rate limits, one log line per call. See `driver/http.md`.
 - **Client protocols** (see `driver/networking.md`): EOR/GA prompt markers (`prompt(id, text)` efun ends with `IAC EOR`, or `IAC GA` for telnet clients without EOR); NAWS (`get_option(id, "width"/"height")`, optional `resize(self, id, width, height)` apply, coalesced and flood-limited); CHARSET (raises UTF-8); MCCP2 output compression (`-mccp`, on by default); MSSP (`-mssp`, `-mud-name`, `-mssp-hostname`, `-mssp-website`, optional `mssp(self)` apply, bounded and sanitized).
 - **Client-to-lib GMCP**: optional master apply `gmcp(self, id, pkg, data)`, the `json_decode` efun, and the conventions doc `doc/contracts/gmcp.md`. The driver keeps `Core.Supports.*`.
+- **Player bug reports** (lib, `lib/std/bugs.lua`; see `doc/lib/bugs.md`, `doc/contracts/bugs.md`): `/bug`, `/typo` and `/idea` file a saved report with location and recent errors; `/bugs` lets holders of `bug.manage` list, claim, release, comment, close and reopen, and `bug.admin` purge and run `/bugs forward`; the reporter is told when it is closed, online or at next login. `lib_error` files automatic reports. Forwarding to Discord or a JSON endpoint goes through `http_request` and named secrets. Settings are in `config/bugs.lua`; reports live under the protected `bug/` keys. Covered by `BugsLaw` and `ForwardLaw`.
 - **Slow-client drop and write-timeout tests** in `server` and `loop`; `ProtoLaw`, `ProtoMSSPLaw`, `ProtoFloodLaw`, `TelnetSplitLaw` and `MCCPLaw` cover the new protocol surface.
 
 ## Under way
@@ -122,7 +123,7 @@ outbound HTTP efun. Size: S once that exists.
 
 These live in `lib/`, built on the efuns above.
 
-- **Player bug reports.** `/bug`, `/typo` and `/idea` create a saved report: reporter, location, text, status, and the recent errors in that room if any. Wizards list, claim, comment on and close reports, and the reporter is told when it is closed. A runtime error caught by the `lib_error` apply can file a report on its own. Optional forwarding to an issue tracker or a Discord channel through the outbound HTTP efun. Reports are saved under their own protected key family. Size: M. It needs only the existing persistence for a first version.
+- **Bug reports, not done.** LLM or System One triage of reports, a retention sweep, and a `/bugs mine` command.
 - **Communications.** Channels, tell, who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
 - **Moderation and support.** Reports on players, an audit trail, and session transcripts (snoop) for wizards if we decide privacy allows it. Needs a policy first.
 - **LLM-backed content.** NPC dialogue, help search, moderation assistance. Only after the LLM efun exists and its rules are decided.
@@ -139,8 +140,8 @@ These live in `lib/`, built on the efuns above.
 
 1. Driver safety and operations: done (see Built). `valid_read` and `valid_write` wait for a file efun.
 2. The client protocol batch: done (see Built). MSDP stays optional.
-3. The outbound HTTP efun: done (see Built). Next is player bug reports with forwarding.
-4. The object model, `destruct`, and the declarative builder layer.
+3. The outbound HTTP efun: done (see Built).
+4. Player bug reports with forwarding: done (see Built). Next is the object model, `destruct`, and the declarative builder layer.
 5. The LLM efun and the System One `decide` efun (they share their machinery), after
    the evaluation set exists.
 6. TLS-fronted web: WebSockets and a browser client, then the JSON API.

@@ -129,6 +129,10 @@ Only the accounts service the master made serves records (checked with
 roles. The driver does not yet isolate builder code from the lib's tables, and
 `kick`, `bind_connection` and `read_secret` are still open to any lib code.
 
+A character's role is read when the character is chosen. Changing it in the
+record does not affect a session that is already open; it applies at the next
+login as that character (`kick` the session to force this).
+
 Accounts need persistence. Without a database nobody can register.
 
 ## Changing behaviour with a trait

@@ -10,6 +10,10 @@ function Master:create()
   self.accounts = clone_object("std/accounts")
   self.accounts.master = self
   self.accounts:boot()
+  -- Player bug reports (std/bugs.lua; settings in config/bugs.lua).
+  self.bugs = clone_object("std/bugs")
+  self.bugs.master, self.bugs.accounts = self, self.accounts
+  self.bugs:boot()
 end
 
 -- Tell everyone.
@@ -40,6 +44,7 @@ function Master:enter(id, name, role)
   self.players[id] = p
   p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
   if not took then self:say("* " .. p:name() .. " joined\n") end -- a takeover is not a join
+  self.bugs:greet(id, name) -- reports closed while the player was away
 end
 
 -- "/set colour 256", "/set utf8 on", "/set reader on", or "/set" to list.
@@ -78,6 +83,7 @@ local PROTECTED = {
   ["identity/"] = "std/accounts.lua",
   ["name/"] = "std/accounts.lua",
   ["audit/"] = "std/accounts.lua",
+  ["bug/"] = "std/bugs.lua", -- player bug reports
 }
 
 local function allowed(caller, key)
@@ -109,6 +115,7 @@ function Master:input(id, line)
   if lock or line == "/lock" then return self.accounts:lock(id, lock, why ~= "" and why or nil) end
   local unlock = line:match("^/unlock%s+(%S+)%s*$")
   if unlock or line == "/unlock" then return self.accounts:unlock(id, unlock) end
+  if self.bugs:command(id, line) then return end -- /bug /typo /idea /bugs
   if line == "/map" then return self:map(p) end
   if line == "/later" then -- call_out demo: ding() runs on the player in 2 seconds
     p:tell("Something will happen in 2 seconds.\n")
@@ -138,6 +145,12 @@ function Master:disconnect(id)
   if not elsewhere(self, id, p:name()) then self:say("* " .. p:name() .. " left\n") end
 end
 
+-- An apply failed. The bug service keeps a ring of recent errors and may file a
+-- report. It must never raise (doc/contracts/applies.md).
+function Master:lib_error(file, line, message, conn)
+  if self.bugs then pcall(self.bugs.on_error, self.bugs, file, line, message, conn) end
+end
+
 function Master:heartbeat()
   self.beats = self.beats + 1
   self:say("* tick " .. self.beats .. "\n")
@@ -147,6 +160,7 @@ end
 -- "database error"). The detail is in the driver log.
 function Master:save_failed(key, reason)
   log("save failed: " .. key .. " (" .. reason .. ")")
+  self.bugs:save_failed(key, reason) -- retries its own records
 end
 
 return Master

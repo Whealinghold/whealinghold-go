@@ -258,6 +258,18 @@ func (l *AccountsLockLaw) Actions() []lexlegis.ActionDef {
 			}
 			return l.attempt((a+1)%3, "root", true)
 		}),
+		// An admin-locked account is refused with the right password: wait out every throttle first,
+		// so the refusal is reached on every run and not hidden behind a lockout.
+		lexlegis.Action("refused", lexlegis.Inputs{lexlegis.In("addr", gen.Int(0, 2))}, func(a int) error {
+			if err := l.h.advance(10 * time.Minute); err != nil {
+				return err
+			}
+			if err := l.admin("/lock pat spam {red}", "Locked account 'pat'"); err != nil {
+				return err
+			}
+			l.locked["pat"] = true
+			return l.attempt(a, "pat", true)
+		}),
 		lexlegis.Action("lock", lexlegis.Inputs{}, func() error {
 			if err := l.admin("/lock pat spam {red}", "Locked account 'pat'"); err != nil {
 				return err

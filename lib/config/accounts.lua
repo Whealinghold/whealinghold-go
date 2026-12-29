@@ -7,8 +7,8 @@ return {
   providers = { "local" },         -- login methods; only "local" exists so far
   roles = {                        -- role -> permissions
     player = {},
-    wizard = { "build" },
-    admin = { "build", "account.reset", "account.lock", "role.set" },
+    wizard = { "build", "bug.manage" },
+    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
   role_order = { "player", "wizard", "admin" }, -- lowest rank first
   password_min = 10,

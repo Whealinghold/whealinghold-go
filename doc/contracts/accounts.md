@@ -68,7 +68,10 @@ old connection); `login_timeout` is an idle timeout; `/reset` writes
   wizard character on one account. The account has no role. The driver knows
   nothing about roles.
 - A connection has an *active character* once the player has chosen one. Every
-  permission check uses the active character's role.
+  permission check uses the active character's role. The role is read from the
+  account record when the character is chosen, so changing a role in the record
+  does not affect a session that is already open: it applies at the next login
+  as that character. To make it apply now, `kick` the session.
 
 ## Records (lib-owned)
 
@@ -168,7 +171,21 @@ account, so this is where wizard characters get their extra protection.
 
 **Throttling.** Count failures per account and per `peer_address`. Back off by
 delaying the reply with `call_out`. The driver's connection limit per address is
-the backstop.
+the backstop. Throttle keys are capped at 64 bytes, so a typed name of any length
+costs bounded memory (valid names are at most 20 bytes and never collide). Past 2000 entries,
+those older than one lockout window (`lockout_seconds`) and not locked are swept, so the table holds
+about one window's worth of failures, not a total.
+
+**Elevated roles.** The password prompt for an elevated character checks the
+throttle first, then the password, then the account lock. This leaks nothing: the
+player has already proved the password for this account, so its lock and throttle
+state are theirs to know, and the elevated prompt can only be reached with the
+account's own login name. A lock set meanwhile is still caught (the same stale-read
+rule as at login) and the sessions of a locked account are kicked.
+
+**Name rules.** `check_login_name(name)` and `check_char_name(name)` belong to the
+accounts object, not to the login class. Replace them as fields of that object in
+`Master:create` (see `doc/lib/accounts.md`); the replacement is the whole check.
 
 **Reconnect and multiplay.** The lib keeps `online[name] = id`.
 
@@ -226,9 +243,8 @@ every mode.
   That is a lib rule, but builders will ask for it.
 - Whether `peer_address` needs its own hook, since an address is personal data.
 - The shape of `operator(...)`: one command per run, or a small interactive shell.
-- Which methods of `std/login.lua` are the supported override points (welcome
-  screen, name rules, the check before an elevated character). Settle this while
-  writing it, then list them here.
+- Whether the check before an elevated character needs more override points than
+  `greeting`, `say` and `check_password_text` (see `doc/lib/accounts.md`).
 - Which `argon2id` parameters to ship, and how they are configured.
 - Whether recovery needs more than "another linked identity or an admin". For
   example recovery codes printed at account creation.

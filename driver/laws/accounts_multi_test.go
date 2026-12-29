@@ -29,6 +29,36 @@ func TestAccountsOneLaw(t *testing.T) {
 	cfg.multiplay = "one"
 	cfg.configSrc = strings.Replace(string(b), from, `multiplay = "one"`, 1)
 	dir := accLib(t, cfg)
+	accRefusalScenario(t, dir, cfg)
+	// Deltas, so the scripted refusal and earlier tests cannot satisfy the guard.
+	refusals, takeovers := accTally.refusals.Load(), accTally.takeovers.Load()
 	lexlegis.Run(t, func() *AccountsOneLaw { return &AccountsOneLaw{AccountsLaw{dir: dir, cfg: cfg}} })
-	accSeen(t, map[string]int64{"refusals": accTally.refusals.Load(), "takeovers": accTally.takeovers.Load()})
+	accSeen(t, map[string]int64{"random refusals": accTally.refusals.Load() - refusals,
+		"random takeovers": accTally.takeovers.Load() - takeovers})
+}
+
+// accRefusalScenario replays one refusal by hand (alice plays, then a second
+// connection makes a new character of her account), so the refusal guard below
+// holds on every seed and not only when the random search happens to reach it.
+func accRefusalScenario(t *testing.T, dir string, cfg accCfg) {
+	t.Helper()
+	l := &AccountsOneLaw{AccountsLaw{dir: dir, cfg: cfg}}
+	if err := l.Given(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := l.AfterRun(); err != nil {
+			t.Error(err)
+		}
+	}()
+	before := accTally.refusals.Load()
+	if err := l.doRegister(1, "alice", "good1", true, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.doLogin(2, "alice", "right", 1, 1, false, "bobby"); err != nil {
+		t.Fatal(err)
+	}
+	if accTally.refusals.Load() != before+1 {
+		t.Fatal("the scripted second character was not refused")
+	}
 }

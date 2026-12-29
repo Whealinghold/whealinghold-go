@@ -1,6 +1,6 @@
 # ADR 0006: Accounts, characters and login
 
-Status: accepted (phase 1 built). The contract is `doc/contracts/accounts.md`.
+Status: accepted. Phase 1 is built; phase 2 is not. The contract is `doc/contracts/accounts.md`.
 
 ## Context
 
@@ -110,8 +110,12 @@ fallback when `connect` returns nothing. This changes `applies.md` when built.
    object, per-address connection limits, **and a finished, configurable
    `std/accounts.lua` and `std/login.lua`** with admin reset. Phase 1 is done when
    a new MUD can start, create an account, make a character and log in after
-   editing only `lib/config/accounts.lua`.
-2. External identity (OIDC device flow, LDAP) and the operator entry point.
+   editing only `lib/config/accounts.lua`. **Built**: the efuns, both lib files, admin
+   reset and lock, throttling, and tests and laws for them.
+2. **Not built.** Still owed: external identity (OIDC device flow, LDAP bind, the
+   `idp_*` efuns with their secrets kept out of the lib) and the operator entry
+   point that runs lib code with no players, so a locked-out site owner has a way
+   back in.
 3. A web or API front end for login, once WebSockets and the API exist (see the
    transports discussion; none of this ADR depends on them).
 
