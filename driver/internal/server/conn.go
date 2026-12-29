@@ -58,7 +58,7 @@ func (c *Conn) Telnet() bool { return c.telnet.Load() }
 func (c *Conn) SetTelnet(v bool) { c.telnet.Store(v) }
 
 // Size is the latest window size the client reported, or 0, 0.
-func (c *Conn) Size() (w, h int) { v := c.size.Load(); return int(v >> 32), int(uint32(v)) }
+func (c *Conn) Size() (w, h int) { v := c.size.Load(); return int(v >> 32), int(v & 0xffffffff) }
 
 // IP is the client's address without the port ("203.0.113.5", "::1"), in one
 // canonical form (an IPv4 address in IPv6 dress is shown as IPv4, a zone is dropped).

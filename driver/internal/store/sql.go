@@ -81,7 +81,10 @@ func migrateLocked(ctx context.Context, db *sql.DB) error {
 	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrationLock); err != nil {
 		return err
 	}
-	defer conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrationLock)
+	defer func() {
+		// Best effort: closing the connection drops the session lock anyway.
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrationLock)
+	}()
 	return migrate(ctx, db)
 }
 
@@ -107,8 +110,10 @@ func (s *SQL) Load(ctx context.Context, key string) ([]byte, error) {
 // the database's own order; for these keys it is the same on both backends.
 func (s *SQL) List(ctx context.Context, prefix string) ([]string, error) {
 	pattern := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT key FROM lib_objects WHERE key LIKE $1 ESCAPE '\' ORDER BY `+s.order+` LIMIT $2`, pattern, MaxList+1)
+	// s.order is one of two constants set by the constructors, never input.
+	query := `SELECT key FROM lib_objects WHERE key LIKE $1 ESCAPE '\' ORDER BY ` + s.order + ` LIMIT $2` //nolint:gosec // G202: s.order is a constructor constant
+	rows, err := s.db.QueryContext(ctx, query, pattern, MaxList+1)                                        //nolint:gosec // G701: query holds only that constant
+
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +195,7 @@ func apply(ctx context.Context, db *sql.DB, track string, version int, src strin
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op after Commit; after an error the first error wins
 	for _, stmt := range strings.Split(src, ";") {
 		if strings.TrimSpace(stmt) == "" {
 			continue

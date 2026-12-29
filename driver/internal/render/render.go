@@ -131,7 +131,7 @@ func (r *renderer) tag(name string) bool {
 			if err != nil {
 				return false
 			}
-			r.sgr(rgb(uint8(v>>16), uint8(v>>8), uint8(v), r.p.Colour))
+			r.sgr(rgb(uint8(v>>16&0xff), uint8(v>>8&0xff), uint8(v&0xff), r.p.Colour))
 			return true
 		}
 		return false
@@ -185,7 +185,7 @@ var ansi16 = [16][3]uint8{
 
 var cubeLevels = [6]uint8{0, 95, 135, 175, 215, 255}
 
-func paletteRGB(n int) (uint8, uint8, uint8) {
+func paletteRGB(n int) (red, green, blue uint8) {
 	switch {
 	case n < 16:
 		c := ansi16[n]
@@ -194,7 +194,7 @@ func paletteRGB(n int) (uint8, uint8, uint8) {
 		n -= 16
 		return cubeLevels[n/36], cubeLevels[n/6%6], cubeLevels[n%6]
 	}
-	g := uint8(8 + 10*(n-232))
+	g := uint8(8 + 10*(n-232)) //nolint:gosec // G115: n is a palette index 232..255, so this is 8..238
 	return g, g, g
 }
 

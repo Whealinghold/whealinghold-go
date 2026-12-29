@@ -24,33 +24,33 @@ const maxDelaySeconds = 365 * 24 * 3600
 func (r *Runtime) registerEfuns() {
 	efuns := map[string]lua.LGFunction{
 		// send(id, text): write text to a client.
-		"send": func(L *lua.LState) int {
-			r.host.Send(vm.ConnID(L.CheckInt64(1)), L.CheckString(2))
+		"send": func(ls *lua.LState) int {
+			r.host.Send(vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2))
 			return 0
 		},
 		// escape(text): make player text safe to embed in markup.
-		"escape": func(L *lua.LState) int {
-			L.Push(lua.LString(render.Escape(L.CheckString(1))))
+		"escape": func(ls *lua.LState) int {
+			ls.Push(lua.LString(render.Escape(ls.CheckString(1))))
 			return 1
 		},
 		// get_option(id, name) / set_option(id, name, value): output options.
-		"get_option": func(L *lua.LState) int {
-			v, err := r.host.Option(vm.ConnID(L.CheckInt64(1)), L.CheckString(2))
+		"get_option": func(ls *lua.LState) int {
+			v, err := r.host.Option(vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2))
 			if err != nil {
-				L.RaiseError("%s", err)
+				ls.RaiseError("%s", err)
 			}
-			if name := L.CheckString(2); name == "width" || name == "height" {
+			if name := ls.CheckString(2); name == "width" || name == "height" {
 				n, _ := strconv.Atoi(v)
-				L.Push(lua.LNumber(n)) // a number; 0 when the client sent no size
+				ls.Push(lua.LNumber(n)) // a number; 0 when the client sent no size
 				return 1
 			}
-			L.Push(lua.LString(v))
+			ls.Push(lua.LString(v))
 			return 1
 		},
 		// prompt(id, text): send text, then the marker that ends a prompt line (IAC EOR,
 		// IAC GA or nothing, by client). Markup rules and delivery are those of send.
-		"prompt": func(L *lua.LState) int {
-			id, text := vm.ConnID(L.CheckInt64(1)), L.CheckString(2)
+		"prompt": func(ls *lua.LState) int {
+			id, text := vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2)
 			if p, ok := r.host.(vm.Prompter); ok {
 				p.Prompt(id, text)
 			} else {
@@ -58,10 +58,10 @@ func (r *Runtime) registerEfuns() {
 			}
 			return 0
 		},
-		"set_option": func(L *lua.LState) int {
-			err := r.host.SetOption(vm.ConnID(L.CheckInt64(1)), L.CheckString(2), L.CheckString(3))
+		"set_option": func(ls *lua.LState) int {
+			err := r.host.SetOption(vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2), ls.CheckString(3))
 			if err != nil {
-				L.RaiseError("%s", err)
+				ls.RaiseError("%s", err)
 			}
 			return 0
 		},
@@ -69,41 +69,41 @@ func (r *Runtime) registerEfuns() {
 		// for it. value is a string, number, boolean, nil or table (encoded as
 		// JSON). Returns true if sent, false if the client has no GMCP or did not
 		// ask for the package, so the lib can send text instead.
-		"gmcp": func(L *lua.LState) int {
-			v, err := toJSON(L.Get(3), 0)
+		"gmcp": func(ls *lua.LState) int {
+			v, err := toJSON(ls.Get(3), 0)
 			var b []byte
 			if err == nil {
 				b, err = json.Marshal(v)
 			}
 			if err != nil {
-				L.RaiseError("gmcp: %s", err)
+				ls.RaiseError("gmcp: %s", err)
 			}
-			sent, err := r.host.GMCP(vm.ConnID(L.CheckInt64(1)), L.CheckString(2), string(b))
+			sent, err := r.host.GMCP(vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2), string(b))
 			if err != nil {
-				L.RaiseError("%s", err)
+				ls.RaiseError("%s", err)
 			}
-			L.Push(lua.LBool(sent))
+			ls.Push(lua.LBool(sent))
 			return 1
 		},
 		// json_decode(text): JSON text to a Lua value. Returns nil, message for text
 		// that is too long (over 64 KiB), too deep (over 16 levels) or not JSON.
-		"json_decode": func(L *lua.LState) int {
-			s := L.CheckString(1)
+		"json_decode": func(ls *lua.LState) int {
+			s := ls.CheckString(1)
 			var v any
 			err := fmt.Errorf("json_decode: text over %d bytes", maxDecodeJSON)
 			if len(s) <= maxDecodeJSON {
 				err = json.Unmarshal([]byte(s), &v)
 			}
-			var lv lua.LValue = lua.LNil
+			var lv = lua.LNil
 			if err == nil {
-				lv, err = toLua(L, v, 0)
+				lv, err = toLua(ls, v, 0)
 			}
 			if err != nil {
-				L.Push(lua.LNil)
-				L.Push(lua.LString(err.Error()))
+				ls.Push(lua.LNil)
+				ls.Push(lua.LString(err.Error()))
 				return 2
 			}
-			L.Push(lv)
+			ls.Push(lv)
 			return 1
 		},
 		// call_out(obj, "method", seconds, ...): later, call obj:method(...) as its
@@ -111,15 +111,15 @@ func (r *Runtime) registerEfuns() {
 		// so a reload in between takes effect. Returns a handle.
 		"call_out": r.efunCallOut,
 		// remove_call_out(handle): cancel. Returns true if it was still pending.
-		"remove_call_out": func(L *lua.LState) int {
-			h := L.CheckInt64(1)
+		"remove_call_out": func(ls *lua.LState) int {
+			h := ls.CheckInt64(1)
 			delete(r.pending, h)
-			L.Push(lua.LBool(r.host.RemoveCallOut(h)))
+			ls.Push(lua.LBool(r.host.RemoveCallOut(h)))
 			return 1
 		},
 		// remove_call_outs(obj): cancel every pending call_out on obj. Returns how many.
-		"remove_call_outs": func(L *lua.LState) int {
-			obj := L.CheckTable(1)
+		"remove_call_outs": func(ls *lua.LState) int {
+			obj := ls.CheckTable(1)
 			n := 0
 			for h, o := range r.pending {
 				if o == obj {
@@ -129,7 +129,7 @@ func (r *Runtime) registerEfuns() {
 					}
 				}
 			}
-			L.Push(lua.LNumber(n))
+			ls.Push(lua.LNumber(n))
 			return 1
 		},
 		// save_object, restore_object, list_objects: persistence.
@@ -140,44 +140,44 @@ func (r *Runtime) registerEfuns() {
 		"load_object": r.efunLoad,
 		"inherit":     r.efunLoad,
 		// clone_object(path): new object of a program; calls its create().
-		"clone_object": func(L *lua.LState) int {
-			obj, err := r.clone(L.CheckString(1))
+		"clone_object": func(ls *lua.LState) int {
+			obj, err := r.clone(ls.CheckString(1))
 			if err != nil {
-				L.RaiseError("%s", err)
+				ls.RaiseError("%s", err)
 			}
-			L.Push(obj)
+			ls.Push(obj)
 			return 1
 		},
 		// object_path(obj): the program path clone_object made obj from, or nil. The
 		// driver records it, so lib code cannot fake it.
-		"object_path": func(L *lua.LState) int {
-			if o, ok := r.origins.get(L.CheckTable(1)); ok {
-				L.Push(lua.LString(o.path))
+		"object_path": func(ls *lua.LState) int {
+			if o, ok := r.origins.get(ls.CheckTable(1)); ok {
+				ls.Push(lua.LString(o.path))
 			} else {
-				L.Push(lua.LNil)
+				ls.Push(lua.LNil)
 			}
 			return 1
 		},
 		// object_maker(obj): the lib file ("master.lua") whose code called
 		// clone_object for obj, or nil. Recorded by the driver like object_path.
-		"object_maker": func(L *lua.LState) int {
-			if o, ok := r.origins.get(L.CheckTable(1)); ok && o.maker != "" {
-				L.Push(lua.LString(o.maker))
+		"object_maker": func(ls *lua.LState) int {
+			if o, ok := r.origins.get(ls.CheckTable(1)); ok && o.maker != "" {
+				ls.Push(lua.LString(o.maker))
 			} else {
-				L.Push(lua.LNil)
+				ls.Push(lua.LNil)
 			}
 			return 1
 		},
 		// update(path): reload a program in place; live objects see the change.
-		"update": func(L *lua.LState) int {
-			if err := r.reload(L.CheckString(1)); err != nil {
-				L.RaiseError("%s", err)
+		"update": func(ls *lua.LState) int {
+			if err := r.reload(ls.CheckString(1)); err != nil {
+				ls.RaiseError("%s", err)
 			}
 			return 0
 		},
 		// log(text): write to the driver log.
-		"log": func(L *lua.LState) int {
-			slog.Info("lib", "msg", L.CheckString(1))
+		"log": func(ls *lua.LState) int {
+			slog.Info("lib", "msg", ls.CheckString(1))
 			return 0
 		},
 	}
@@ -188,12 +188,12 @@ func (r *Runtime) registerEfuns() {
 	}
 }
 
-func (r *Runtime) efunLoad(L *lua.LState) int {
-	class, err := r.load(L.CheckString(1))
+func (r *Runtime) efunLoad(ls *lua.LState) int {
+	class, err := r.load(ls.CheckString(1))
 	if err != nil {
-		L.RaiseError("%s", err)
+		ls.RaiseError("%s", err)
 	}
-	L.Push(class)
+	ls.Push(class)
 	return 1
 }
 
@@ -306,21 +306,21 @@ func (r *Runtime) reload(path string) error {
 const maxCallOutArgs = 16
 
 // efunCallOut is call_out(obj, method, seconds, ...).
-func (r *Runtime) efunCallOut(L *lua.LState) int {
-	obj, method := L.CheckTable(1), L.CheckString(2)
-	secs := float64(L.CheckNumber(3))
+func (r *Runtime) efunCallOut(ls *lua.LState) int {
+	obj, method := ls.CheckTable(1), ls.CheckString(2)
+	secs := float64(ls.CheckNumber(3))
 	if math.IsNaN(secs) || math.IsInf(secs, 0) {
-		L.ArgError(3, "delay must be a finite number")
+		ls.ArgError(3, "delay must be a finite number")
 	}
-	if _, ok := L.GetField(obj, method).(*lua.LFunction); !ok { // catch a typo now, not seconds later
-		L.ArgError(2, fmt.Sprintf("object has no method %q", method))
+	if _, ok := ls.GetField(obj, method).(*lua.LFunction); !ok { // catch a typo now, not seconds later
+		ls.ArgError(2, fmt.Sprintf("object has no method %q", method))
 	}
 	var args []lua.LValue
-	for i := 4; i <= L.GetTop(); i++ {
-		args = append(args, L.Get(i))
+	for i := 4; i <= ls.GetTop(); i++ {
+		args = append(args, ls.Get(i))
 	}
 	if len(args) > maxCallOutArgs {
-		L.ArgError(4, fmt.Sprintf("at most %d arguments", maxCallOutArgs))
+		ls.ArgError(4, fmt.Sprintf("at most %d arguments", maxCallOutArgs))
 	}
 	delay := time.Duration(min(max(secs, 0), maxDelaySeconds) * float64(time.Second))
 
@@ -330,10 +330,10 @@ func (r *Runtime) efunCallOut(L *lua.LState) int {
 		return r.callMethod("call_out", obj, method, args...)
 	})
 	if err != nil {
-		L.RaiseError("%s", err)
+		ls.RaiseError("%s", err)
 	}
 	r.pending[h] = obj
-	L.Push(lua.LNumber(h))
+	ls.Push(lua.LNumber(h))
 	return 1
 }
 

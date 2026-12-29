@@ -74,13 +74,13 @@ func boundMSSP(m map[string]string) []telnet.MSSPVar {
 	return out
 }
 
-// cutRunes cuts s to at most max bytes without splitting a UTF-8 character.
-func cutRunes(s string, max int) string {
-	if len(s) <= max {
+// cutRunes cuts s to at most limit bytes without splitting a UTF-8 character.
+func cutRunes(s string, limit int) string {
+	if len(s) <= limit {
 		return s
 	}
-	for max > 0 && !utf8.RuneStart(s[max]) {
-		max--
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
 	}
-	return s[:max]
+	return s[:limit]
 }

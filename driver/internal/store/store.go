@@ -55,7 +55,7 @@ func CheckKey(key string) error {
 			return fmt.Errorf("key %q has an empty part", key)
 		}
 		for _, r := range seg {
-			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' {
 				return fmt.Errorf("key %q: only a-z, 0-9, _ and - are allowed in a part", key)
 			}
 		}
@@ -71,7 +71,7 @@ func CheckPrefix(prefix string) error {
 		return fmt.Errorf("prefix must be at most %d bytes", MaxKey)
 	}
 	for _, r := range prefix {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '/') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' && r != '/' {
 			return fmt.Errorf("prefix %q: only a-z, 0-9, _, - and / are allowed", prefix)
 		}
 	}

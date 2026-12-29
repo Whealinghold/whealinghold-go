@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestListenClosesFirstWhenTLSFails(t *testing.T) {
 		t.Skip(err)
 	}
 	defer taken.Close()
-	if _, err := listen(config.Config{Addr: "127.0.0.1:0", TLSAddr: taken.Addr().String()}, tlsCert(t)); err == nil {
+	if _, err := listen(context.Background(), config.Config{Addr: "127.0.0.1:0", TLSAddr: taken.Addr().String()}, tlsCert(t)); err == nil {
 		t.Fatal("listen accepted a TLS address that is in use")
 	}
 }

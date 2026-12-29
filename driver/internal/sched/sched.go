@@ -35,7 +35,11 @@ func (q queue) Less(i, j int) bool {
 	return q[i].id < q[j].id
 }
 func (q queue) Swap(i, j int) { q[i], q[j] = q[j], q[i]; q[i].index, q[j].index = i, j }
-func (q *queue) Push(x any)   { e := x.(*entry); e.index = len(*q); *q = append(*q, e) }
+func (q *queue) Push(x any) {
+	e, _ := x.(*entry) // heap only passes *entry
+	e.index = len(*q)
+	*q = append(*q, e)
+}
 func (q *queue) Pop() any {
 	old := *q
 	e := old[len(old)-1]
@@ -120,7 +124,7 @@ func (s *Scheduler) Next() (time.Time, bool) {
 // no later than maxID. Call it in a loop; between calls the caller may Remove
 // others, and a removed call never comes out.
 func (s *Scheduler) PopDue(now time.Time, maxID int64) (func() error, bool) {
-	for len(s.q) > 0 && !s.q[0].due.After(now) {
+	if len(s.q) > 0 && !s.q[0].due.After(now) {
 		e := s.q[0]
 		if e.id > maxID { // added during this round: it waits, but may hide an older one behind it
 			return s.popOlder(now, maxID)

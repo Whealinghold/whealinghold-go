@@ -112,6 +112,28 @@ var (
 	errNoConn  = errors.New("no such connection")
 )
 
+// game is the loop's state. Only the loop goroutine touches it.
+type game struct {
+	cfg   Config
+	sched *sched.Scheduler // pending call_outs
+	conns map[vm.ConnID]*client
+	drops []vm.ConnID // slow clients dropped during the current apply
+	rt    vm.Runtime
+
+	stopAt time.Time    // when the countdown ends; zero if none is running
+	cdTick *time.Ticker // one tick a second while counting down
+	cdDue  bool         // a shutdown apply is due
+
+	ctx    context.Context
+	loaded chan func() error // finished loads and Work results, to run as applies
+	work   chan workItem     // queued Work, taken by the pool
+	httpq  chan httpJob      // queued http_request calls (http.go)
+
+	started   time.Time        // for MSSP UPTIME
+	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
+	msspLibAt time.Time        // when the lib was last asked
+}
+
 // List is the list_objects efun (vm.Host); see Load.
 func (g *game) List(prefix string, fn func([]string, error) error) error {
 	if g.cfg.Store == nil {
@@ -326,28 +348,6 @@ func (cl *client) negotiated(c telnet.Caps, p ReaderPolicy) {
 	if !cl.set["reader"] && p == ReaderAuto {
 		cl.profile.Reader = c.Reader
 	}
-}
-
-// game is the loop's state. Only the loop goroutine touches it.
-type game struct {
-	cfg   Config
-	sched *sched.Scheduler // pending call_outs
-	conns map[vm.ConnID]*client
-	drops []vm.ConnID // slow clients dropped during the current apply
-	rt    vm.Runtime
-
-	stopAt time.Time    // when the countdown ends; zero if none is running
-	cdTick *time.Ticker // one tick a second while counting down
-	cdDue  bool         // a shutdown apply is due
-
-	ctx    context.Context
-	loaded chan func() error // finished loads and Work results, to run as applies
-	work   chan workItem     // queued Work, taken by the pool
-	httpq  chan httpJob      // queued http_request calls (http.go)
-
-	started   time.Time        // for MSSP UPTIME
-	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
-	msspLibAt time.Time        // when the lib was last asked
 }
 
 // Run handles events until ctx is cancelled. Network events become applies on
@@ -714,7 +714,7 @@ func validPackage(p string) bool {
 			return false
 		}
 		for _, r := range part {
-			if !(r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
 				return false
 			}
 		}
@@ -842,7 +842,7 @@ func gradient(text string) string {
 	stops := [][3]float64{{255, 95, 109}, {255, 195, 113}, {71, 232, 208}}
 	var b strings.Builder
 	n := len(text)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		t := float64(i) / float64(max(n-1, 1)) * float64(len(stops)-1)
 		k := min(int(t), len(stops)-2)
 		f := t - float64(k)

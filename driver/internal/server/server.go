@@ -112,7 +112,7 @@ func ServeOptions(ctx context.Context, ln net.Listener, events chan<- Event, nex
 		ip := peerIP(c.RemoteAddr().String())
 		if !lim.Acquire(ip) {
 			wg.Go(func() {
-				c.SetWriteDeadline(time.Now().Add(writeTimeout))
+				_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 				io.WriteString(c, tooMany) //nolint:errcheck // closing anyway
 				c.Close()
 			})
@@ -143,7 +143,7 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 	log := slog.With("conn", conn.ID, "remote", conn.Remote)
 
 	// On shutdown, wake a Scan that is blocked on the socket.
-	stop := context.AfterFunc(ctx, func() { c.SetReadDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { _ = c.SetReadDeadline(time.Now()) })
 	defer stop()
 
 	writerDone := make(chan struct{})
@@ -207,7 +207,7 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 		}
 	}
 	tr.OnResize = func(w, h int) {
-		conn.size.Store(uint64(w)<<32 | uint64(h))
+		conn.size.Store(uint64(w)<<32 | uint64(h)) //nolint:gosec // G115: telnet bounds w and h to 1..maxCols/maxRows
 		// Coalesce: at most one Resize event waits per connection, sent after a short
 		// pause with the latest size, and it pays one token. A window drag costs a few.
 		if connected && !conn.resize.Swap(true) {
@@ -273,15 +273,15 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 // stream ends, or negotiationWait passes. Anything it reads stays buffered in
 // tr for the line scanner.
 func awaitNegotiation(ctx context.Context, c net.Conn, tr *telnet.Reader) {
-	c.SetReadDeadline(time.Now().Add(negotiationWait))
+	_ = c.SetReadDeadline(time.Now().Add(negotiationWait))
 	for !tr.Settled() && tr.Buffered() == 0 {
 		if err := tr.Fill(); err != nil {
 			break // timeout, EOF or failure: the real read will see it again
 		}
 	}
-	c.SetReadDeadline(time.Time{})
+	_ = c.SetReadDeadline(time.Time{})
 	if ctx.Err() != nil { // shutdown raced with us and our reset hid its deadline
-		c.SetReadDeadline(time.Now())
+		_ = c.SetReadDeadline(time.Now())
 	}
 }
 
@@ -308,8 +308,8 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 	var zw *zlib.Writer
 	defer func() { // runs before c.Close
 		if zw != nil {
-			c.SetWriteDeadline(time.Now().Add(writeTimeout))
-			zw.Close() //nolint:errcheck // closing anyway
+			_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+			zw.Close()
 			zw.Reset(io.Discard)
 			zpool.Put(zw)
 		}
@@ -318,7 +318,7 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 		if s == "" {
 			return true
 		}
-		c.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 		var err error
 		if zw != nil {
 			if _, err = io.WriteString(zw, s); err == nil {
@@ -345,7 +345,7 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 				return
 			}
 			if zw == nil && string(b) == start { // only the reader queues this, and only after DO MCCP2
-				zw = zpool.Get().(*zlib.Writer)
+				zw, _ = zpool.Get().(*zlib.Writer) // the pool only holds *zlib.Writer
 				zw.Reset(c)
 			}
 		case <-conn.done:

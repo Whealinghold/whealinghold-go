@@ -207,7 +207,7 @@ func (r *Runtime) LibError(conn vm.ConnID, err error) error {
 	file, line := "", 0
 	if m := errPos.FindStringSubmatch(msg); m != nil {
 		file, msg = m[1], m[3]
-		fmt.Sscan(m[2], &line)
+		_, _ = fmt.Sscan(m[2], &line) // the regexp matched digits only; line stays 0 on overflow
 	}
 	if len(msg) > maxErrMsg {
 		msg = msg[:maxErrMsg]
@@ -300,7 +300,8 @@ func (r *Runtime) MSSP() (map[string]string, error) {
 		n := 0
 		t.ForEach(func(k, v lua.LValue) {
 			ks, kok := k.(lua.LString)
-			if n++; n > maxMSSPRead || !kok {
+			n++
+			if n > maxMSSPRead || !kok {
 				return
 			}
 			switch v := v.(type) {

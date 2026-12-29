@@ -119,7 +119,7 @@ func run(cfg config.Config) int {
 	}
 	saver := store.NewWorker(st, storeQueue, storeTimeout)
 
-	lns, err := listen(cfg, cert)
+	lns, err := listen(ctx, cfg, cert)
 	if err != nil {
 		slog.Error("listen failed", "err", err)
 		return 1
@@ -149,7 +149,8 @@ func run(cfg config.Config) int {
 
 	stats := applystats.New(cfg.SlowApply)
 	if cfg.MetricsAddr != "" {
-		mln, err := net.Listen("tcp", cfg.MetricsListenAddr())
+		var lc net.ListenConfig
+		mln, err := lc.Listen(ctx, "tcp", cfg.MetricsListenAddr())
 		if err != nil {
 			slog.Error("metrics listen failed", "err", err)
 			return 1
@@ -198,14 +199,15 @@ func run(cfg config.Config) int {
 }
 
 // listen opens the telnet listener, and the TLS one when it is configured.
-func listen(cfg config.Config, cert tls.Certificate) ([]net.Listener, error) {
-	ln, err := net.Listen("tcp", cfg.Addr)
+func listen(ctx context.Context, cfg config.Config, cert tls.Certificate) ([]net.Listener, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return nil, err
 	}
 	lns := []net.Listener{ln}
 	if cfg.TLSAddr != "" {
-		tln, err := net.Listen("tcp", cfg.TLSAddr)
+		tln, err := lc.Listen(ctx, "tcp", cfg.TLSAddr)
 		if err != nil {
 			ln.Close()
 			return nil, fmt.Errorf("tls: %w", err)

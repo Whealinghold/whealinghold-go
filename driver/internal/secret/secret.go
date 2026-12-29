@@ -68,7 +68,7 @@ func Verify(secret, phc string, current Params) (ok, rehash bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	got := argon2.IDKey([]byte(secret), salt, p.Time, p.Memory, p.Threads, uint32(len(want)))
+	got := argon2.IDKey([]byte(secret), salt, p.Time, p.Memory, p.Threads, uint32(len(want))) //nolint:gosec // G115: parse limits want to 16..64 bytes
 	if subtle.ConstantTimeCompare(got, want) != 1 {
 		return false, false, nil
 	}
@@ -99,7 +99,8 @@ func parse(phc string) (p Params, salt, key []byte, err error) {
 	if v[0] < 8 || v[0] > maxMemory || v[1] < 1 || v[1] > maxTime || v[2] < 1 || v[2] > maxThreads {
 		return p, nil, nil, ErrBadHash
 	}
-	p = Params{Memory: uint32(v[0]), Time: uint32(v[1]), Threads: uint8(v[2])}
+	// v[i] were checked against maxMemory, maxTime and maxThreads just above.
+	p = Params{Memory: uint32(v[0]), Time: uint32(v[1]), Threads: uint8(v[2])} //nolint:gosec // G115: bounded by the checks above
 	if salt, err = b64.Strict().DecodeString(f[4]); err != nil || len(salt) < 8 || len(salt) > 64 {
 		return p, nil, nil, ErrBadHash
 	}

@@ -3,6 +3,7 @@ package luart
 import (
 	"context"
 	"errors"
+	"math"
 	"runtime"
 	"runtime/metrics"
 	"time"
@@ -32,7 +33,8 @@ var (
 func heapBytes() int64 {
 	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(s)
-	return int64(s[0].Value.Uint64())
+	// a heap past MaxInt64 bytes is not real; clamp so the conversion cannot wrap
+	return int64(min(s[0].Value.Uint64(), math.MaxInt64))
 }
 
 // watch ends the apply once the heap has grown by more than limit since base
@@ -66,18 +68,24 @@ func watch(ctx context.Context, cancel context.CancelCauseFunc, base, limit, tot
 
 // limitStringRep makes string.rep refuse a result larger than limit. It is the one
 // library call that builds a huge value in a single step, before watch can look.
-func limitStringRep(L *lua.LState, limit int64) {
-	str := L.GetGlobal("string").(*lua.LTable)
-	orig := str.RawGetString("rep").(*lua.LFunction)
-	str.RawSetString("rep", L.NewFunction(func(L *lua.LState) int {
-		s, n := L.CheckString(1), L.CheckInt64(2)
-		if n > 0 && len(s) > 0 && n > limit/int64(len(s)) {
-			L.RaiseError("string.rep: result too large")
+func limitStringRep(ls *lua.LState, limit int64) {
+	str, ok := ls.GetGlobal("string").(*lua.LTable)
+	if !ok {
+		return
+	}
+	orig, ok := str.RawGetString("rep").(*lua.LFunction)
+	if !ok {
+		return
+	}
+	str.RawSetString("rep", ls.NewFunction(func(ls *lua.LState) int {
+		s, n := ls.CheckString(1), ls.CheckInt64(2)
+		if n > 0 && s != "" && n > limit/int64(len(s)) {
+			ls.RaiseError("string.rep: result too large")
 		}
-		L.Push(orig)
-		L.Push(lua.LString(s))
-		L.Push(lua.LNumber(n))
-		L.Call(2, 1)
+		ls.Push(orig)
+		ls.Push(lua.LString(s))
+		ls.Push(lua.LNumber(n))
+		ls.Call(2, 1)
 		return 1
 	}))
 }

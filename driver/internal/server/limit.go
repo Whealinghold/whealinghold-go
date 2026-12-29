@@ -10,12 +10,12 @@ type Limiter struct {
 	n   map[string]int
 }
 
-// NewLimiter allows max connections per address. max <= 0 means no limit (nil).
-func NewLimiter(max int) *Limiter {
-	if max <= 0 {
+// NewLimiter allows limit connections per address. limit <= 0 means no limit (nil).
+func NewLimiter(limit int) *Limiter {
+	if limit <= 0 {
 		return nil
 	}
-	return &Limiter{max: max, n: make(map[string]int)}
+	return &Limiter{max: limit, n: make(map[string]int)}
 }
 
 // Acquire counts a connection from ip and reports whether it is allowed. A

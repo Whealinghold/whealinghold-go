@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -55,9 +56,10 @@ func (s *Sentry) Send(ctx context.Context, e Event) error {
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	enc.Encode(map[string]any{"event_id": eid, "sent_at": time.Now().UTC().Format(time.RFC3339)})
-	enc.Encode(map[string]any{"type": "event"})
-	enc.Encode(map[string]any{"event_id": eid, "timestamp": e.Time.UTC().Format(time.RFC3339), "level": "error",
+	// Encoding strings into a bytes.Buffer cannot fail, so the errors are dropped.
+	_ = enc.Encode(map[string]any{"event_id": eid, "sent_at": time.Now().UTC().Format(time.RFC3339)})
+	_ = enc.Encode(map[string]any{"type": "event"})
+	_ = enc.Encode(map[string]any{"event_id": eid, "timestamp": e.Time.UTC().Format(time.RFC3339), "level": "error",
 		"platform": "go", "logger": "wheal", "message": msg, "tags": tags})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, &buf)
 	if err != nil {
@@ -79,7 +81,7 @@ func (s *Sentry) Send(ctx context.Context, e Event) error {
 // urlErrCause drops the URL from a client error: it holds the host, not a secret, but
 // the cause is all that helps.
 func urlErrCause(err error) error {
-	if ue, ok := err.(*url.Error); ok {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
 		return ue.Err
 	}
 	return err

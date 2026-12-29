@@ -20,70 +20,70 @@ func (r *Runtime) registerAccountEfuns(efuns map[string]lua.LGFunction) {
 	efuns["read_secret"] = r.efunReadSecret
 	efuns["hash_password"] = r.efunHashPassword
 	efuns["check_password"] = r.efunCheckPassword
-	efuns["random_secret"] = func(L *lua.LState) int {
-		s, err := secret.Random(L.CheckInt(1))
+	efuns["random_secret"] = func(ls *lua.LState) int {
+		s, err := secret.Random(ls.CheckInt(1))
 		if err != nil {
-			L.ArgError(1, err.Error())
+			ls.ArgError(1, err.Error())
 		}
-		L.Push(lua.LString(s))
+		ls.Push(lua.LString(s))
 		return 1
 	}
-	efuns["digest"] = func(L *lua.LState) int {
-		L.Push(lua.LString(secret.Digest(L.CheckString(1))))
+	efuns["digest"] = func(ls *lua.LState) int {
+		ls.Push(lua.LString(secret.Digest(ls.CheckString(1))))
 		return 1
 	}
-	efuns["kick"] = func(L *lua.LState) int {
-		r.host.Kick(vm.ConnID(L.CheckInt64(1)), L.CheckString(2))
+	efuns["kick"] = func(ls *lua.LState) int {
+		r.host.Kick(vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2))
 		return 0
 	}
-	efuns["peer_address"] = func(L *lua.LState) int {
-		if a := r.host.PeerAddress(vm.ConnID(L.CheckInt64(1))); a != "" {
-			L.Push(lua.LString(a))
+	efuns["peer_address"] = func(ls *lua.LState) int {
+		if a := r.host.PeerAddress(vm.ConnID(ls.CheckInt64(1))); a != "" {
+			ls.Push(lua.LString(a))
 		} else {
-			L.Push(lua.LNil)
+			ls.Push(lua.LNil)
 		}
 		return 1
 	}
-	efuns["set_idle_timeout"] = func(L *lua.LState) int {
-		id, secs := vm.ConnID(L.CheckInt64(1)), L.CheckNumber(2)
+	efuns["set_idle_timeout"] = func(ls *lua.LState) int {
+		id, secs := vm.ConnID(ls.CheckInt64(1)), ls.CheckNumber(2)
 		if secs < 0 || secs > 86400 { // the host checks the lower bound; this keeps the Duration from overflowing
-			L.ArgError(2, "seconds must be 0 or from 10 to 86400")
+			ls.ArgError(2, "seconds must be 0 or from 10 to 86400")
 		}
 		if err := r.host.SetIdleTimeout(id, time.Duration(float64(secs)*float64(time.Second))); err != nil {
-			L.RaiseError("set_idle_timeout: %s", err)
+			ls.RaiseError("set_idle_timeout: %s", err)
 		}
 		return 0
 	}
-	efuns["shutdown"] = func(L *lua.LState) int {
-		secs := L.OptNumber(1, 0)
+	efuns["shutdown"] = func(ls *lua.LState) int {
+		secs := ls.OptNumber(1, 0)
 		if secs < 0 || secs > 3600 {
-			L.ArgError(1, "seconds must be from 0 to 3600")
+			ls.ArgError(1, "seconds must be from 0 to 3600")
 		}
 		// Unlike valid_save, no hook means no: stopping the game is never open by default.
-		if _, ok := L.GetField(r.master, "valid_shutdown").(*lua.LFunction); !ok {
-			L.RaiseError("shutdown: permission denied")
+		if _, ok := ls.GetField(r.master, "valid_shutdown").(*lua.LFunction); !ok {
+			ls.RaiseError("shutdown: permission denied")
 		}
-		if err := r.checkAccess(L, "valid_shutdown", "", func(string) error { return nil }); err != nil {
-			L.RaiseError("shutdown: %s", err)
+		if err := r.checkAccess(ls, "valid_shutdown", "", func(string) error { return nil }); err != nil {
+			ls.RaiseError("shutdown: %s", err)
 		}
 		if err := r.host.Shutdown(time.Duration(float64(secs) * float64(time.Second))); err != nil {
-			L.RaiseError("shutdown: %s", err)
+			ls.RaiseError("shutdown: %s", err)
 		}
 		return 0
 	}
-	efuns["time"] = func(L *lua.LState) int {
-		L.Push(lua.LNumber(r.now().Unix()))
+	efuns["time"] = func(ls *lua.LState) int {
+		ls.Push(lua.LNumber(r.now().Unix()))
 		return 1
 	}
-	efuns["bind_connection"] = func(L *lua.LState) int {
-		id := vm.ConnID(L.CheckInt64(1))
-		switch v := L.Get(2).(type) {
+	efuns["bind_connection"] = func(ls *lua.LState) int {
+		id := vm.ConnID(ls.CheckInt64(1))
+		switch v := ls.Get(2).(type) {
 		case *lua.LNilType:
 			delete(r.bound, id)
 		case *lua.LTable:
 			r.bound[id] = v
 		default:
-			L.ArgError(2, "table or nil expected")
+			ls.ArgError(2, "table or nil expected")
 		}
 		return 0
 	}
@@ -91,74 +91,74 @@ func (r *Runtime) registerAccountEfuns(efuns map[string]lua.LGFunction) {
 
 // asyncOK refuses to start background work from inside a valid_* hook, as
 // checkAccess does for saving and restoring.
-func (r *Runtime) asyncOK(L *lua.LState, efun string) {
+func (r *Runtime) asyncOK(ls *lua.LState, efun string) {
 	if r.inHook {
-		L.RaiseError("%s: not allowed inside a valid_* hook", efun)
+		ls.RaiseError("%s: not allowed inside a valid_* hook", efun)
 	}
 }
 
 // checkMethod checks that arg n names a method obj has.
-func checkMethod(L *lua.LState, obj *lua.LTable, n int) string {
-	m := L.CheckString(n)
-	if _, ok := L.GetField(obj, m).(*lua.LFunction); !ok {
-		L.ArgError(n, fmt.Sprintf("object has no method %q", m))
+func checkMethod(ls *lua.LState, obj *lua.LTable, n int) string {
+	m := ls.CheckString(n)
+	if _, ok := ls.GetField(obj, m).(*lua.LFunction); !ok {
+		ls.ArgError(n, fmt.Sprintf("object has no method %q", m))
 	}
 	return m
 }
 
-func checkSecret(L *lua.LState, n int) string {
-	s := L.CheckString(n)
+func checkSecret(ls *lua.LState, n int) string {
+	s := ls.CheckString(n)
 	if s == "" || len(s) > maxSecret {
-		L.ArgError(n, fmt.Sprintf("must be 1 to %d bytes", maxSecret))
+		ls.ArgError(n, fmt.Sprintf("must be 1 to %d bytes", maxSecret))
 	}
 	return s
 }
 
 // efunReadSecret is read_secret(id, prompt, obj, "method"): returns whether the
 // client was asked to hide its input. Later obj:method(id, line) runs.
-func (r *Runtime) efunReadSecret(L *lua.LState) int {
-	id, prompt, obj := vm.ConnID(L.CheckInt64(1)), L.CheckString(2), L.CheckTable(3)
-	method := checkMethod(L, obj, 4)
-	r.asyncOK(L, "read_secret")
+func (r *Runtime) efunReadSecret(ls *lua.LState) int {
+	id, prompt, obj := vm.ConnID(ls.CheckInt64(1)), ls.CheckString(2), ls.CheckTable(3)
+	method := checkMethod(ls, obj, 4)
+	r.asyncOK(ls, "read_secret")
 	hidden, err := r.host.ReadSecret(id, prompt, func(line string) error {
 		return r.callMethod("read_secret", obj, method, lua.LNumber(id), lua.LString(line))
 	})
 	if err != nil {
-		L.RaiseError("read_secret: %s", err)
+		ls.RaiseError("read_secret: %s", err)
 	}
-	L.Push(lua.LBool(hidden))
+	ls.Push(lua.LBool(hidden))
 	return 1
 }
 
 // work queues run on the driver's worker pool and delivers its result to
 // obj:method as its own apply. Errors from the pool, like "busy", are raised.
-func (r *Runtime) work(L *lua.LState, efun string, obj *lua.LTable, method string, run func() any, deliver func(any) []lua.LValue) {
+func (r *Runtime) work(ls *lua.LState, efun string, obj *lua.LTable, method string, run func() any, deliver func(any) []lua.LValue) {
 	err := r.host.Work(run, func(res any) error {
 		return r.callMethod(efun, obj, method, deliver(res)...)
 	})
 	if err != nil {
-		L.RaiseError("%s", err)
+		ls.RaiseError("%s", err)
 	}
 }
 
 // efunHashPassword is hash_password(secret, obj, "method"). Later
 // obj:method(hash, err) runs: hash is nil and err a generic string on failure.
-func (r *Runtime) efunHashPassword(L *lua.LState) int {
-	pw, obj := checkSecret(L, 1), L.CheckTable(2)
-	method := checkMethod(L, obj, 3)
-	r.asyncOK(L, "hash_password")
+func (r *Runtime) efunHashPassword(ls *lua.LState) int {
+	pw, obj := checkSecret(ls, 1), ls.CheckTable(2)
+	method := checkMethod(ls, obj, 3)
+	r.asyncOK(ls, "hash_password")
 	p := r.argon2
 	type result struct {
 		hash string
 		err  error
 	}
-	r.work(L, "hash_password", obj, method,
+	r.work(ls, "hash_password", obj, method,
 		func() any {
 			h, err := secret.Hash(pw, p)
 			return result{h, err}
 		},
 		func(a any) []lua.LValue {
-			res := a.(result)
+			res, _ := a.(result) // work always hands back the result run built
 			if res.err != nil {
 				slog.Error("hash_password failed") // the cause names no secret, but the lib needs none
 				return []lua.LValue{lua.LNil, lua.LString("hash failed")}
@@ -170,25 +170,25 @@ func (r *Runtime) efunHashPassword(L *lua.LState) int {
 
 // efunCheckPassword is check_password(secret, hash, obj, "method"). Later
 // obj:method(ok, rehash, err) runs. A malformed hash gives ok=false, err="bad hash".
-func (r *Runtime) efunCheckPassword(L *lua.LState) int {
-	pw, phc, obj := checkSecret(L, 1), L.CheckString(2), L.CheckTable(3)
+func (r *Runtime) efunCheckPassword(ls *lua.LState) int {
+	pw, phc, obj := checkSecret(ls, 1), ls.CheckString(2), ls.CheckTable(3)
 	if len(phc) > maxSecret {
-		L.ArgError(2, "hash too long")
+		ls.ArgError(2, "hash too long")
 	}
-	method := checkMethod(L, obj, 4)
-	r.asyncOK(L, "check_password")
+	method := checkMethod(ls, obj, 4)
+	r.asyncOK(ls, "check_password")
 	p := r.argon2
 	type result struct {
 		ok, rehash bool
 		err        error
 	}
-	r.work(L, "check_password", obj, method,
+	r.work(ls, "check_password", obj, method,
 		func() any {
 			ok, re, err := secret.Verify(pw, phc, p)
 			return result{ok, re, err}
 		},
 		func(a any) []lua.LValue {
-			res := a.(result)
+			res, _ := a.(result) // work always hands back the result run built
 			switch {
 			case errors.Is(res.err, secret.ErrBadHash):
 				return []lua.LValue{lua.LFalse, lua.LFalse, lua.LString("bad hash")}
