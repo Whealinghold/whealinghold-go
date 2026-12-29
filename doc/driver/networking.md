@@ -128,12 +128,19 @@ A player's own `/set reader` always wins.
 ## Startup settings
 
 Flags beat env vars, which beat defaults. `just` loads a `.env` file into the
-environment. Settings are built in `main`; the loop's ones go to `loop.Run` as a
-`loop.Config`.
+environment. Every setting is one field of `config.Config` (`driver/internal/config`).
+`config.Load` reads the flags and the environment, and `Validate` checks the values
+and reports every problem at once; the driver then exits with code 2. A set but
+unusable environment variable (`IDLE_TIMEOUT=soon`) is an error, not ignored.
+`main` maps the `Config` onto each package's own settings, such as `loop.Config`.
+`wheal -h` lists every flag with its environment variable. To add a setting, add a
+field, one line in `Load`, and its rule in `Validate`, with a test.
 
 | Flag | Env var | Default | Meaning |
 |---|---|---|---|
 | `-addr` | `LISTEN_ADDR` | `:4000` | Where to listen. |
+| `-lib-dir` | `LIB_DIR` | `lib` | Directory of the Lua lib. |
+| `-log-format` | `LOG_FORMAT` | `text` | `json` for production logs on stdout; anything else is readable text on stderr. |
 | `-reader` | `READER_POLICY` | `auto` | Screen-reader policy (above). |
 | `-timeout` | `APPLY_TIMEOUT` | `1s` | Time limit for one run of lib code. |
 | `-memory` | `APPLY_MEMORY` | `256` (MiB) | Most the heap may grow during one run of lib code. |

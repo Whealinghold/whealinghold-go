@@ -9,7 +9,7 @@ them. This keeps the LPC-driver property that lib code never needs locks.
 
 | Piece | Job | Must not |
 |---|---|---|
-| `cmd/wheal/main.go` | Wire and start everything: listener, events channel, context | Contain game logic |
+| `cmd/wheal/main.go` | Wire and start everything: listener, events channel, context. Settings come from `internal/config` | Contain game logic |
 | `server.Serve` | Accept TCP connections, start goroutines for them | Know what the game does |
 | Reader and writer goroutines (in `server`), one pair per client | Translate between a socket and the game loop | Touch game state |
 | `loop.Run` | Own the driver's state, route events to the lib, implement efuns | Touch sockets, block on I/O, or hold game rules |
@@ -40,6 +40,7 @@ Why:
 Package dependencies:
 
 ```
+main --> config   (reads and checks every setting; config imports nothing else of the driver)
 main --> server   (starts it)
 main --> loop     (starts it)
 main --> vm/fake  (chooses the lib implementation)
