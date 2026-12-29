@@ -1,0 +1,139 @@
+-- The master object. The driver calls these applies (see doc/contracts/applies.md).
+-- Keep state in fields of self, not in file-level locals: a reload (update)
+-- replaces the code but keeps the object, so fields survive and locals do not.
+local Master = {}
+
+function Master:create()
+  self.players = {} -- connection id -> player object (characters being played)
+  self.beats = 0
+  -- Accounts and login (std/accounts.lua, std/login.lua; settings in config/accounts.lua).
+  self.accounts = clone_object("std/accounts")
+  self.accounts.master = self
+  self.accounts:boot()
+end
+
+-- Tell everyone.
+function Master:say(text)
+  for _, p in pairs(self.players) do p:tell(text) end
+end
+
+-- Returning a login object makes the driver send this connection's input and
+-- disconnect to it until it hands the connection back (see std/login.lua).
+function Master:connect(id)
+  return self.accounts:new_login(id)
+end
+
+-- A character was chosen (called by std/accounts.lua). Start playing it; the
+-- login object then gives the connection back to this master.
+function Master:enter(id, name, role)
+  local p = clone_object("std/player")
+  p:setup(id, name, role)
+  self.players[id] = p
+  p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
+  self:say("* " .. p:name() .. " joined\n")
+end
+
+-- "/set colour 256", "/set utf8 on", "/set reader on", or "/set" to list.
+function Master:set(p, args)
+  local name, value = args:match("^(%S+)%s+(%S+)$")
+  if not name then
+    for _, n in ipairs({"colour", "utf8", "reader"}) do
+      p:tell(n .. " = " .. get_option(p.id, n) .. "\n")
+    end
+    return
+  end
+  local ok, err = pcall(set_option, p.id, name, value)
+  if not ok then err = tostring(err):gsub("^[^:]+:%d+: ", "") end -- drop "file:line:"
+  p:tell(ok and (name .. " = " .. value .. "\n") or (escape(err) .. "\n"))
+end
+
+-- "/map": send our position as GMCP (for clients with a mapper). Clients
+-- without GMCP get a text version instead; gmcp() returns false for them.
+function Master:map(p)
+  local sent = gmcp(p.id, "Room.Info", {num = 1, name = "The Start", x = 0, y = 0, z = 0, exits = {n = 2}})
+  p:tell(sent and "Map position sent to your client.\n"
+              or "You are at The Start. {visual}[map]{/visual}\n")
+end
+
+-- Persistence policy (doc/contracts/master-object.md). The driver passes the
+-- file of the code that called save_object / restore_object / list_objects,
+-- which lib code cannot forge. Each protected prefix has one file that may use
+-- it, so a builder's object cannot overwrite another player's data. Everything
+-- else is open.
+local PROTECTED = {
+  ["player/"] = "std/player.lua",
+  ["state/"] = "std/persistent.lua", -- the trait; see std/persistent.lua
+  -- Accounts: one trusted file owns all four, so builder code cannot read
+  -- password hashes or forge a character's role.
+  ["account/"] = "std/accounts.lua",
+  ["identity/"] = "std/accounts.lua",
+  ["name/"] = "std/accounts.lua",
+  ["audit/"] = "std/accounts.lua",
+}
+
+local function allowed(caller, key)
+  for prefix, owner in pairs(PROTECTED) do
+    if key:sub(1, #prefix) == prefix and caller ~= owner then return false end
+  end
+  return true
+end
+Master.valid_save = function(_, caller, key) return allowed(caller, key) end
+Master.valid_restore = function(_, caller, key) return allowed(caller, key) end
+-- Listing keys reveals which objects exist, so a prefix that could match a
+-- protected key ("", "pl", "player/a") is allowed only to the owner.
+Master.valid_list = function(_, caller, prefix)
+  for protected, owner in pairs(PROTECTED) do
+    local overlaps = prefix:sub(1, #protected) == protected or protected:sub(1, #prefix) == prefix
+    if overlaps and caller ~= owner then return false end
+  end
+  return true
+end
+
+function Master:input(id, line)
+  local p = self.players[id]
+  if not p then return end
+  if line == "/quit" then return kick(id, "Goodbye.\n") end
+  -- The accounts service finds who you are from its own session table.
+  local target = line:match("^/reset%s+(%S+)%s*$")
+  if target or line == "/reset" then return self.accounts:reset(id, target) end
+  if line == "/map" then return self:map(p) end
+  if line == "/later" then -- call_out demo: ding() runs on the player in 2 seconds
+    p:tell("Something will happen in 2 seconds.\n")
+    call_out(p, "ding", 2)
+    return
+  end
+  local note = line:match("^/save%s+(.+)$") -- persistence demo; see std/player.lua
+  if note then
+    p.note = note
+    p:save()
+    return p:tell("Saved.\n")
+  end
+  if line == "/recall" then return p:recall() end
+  if line == "/saved" then return p:saved() end
+  local args = line:match("^/set%s*(.*)$")
+  if args then return self:set(p, args) end
+  -- Player text is untrusted: escape it so it cannot inject markup.
+  self:say(p:name() .. ": " .. escape(line) .. "\n")
+end
+
+function Master:disconnect(id)
+  local p = self.players[id]
+  if not p then return end
+  remove_call_outs(p) -- nothing may fire for a player who has gone
+  self.accounts:left(id)
+  self.players[id] = nil
+  self:say("* " .. p:name() .. " left\n")
+end
+
+function Master:heartbeat()
+  self.beats = self.beats + 1
+  self:say("* tick " .. self.beats .. "\n")
+end
+
+-- The driver could not write a save_object it had accepted (reason: "timeout" or
+-- "database error"). The detail is in the driver log.
+function Master:save_failed(key, reason)
+  log("save failed: " .. key .. " (" .. reason .. ")")
+end
+
+return Master

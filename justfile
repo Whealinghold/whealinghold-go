@@ -1,0 +1,34 @@
+# Settings in a .env file become environment variables for every recipe.
+set dotenv-load
+
+# Running `just` with no target lists the recipes below.
+[private]
+default:
+    @just --list
+
+# Start the driver on :4000 (LIB_DIR and LOG_FORMAT override the defaults)
+serve:
+    go run ./driver/cmd/wheal
+
+# Start the driver with plain telnet on :4000 and telnet over TLS on :4443 (self-signed dev cert in .dev-cert/)
+serve-tls:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -f .dev-cert/cert.pem ] || { mkdir -p .dev-cert && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout .dev-cert/key.pem -out .dev-cert/cert.pem -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1; }
+    go run ./driver/cmd/wheal -tls-addr :4443 -tls-cert .dev-cert/cert.pem -tls-key .dev-cert/key.pem
+
+# Run the lexlegis laws (random call sequences that must never break a rule)
+laws:
+    go test -count=1 ./driver/laws/...
+
+# Run the store tests and laws against a throwaway Postgres in Docker (capped CPU and memory)
+test-postgres:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=whealinghold-pg-recipe
+    docker rm -f $name >/dev/null 2>&1 || true
+    docker run -d --rm --name $name --cpus=2 --memory=1g -e POSTGRES_PASSWORD=test -p 127.0.0.1:55433:5432 postgres:17-alpine >/dev/null
+    trap 'docker rm -f $name >/dev/null' EXIT
+    until docker exec $name pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 0.5; done
+    TEST_POSTGRES_URL='postgres://postgres:test@127.0.0.1:55433/postgres?sslmode=disable' \
+        go test -race -count=1 ./driver/internal/store ./driver/laws

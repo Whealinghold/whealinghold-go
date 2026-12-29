@@ -1,0 +1,50 @@
+# Documentation
+
+**Wheal** is the driver (`driver/`, binary `wheal`). **Lode** is the standard lib (`lib/`).
+
+```
+doc/
+  README.md              this index
+  roadmap.md             what is built, under way and planned
+  contracts/             the driver <-> lib boundary (source of truth)
+    efuns.md             driver functions the lib may call: name, args, returns, errors
+    applies.md           lib functions the driver calls: master object, create, init, heart_beat
+    master-object.md     what the master object must provide (connect, valid_* hooks)
+    accounts.md          accounts, characters, login, admin reset (phase 1 built)
+    object-model.md      object lifecycle: load, clone, destruct, environment, inventory
+    lib-layout.md        required lib paths and file conventions
+  driver/                how the driver works inside
+    architecture.md      packages, goroutines, the single-threaded game loop
+    networking.md        connections, input/output flow, telnet handling
+    laws.md              random-sequence laws (lexlegis) and how to write them
+    output.md            markup, client profiles, the renderer, screen-reader support
+    persistence.md       Store interface, SQLite/Postgres portability rules
+    runtime.md           the vm package interface and the runtime behind it (Lua)
+    operations.md        metrics, health check, error reporting to a tracker, flags
+  lib/                   how the mudlib is organised
+    conventions.md       naming, directory structure, coding style
+    domains.md           domain and wizard structure
+    accounts.md          the standard accounts lib: settings, /quit, /reset, override points
+    traits.md            traits (`uses`) and the persistent-state trait
+  adr/                   one short file per decision: NNNN-title.md
+    0001-own-language.md        superseded by 0003
+    0002-persistence-backend.md
+    0003-gopher-lua.md
+    0004-semantic-output-markup.md
+    0005-own-migration-runner.md
+    0006-accounts-and-login.md
+    0007-declarative-builder-code.md
+    0008-llm-access.md
+    0009-system-one-decision-models.md
+```
+
+## Rules
+
+- `contracts/` is the source of truth. If code and contract disagree, one of
+  them is a bug. Change the contract first, then the code.
+- Each efun and apply gets one entry with: signature, behaviour, errors, and
+  an example.
+- A decision that is costly to undo gets an ADR: context, decision,
+  consequences. Do not rewrite old ADRs. Add a new one that supersedes them.
+- Create a file when it has content. This tree is the plan, not a set of
+  empty stubs.

@@ -1,0 +1,211 @@
+# Accounts and login
+
+Status: **phase 1 is built** (local password accounts). Phase 2 (external
+identity providers, the operator command) is planned. The decision and its reasons
+are in `doc/adr/0006-accounts-and-login.md`.
+
+**A MUD author does not write any of this.** The driver supplies the efuns, and the
+repo ships the rules below as `lib/std/accounts.lua` and `lib/std/login.lua`. The
+author edits `lib/config/accounts.lua` and, for anything the settings cannot
+express, overrides a method with a trait. "The lib's side" below describes what the
+standard lib does, so a different lib can replace it.
+
+## Settings an author edits
+
+`lib/config/accounts.lua` returns one table. Every key has a default, so an empty
+table works.
+
+```lua
+return {
+  multiplay    = "characters",  -- "one": one connection per account
+                                -- "characters": one per character, several characters allowed
+                                -- "any": no limit (the same character still kicks the old one)
+  providers    = { "local" },   -- login choices, in order; names other than "local"
+                                -- must exist in the driver's config
+  roles = {                     -- role -> what it may do
+    player = {},
+    wizard = { "build" },
+    admin  = { "build", "account.reset", "role.set" },
+  },
+  role_order   = { "player", "wizard", "admin" },  -- lowest rank first
+  password_min    = 10,
+  max_characters  = 5,
+  elevated_roles  = { "admin" },  -- roles that need a recent login to be chosen
+  reset_ttl       = 86400,        -- seconds a temporary password stays valid
+  login_timeout   = 120,          -- seconds to finish logging in
+  first_account_role = "admin",   -- role of the first character on an empty database
+  max_failures    = 5,            -- failed logins per name before a lockout
+  lockout_seconds = 300,          -- length of a lockout
+  reset_limit     = 5,            -- /reset uses per admin character ...
+  reset_window    = 3600,         -- ... per this many seconds
+  reserved_names  = { "new", "quit", "system", "guest" },
+}
+```
+
+This block equals `lib/config/accounts.lua`. The standard lib reads one table and
+each key has a default. `role_order` exists because Lua tables have no key order.
+The first character created on an empty database gets `first_account_role`; this is
+how the first admin exists. The operator command that names one is phase 2 and not
+built.
+
+Built differently from the first sketch: roles are stored in the account record
+(`account/<id>.characters = {{name, role}}`), not in `player/<name>`;
+`multiplay = "any"` acts like `"characters"` (the same character always kicks the
+old connection); `login_timeout` is an idle timeout; `/reset` writes
+`audit/<time>-<random>`.
+
+## Model
+
+- An **account** is one login. It has linked **identities** and a list of
+  **characters**.
+- A **character** is a game object with a unique lower-case name.
+- An **identity** is `(provider, subject)`. Providers: `local` (a password hash held
+  in the account) and, in phase 2, the operator-configured external ones.
+- A **role** (player, wizard, admin, ...) is lib policy and belongs to a
+  **character**. A person can have an ordinary player character and a separate
+  wizard character on one account. The account has no role. The driver knows
+  nothing about roles.
+- A connection has an *active character* once the player has chosen one. Every
+  permission check uses the active character's role.
+
+## Records (lib-owned)
+
+All are `save_object` documents under protected key families. Only
+`std/accounts.lua` may use `account/`, `identity/`, `name/` and `audit/`; the
+master's `valid_*` hooks enforce it, as they do for `player/` and `state/`.
+
+| Key | Holds |
+|---|---|
+| `account/<id>` | `id`, `created`, `identities`, `characters`, and for `local`: `hash`, `must_change`, `expires` |
+| `identity/<provider>/<digest>` | the account id for an identity. `digest` is `digest(subject)` because subjects hold characters a key cannot |
+| `name/<name>` | the account id that owns a character name (uniqueness) |
+| `player/<name>` | the character itself (existing), including its `role` |
+| `audit/<time>-<n>` | who did what to whom, for resets and role changes |
+
+`<id>` is `random_secret(12)`, so it is lower-case hex and valid in a key.
+
+## Driver efuns
+
+Built (phase 1): `read_secret`, `hash_password`, `check_password`, `random_secret`,
+`digest`, `kick`, `peer_address`. Not built (phase 2): the `idp_*` family at the end.
+
+**`read_secret(id, prompt, obj, "method")`**: send `prompt`, ask the client not to
+echo (telnet `WILL ECHO`), and deliver the connection's *next line* to
+`obj:method(id, line)` instead of `input`. Then turn echo back on and send a
+newline. Rules:
+
+- One line only; echo is always restored, including when the lib errors.
+- The line is never logged and never reaches `input`.
+- Returns `true` if the client can hide input, `false` if it cannot (no telnet,
+  or it refused `ECHO`). The prompt is sent either way, so the lib can warn.
+- A second `read_secret` on the same connection raises an error.
+- The driver sets no timeout. The lib uses `call_out` for a login timeout.
+
+**`hash_password(secret, obj, "method")`**: `argon2id`, run off the game loop.
+Calls `obj:method(hash, err)`. `hash` is a PHC string (`$argon2id$...`), so the
+parameters travel with it.
+
+**`check_password(secret, hash, obj, "method")`**: calls `obj:method(ok, rehash,
+err)`. `rehash` is `true` when the stored hash uses weaker parameters than the
+current ones, and the lib should store a new one.
+
+Both run on a bounded pool. When the queue is full the efun raises `busy`, like
+`save_object`. Secrets are not logged and are dropped after use. A secret is 1 to
+1024 bytes. A malformed stored hash gives `err = "bad hash"`. `read_secret`,
+`hash_password` and `check_password` raise an error inside a `valid_*` hook.
+
+**`random_secret(n)`**: `n` random bytes (8 to 64) as lower-case hex, from
+`crypto/rand`. Synchronous. For temporary passwords, reset codes and ids.
+
+**`digest(text)`**: SHA-256 as lower-case hex. Synchronous.
+
+**`kick(id, text)`**: send `text`, then close that connection. The loop then calls
+the usual disconnect. Does nothing if `id` is already gone.
+
+**`peer_address(id)`**: the client's address as text, for the lib's throttling.
+It is personal data. A `valid_*` hook for it is an open question.
+
+Phase 2, external identity (provider names come from operator config, never from
+lib code, and secrets never reach the lib):
+
+- **`idp_begin(provider, obj, "method")`** starts a device-code sign-in. Calls
+  `obj:method(info, err)` with `info = {url, code, expires_in, ticket}` to show
+  the player.
+- **`idp_wait(ticket, obj, "method")`** waits until the player finishes, then calls
+  `obj:method(claims, err)`. `claims` is `{issuer, subject, name}` and is
+  verified: signature, issuer, audience and expiry are checked by the driver.
+  Errors are `denied`, `expired`, `timeout`, `unavailable`.
+- **`idp_password(provider, username, password, obj, "method")`** is an LDAP bind
+  to the configured directory. Calls `obj:method(claims, err)`.
+- All of these make network calls off the game loop, with a size limit and a time
+  limit, and log failures without the secrets.
+
+## Applies
+
+- **`connect(self, id)` may return an object.** If it does, the driver sends that
+  connection's `input(self, line)` and `disconnect(self)` to it and the master is
+  no longer asked. If it returns nothing, today's behaviour stays.
+- **`operator(self, args)`** (phase 2): run by `driver operator ...` with no
+  listeners, to let a person with server access manage accounts. Returns text to
+  print. It is how a locked-out site owner gets back in, and how the first admin is
+  created.
+
+## The lib's side (not the driver's)
+
+These are rules the standard lib's `std/accounts.lua` and `std/login.lua`
+implement. The driver does not enforce them. Overriding one is a trait on the
+login or accounts class, not an edit to `std/`.
+
+**Login.** Show the choice of identity (local password, or a provider). Local:
+`read_secret` for the password, then `check_password`. Failures give the same
+message whether the account exists or not. After login the player picks or creates
+a character. Names are unique through `name/<name>`. A lib may ask for more before
+a character with an elevated role can be picked: a recent password check, or a
+login through an external identity. The password guards every character on the
+account, so this is where wizard characters get their extra protection.
+
+**Throttling.** Count failures per account and per `peer_address`. Back off by
+delaying the reply with `call_out`. The driver's connection limit per address is
+the backstop.
+
+**Reconnect and multiplay.** The lib keeps `online[name] = id`.
+
+- The same character logs in again: `kick` the old connection, with a message to
+  both, and attach the new one.
+- A different character of the same account: allowed or refused by a lib setting
+  (`multiplay = "characters" | "one" | "any"` in `lib/config/`). `"characters"`
+  means one connection per character.
+
+**Admin reset.**
+
+1. The caller's *active character* must have a role that allows `account.reset`,
+   from a roles table in `lib/config/` (for example `admin = {"account.reset"}`),
+   and that role must outrank the highest role among the target account's
+   characters. So a wizard cannot reset the login of an account that holds an admin
+   character. The caller is found from the lib's own session table, never from an
+   argument.
+2. `random_secret` makes a temporary password. The admin sees it once.
+3. Store its hash with `must_change = true` and an expiry. Kick the account's
+   sessions. Write an `audit/` entry.
+4. At the next login the player must set a new password before anything else. They
+   are told that an admin reset it, and by whom.
+5. An account with no `local` identity cannot be reset this way. The command says
+   so and offers to unlink an external identity, or to add a temporary local one.
+
+Resets are rate-limited per admin.
+
+## Open questions
+
+- Whether changing a character's role needs a second admin, or only the audit
+  entry.
+- Whether a person's player and wizard characters should be linked in the game (for
+  example a wizard cannot use wizard powers to benefit the linked player character).
+  That is a lib rule, but builders will ask for it.
+- Whether `peer_address` needs its own hook, since an address is personal data.
+- The shape of `operator(...)`: one command per run, or a small interactive shell.
+- Which methods of `std/login.lua` are the supported override points (welcome
+  screen, name rules, the check before an elevated character). Settle this while
+  writing it, then list them here.
+- Which `argon2id` parameters to ship, and how they are configured.
+- Whether recovery needs more than "another linked identity or an admin". For
+  example recovery codes printed at account creation.

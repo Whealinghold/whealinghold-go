@@ -1,0 +1,312 @@
+package luart
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"math"
+	"strings"
+	"time"
+
+	lua "github.com/yuin/gopher-lua"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/render"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
+)
+
+// maxDelaySeconds caps a call_out delay (a year), so the arithmetic cannot overflow.
+const maxDelaySeconds = 365 * 24 * 3600
+
+// registerEfuns exposes the driver's functions to the lib. Keep this list in
+// step with doc/contracts/efuns.md.
+func (r *Runtime) registerEfuns() {
+	efuns := map[string]lua.LGFunction{
+		// send(id, text): write text to a client.
+		"send": func(L *lua.LState) int {
+			r.host.Send(vm.ConnID(L.CheckInt64(1)), L.CheckString(2))
+			return 0
+		},
+		// escape(text): make player text safe to embed in markup.
+		"escape": func(L *lua.LState) int {
+			L.Push(lua.LString(render.Escape(L.CheckString(1))))
+			return 1
+		},
+		// get_option(id, name) / set_option(id, name, value): output options.
+		"get_option": func(L *lua.LState) int {
+			v, err := r.host.Option(vm.ConnID(L.CheckInt64(1)), L.CheckString(2))
+			if err != nil {
+				L.RaiseError("%s", err)
+			}
+			L.Push(lua.LString(v))
+			return 1
+		},
+		"set_option": func(L *lua.LState) int {
+			err := r.host.SetOption(vm.ConnID(L.CheckInt64(1)), L.CheckString(2), L.CheckString(3))
+			if err != nil {
+				L.RaiseError("%s", err)
+			}
+			return 0
+		},
+		// gmcp(id, package, value): send structured data to a client that asked
+		// for it. value is a string, number, boolean, nil or table (encoded as
+		// JSON). Returns true if sent, false if the client has no GMCP or did not
+		// ask for the package, so the lib can send text instead.
+		"gmcp": func(L *lua.LState) int {
+			v, err := toJSON(L.Get(3), 0)
+			var b []byte
+			if err == nil {
+				b, err = json.Marshal(v)
+			}
+			if err != nil {
+				L.RaiseError("gmcp: %s", err)
+			}
+			sent, err := r.host.GMCP(vm.ConnID(L.CheckInt64(1)), L.CheckString(2), string(b))
+			if err != nil {
+				L.RaiseError("%s", err)
+			}
+			L.Push(lua.LBool(sent))
+			return 1
+		},
+		// call_out(obj, "method", seconds, ...): later, call obj:method(...) as its
+		// own apply on the game loop. The method is looked up when the call runs,
+		// so a reload in between takes effect. Returns a handle.
+		"call_out": r.efunCallOut,
+		// remove_call_out(handle): cancel. Returns true if it was still pending.
+		"remove_call_out": func(L *lua.LState) int {
+			h := L.CheckInt64(1)
+			delete(r.pending, h)
+			L.Push(lua.LBool(r.host.RemoveCallOut(h)))
+			return 1
+		},
+		// remove_call_outs(obj): cancel every pending call_out on obj. Returns how many.
+		"remove_call_outs": func(L *lua.LState) int {
+			obj := L.CheckTable(1)
+			n := 0
+			for h, o := range r.pending {
+				if o == obj {
+					delete(r.pending, h)
+					if r.host.RemoveCallOut(h) {
+						n++
+					}
+				}
+			}
+			L.Push(lua.LNumber(n))
+			return 1
+		},
+		// save_object, restore_object, list_objects: persistence.
+		"save_object":    r.efunSave,
+		"restore_object": r.efunRestore,
+		"list_objects":   r.efunList,
+		// load_object(path) / inherit(path): load a program, return its class.
+		"load_object": r.efunLoad,
+		"inherit":     r.efunLoad,
+		// clone_object(path): new object of a program; calls its create().
+		"clone_object": func(L *lua.LState) int {
+			obj, err := r.clone(L.CheckString(1))
+			if err != nil {
+				L.RaiseError("%s", err)
+			}
+			L.Push(obj)
+			return 1
+		},
+		// object_path(obj): the program path clone_object made obj from, or nil. The
+		// driver records it, so lib code cannot fake it.
+		"object_path": func(L *lua.LState) int {
+			if o, ok := r.origins.get(L.CheckTable(1)); ok {
+				L.Push(lua.LString(o.path))
+			} else {
+				L.Push(lua.LNil)
+			}
+			return 1
+		},
+		// object_maker(obj): the lib file ("master.lua") whose code called
+		// clone_object for obj, or nil. Recorded by the driver like object_path.
+		"object_maker": func(L *lua.LState) int {
+			if o, ok := r.origins.get(L.CheckTable(1)); ok && o.maker != "" {
+				L.Push(lua.LString(o.maker))
+			} else {
+				L.Push(lua.LNil)
+			}
+			return 1
+		},
+		// update(path): reload a program in place; live objects see the change.
+		"update": func(L *lua.LState) int {
+			if err := r.reload(L.CheckString(1)); err != nil {
+				L.RaiseError("%s", err)
+			}
+			return 0
+		},
+		// log(text): write to the driver log.
+		"log": func(L *lua.LState) int {
+			slog.Info("lib", "msg", L.CheckString(1))
+			return 0
+		},
+	}
+	r.registerAccountEfuns(efuns)
+	for name, fn := range efuns {
+		r.L.SetGlobal(name, r.L.NewFunction(fn))
+	}
+}
+
+func (r *Runtime) efunLoad(L *lua.LState) int {
+	class, err := r.load(L.CheckString(1))
+	if err != nil {
+		L.RaiseError("%s", err)
+	}
+	L.Push(class)
+	return 1
+}
+
+// key normalizes a lib path ("/std/room", "std/room.lua") to "std/room".
+func key(path string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(path, "/"), ".lua")
+}
+
+// load returns the class for path, running its file the first time.
+func (r *Runtime) load(path string) (*lua.LTable, error) {
+	k := key(path)
+	if c, ok := r.classes[k]; ok {
+		return c, nil
+	}
+	if r.loading[k] {
+		return nil, fmt.Errorf("inherit cycle through %q", k)
+	}
+	r.loading[k] = true
+	defer delete(r.loading, k)
+
+	c, err := r.exec(k)
+	if err != nil {
+		return nil, err
+	}
+	r.classes[k] = c
+	return c, nil
+}
+
+// exec runs the file for program k and returns the class table it returns.
+func (r *Runtime) exec(k string) (*lua.LTable, error) {
+	name := k + ".lua"
+	if !fs.ValidPath(name) { // rejects "..", empty elements, absolute paths
+		return nil, fmt.Errorf("bad path %q", k)
+	}
+	f, err := r.root.Open(name) // also refuses symlinks that leave the lib
+	if err != nil {
+		return nil, fmt.Errorf("load %q: %w", k, err)
+	}
+	defer f.Close()
+
+	fn, err := r.L.Load(f, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}); err != nil {
+		return nil, err
+	}
+	ret := r.L.Get(-1)
+	r.L.Pop(1)
+	class, ok := ret.(*lua.LTable)
+	if !ok {
+		return nil, fmt.Errorf("%s must return a class table, got %s", name, ret.Type())
+	}
+	if class.RawGetString("__index") == lua.LNil {
+		class.RawSetString("__index", class) // so instances find the class's methods
+	}
+	return class, nil
+}
+
+// clone makes a new object of program path and calls its create().
+func (r *Runtime) clone(path string) (*lua.LTable, error) {
+	class, err := r.load(path)
+	if err != nil {
+		return nil, err
+	}
+	obj := r.L.NewTable()
+	r.L.SetMetatable(obj, class)
+	r.origins.set(obj, key(path), callerFile(r.L)) // the file that called clone_object
+	if r.master == nil && key(path) == "master" {
+		r.master = obj // create() may save or list: the valid_* hooks need the master to exist
+	}
+	if create, ok := r.L.GetField(obj, "create").(*lua.LFunction); ok {
+		if err := r.L.CallByParam(lua.P{Fn: create, NRet: 0, Protect: true}, obj); err != nil {
+			return nil, err
+		}
+	}
+	return obj, nil
+}
+
+// Reload re-runs a program's file and updates its class table in place. Live
+// objects and subclasses keep their identity and see the new code at once. If
+// the new file fails (syntax error, runtime error), the old code stays.
+func (r *Runtime) Reload(path string) error { return r.guard(func() error { return r.reload(path) }) }
+
+func (r *Runtime) reload(path string) error {
+	k := key(path)
+	fresh, err := r.exec(k) // run first: nothing changes if it fails
+	if err != nil {
+		return err
+	}
+	old, ok := r.classes[k]
+	if !ok {
+		r.classes[k] = fresh
+		return nil
+	}
+
+	var keys []lua.LValue
+	old.ForEach(func(k, _ lua.LValue) { keys = append(keys, k) })
+	for _, k := range keys {
+		old.RawSet(k, lua.LNil)
+	}
+	fresh.ForEach(func(k, v lua.LValue) { old.RawSet(k, v) })
+	if old.RawGetString("__index") == fresh {
+		old.RawSetString("__index", old)
+	}
+	r.L.SetMetatable(old, r.L.GetMetatable(fresh))
+	return nil
+}
+
+const maxCallOutArgs = 16
+
+// efunCallOut is call_out(obj, method, seconds, ...).
+func (r *Runtime) efunCallOut(L *lua.LState) int {
+	obj, method := L.CheckTable(1), L.CheckString(2)
+	secs := float64(L.CheckNumber(3))
+	if math.IsNaN(secs) || math.IsInf(secs, 0) {
+		L.ArgError(3, "delay must be a finite number")
+	}
+	if _, ok := L.GetField(obj, method).(*lua.LFunction); !ok { // catch a typo now, not seconds later
+		L.ArgError(2, fmt.Sprintf("object has no method %q", method))
+	}
+	var args []lua.LValue
+	for i := 4; i <= L.GetTop(); i++ {
+		args = append(args, L.Get(i))
+	}
+	if len(args) > maxCallOutArgs {
+		L.ArgError(4, fmt.Sprintf("at most %d arguments", maxCallOutArgs))
+	}
+	delay := time.Duration(min(max(secs, 0), maxDelaySeconds) * float64(time.Second))
+
+	var h int64
+	h, err := r.host.CallOut(0, delay, func() error {
+		delete(r.pending, h)
+		return r.callMethod("call_out", obj, method, args...)
+	})
+	if err != nil {
+		L.RaiseError("%s", err)
+	}
+	r.pending[h] = obj
+	L.Push(lua.LNumber(h))
+	return 1
+}
+
+// callMethod runs obj:method(args...) as its own apply, under the time limit.
+// The method is looked up now, so it sees any reload since it was scheduled.
+func (r *Runtime) callMethod(what string, obj *lua.LTable, method string, args ...lua.LValue) error {
+	return r.guard(func() error {
+		fn, ok := r.L.GetField(obj, method).(*lua.LFunction)
+		if !ok {
+			return fmt.Errorf("%s: object no longer has method %q", what, method)
+		}
+		defer r.observe(fn, method)()
+		return r.L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, append([]lua.LValue{obj}, args...)...)
+	})
+}
