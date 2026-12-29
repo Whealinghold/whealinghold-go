@@ -39,6 +39,10 @@ lint:
     go vet ./...
     golangci-lint run ./...
 
+# Scan dependencies and the standard library for known vulnerabilities (go install golang.org/x/vuln/cmd/govulncheck@v1.11.0)
+vuln:
+    govulncheck ./...
+
 # Turn on the git hooks in .githooks (pre-push runs the strict lint). Run once per clone
 hooks:
     git config core.hooksPath .githooks
