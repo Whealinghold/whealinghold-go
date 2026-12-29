@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Strict checks before anything leaves this machine. Enable with `just hooks`.
+# Skip once, knowingly, with `git push --no-verify`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# Nothing to check when the push only deletes a branch or tag.
+only_deletes=1
+while read -r _ local_sha _ _; do
+  [ "$local_sha" = "0000000000000000000000000000000000000000" ] || only_deletes=0
+done
+[ "$only_deletes" = 1 ] && exit 0
+
+command -v golangci-lint >/dev/null || { echo "pre-push: golangci-lint is not installed (https://golangci-lint.run/welcome/install/)" >&2; exit 1; }
+
+echo "pre-push: gofmt"
+unformatted=$(gofmt -l driver)
+[ -z "$unformatted" ] || { echo "not gofmt-ed:" >&2; echo "$unformatted" >&2; exit 1; }
+
+echo "pre-push: go vet"
+go vet ./...
+
+echo "pre-push: golangci-lint (strict, see .golangci.yml)"
+golangci-lint run ./...

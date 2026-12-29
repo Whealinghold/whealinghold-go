@@ -32,3 +32,13 @@ test-postgres:
     until docker exec $name pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 0.5; done
     TEST_POSTGRES_URL='postgres://postgres:test@127.0.0.1:55433/postgres?sslmode=disable' \
         go test -race -count=1 ./driver/internal/store ./driver/laws
+
+# Strict lint (config in .golangci.yml); the pre-push hook runs the same
+lint:
+    gofmt -l driver | (! grep .)
+    go vet ./...
+    golangci-lint run ./...
+
+# Turn on the git hooks in .githooks (pre-push runs the strict lint). Run once per clone
+hooks:
+    git config core.hooksPath .githooks

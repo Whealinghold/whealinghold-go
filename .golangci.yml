@@ -1,0 +1,95 @@
+# Strict lint. Run with `just lint`; the pre-push hook (.githooks/pre-push) runs it too.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # bugs
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - errorlint        # %w and errors.Is/As, not == on errors
+    - nilerr
+    - bodyclose
+    - noctx            # HTTP requests carry a context
+    - contextcheck
+    - durationcheck
+    - copyloopvar
+    - makezero
+    - asasalint
+    - rowserrcheck
+    - sqlclosecheck
+    - sloglint         # consistent structured logging (architecture.md rule 8)
+    # security
+    - gosec
+    # clarity and hygiene
+    - revive
+    - gocritic
+    - unconvert
+    - unparam
+    - wastedassign
+    - whitespace
+    - misspell
+    - intrange
+    - usestdlibvars
+    - nolintlint       # every //nolint needs a reason and a real linter name
+  settings:
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment   # struct packing is not worth the churn
+        - shadow           # too noisy for idiomatic err shadowing
+    sloglint:
+      no-mixed-args: true
+      attr-only: false
+      key-naming-case: snake
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: error-return
+        - name: error-naming
+        - name: error-strings
+        - name: if-return
+        - name: increment-decrement
+        - name: var-declaration
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unused-parameter
+        - name: unreachable-code
+        - name: redefines-builtin-id
+    gocritic:
+      enabled-tags: [diagnostic, style, performance]
+      disabled-checks: [hugeParam, ifElseChain, commentedOutCode]
+    gosec:
+      excludes:
+        - G104   # errcheck covers unhandled errors
+  exclusions:
+    presets: [comments, std-error-handling, common-false-positives]
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, unparam, revive, gocritic, noctx]
+      - path: driver/laws/
+        linters: [gosec, errcheck, unparam, revive, gocritic]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
