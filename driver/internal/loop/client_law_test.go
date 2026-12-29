@@ -3,13 +3,13 @@ package loop
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
-	"io"
 	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 
 	"github.com/quodlex/lexlegis-go"
 	"github.com/quodlex/lexlegis-go/gen"
@@ -28,7 +28,7 @@ import (
 // The three laws differ only in the reader policy.
 
 // The laws make thousands of terminal changes; keep the log out of the output.
-func init() { slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil))) }
+func init() { slog.SetDefault(slog.New(slog.DiscardHandler)) }
 
 type nopRuntime struct{}
 

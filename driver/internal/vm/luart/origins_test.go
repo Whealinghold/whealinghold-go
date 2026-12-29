@@ -37,7 +37,6 @@ return M`)
 		t.Fatalf("test setup: heap grew only %d MiB", grown>>20)
 	}
 	rt.Close()
-	rt = nil
 	gc()
 	if left := heapBytes() - base; left > 20<<20 {
 		t.Errorf("%d MiB still live after Close", left>>20)

@@ -2,6 +2,7 @@ package telnet
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -257,7 +258,7 @@ func TestTimeoutIsNotSticky(t *testing.T) {
 	src := &flaky{}
 	r := NewReader(src, nil, nil)
 	p := make([]byte, 8)
-	if _, err := r.Read(p); err != errTimeout {
+	if _, err := r.Read(p); !errors.Is(err, errTimeout) {
 		t.Fatalf("first read: %v, want timeout", err)
 	}
 	if n, err := r.Read(p); err != nil || string(p[:n]) != "hi" {

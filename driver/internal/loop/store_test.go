@@ -54,10 +54,10 @@ func startStore(t *testing.T, w *store.Worker) (*client, context.CancelFunc, cha
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
 	done := make(chan struct{})
 	go func() {
-		loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Store: w}, func(h vm.Host) (vm.Runtime, error) { return storeRuntime{optRuntime{h}}, nil }) //nolint:errcheck
+		loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Store: w}, func(h vm.Host) (vm.Runtime, error) { return storeRuntime{optRuntime{h}}, nil })
 		close(done)
 	}()
 	c := dial(t, ln.Addr().String())
@@ -125,8 +125,8 @@ func TestSaveFailedReachesLib(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                                                    //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Store: w}, func(h vm.Host) (vm.Runtime, error) { return failRuntime{storeRuntime{optRuntime{h}}}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Store: w}, func(h vm.Host) (vm.Runtime, error) { return failRuntime{storeRuntime{optRuntime{h}}}, nil })
 	c := dial(t, ln.Addr().String())
 	c.greeting(t)
 	c.Write([]byte("save notes/a hello\n"))

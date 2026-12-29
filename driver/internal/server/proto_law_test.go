@@ -41,7 +41,7 @@ func (l *ProtoFloodLaw) Given() error {
 	events := make(chan Event, 4096)
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
-	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.0001, Burst: l.burst}) //nolint:errcheck
+	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.0001, Burst: l.burst})
 	go func() {
 		for {
 			select {
@@ -62,7 +62,7 @@ func (l *ProtoFloodLaw) Given() error {
 	if err != nil {
 		return err
 	}
-	l.c.Write([]byte{255, 253, 201, 255, 251, 31}) //nolint:errcheck // DO GMCP, WILL NAWS
+	l.c.Write([]byte{255, 253, 201, 255, 251, 31})
 	return nil
 }
 
@@ -85,7 +85,7 @@ func (l *ProtoFloodLaw) Actions() []lexlegis.ActionDef {
 		}),
 		lexlegis.Action("line", lexlegis.Inputs{}, func() { l.seq++; fmt.Fprintf(l.c, "L%d\r\n", l.seq) }),
 		lexlegis.Action("naws", lexlegis.Inputs{lexlegis.In("w", gen.Choice([]int{0, 1, 80, 255, 1000, 1001, 65535})), lexlegis.In("h", gen.Choice([]int{0, 1, 24, 500, 501, 65535}))},
-			func(w, h int) { l.c.Write(nawsFrame(w, h)) }), //nolint:errcheck
+			func(w, h int) { l.c.Write(nawsFrame(w, h)) }),
 	}
 }
 
@@ -103,7 +103,7 @@ func (l *ProtoFloodLaw) Check(c *lexlegis.C) {
 
 func (l *ProtoFloodLaw) AfterRun() error {
 	defer l.cancel()
-	l.c.(*net.TCPConn).CloseWrite() //nolint:errcheck
+	l.c.(*net.TCPConn).CloseWrite()
 	select {
 	case <-l.disc:
 	case <-time.After(3 * time.Second):

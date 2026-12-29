@@ -151,7 +151,7 @@ func (l *AccountsLockLaw) attempt(a int, who string, correct bool) error {
 	switch {
 	case wait > 0:
 		res = "locked"
-	case shadow > 0 && !(correct && who != "ghost"):
+	case shadow > 0 && (!correct || who == "ghost"):
 		res, wait = "locked", shadow
 	case correct && who != "ghost" && l.locked[who]:
 		res = "refused"

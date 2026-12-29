@@ -135,7 +135,7 @@ func (l *TelnetSplitLaw) Actions() []lexlegis.ActionDef {
 			for _, part := range [][]byte{b[:cut], b[cut:]} { // two reads, cut anywhere
 				if len(part) > 0 {
 					l.src.q = append(l.src.q, part)
-					l.r.Fill() //nolint:errcheck // EOF after the queue empties is expected
+					l.r.Fill()
 				}
 			}
 			drain(l.r, &l.got)

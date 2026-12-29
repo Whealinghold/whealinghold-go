@@ -98,7 +98,7 @@ func (l *SchedLaw) Actions() []lexlegis.ActionDef {
 				if !ok {
 					break
 				}
-				fn()       //nolint:errcheck
+				fn()
 				if readd { // must wait for the next round, not run in this one
 					readd = false
 					l.labels++

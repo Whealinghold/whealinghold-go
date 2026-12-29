@@ -69,7 +69,7 @@ func (l *storeBase) Actions() []lexlegis.ActionDef {
 				}
 			}
 			slices.Sort(want)
-			if keys := <-got; !slices.Equal(keys, want) && !(len(keys) == 0 && len(want) == 0) {
+			if keys := <-got; !slices.Equal(keys, want) && (len(keys) != 0 || len(want) != 0) {
 				l.bad = fmt.Sprintf("List(%q) = %v, want %v", prefix, keys, want)
 			}
 		}),

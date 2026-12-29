@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -33,7 +34,7 @@ func TestWriteLoopDeadlineOnStalledPeer(t *testing.T) {
 		t.Fatalf("writer gave up after %v, before the %v deadline", el, writeTimeout)
 	}
 	cli.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := cli.Read(make([]byte, 1)); err != io.EOF {
+	if _, err := cli.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Fatalf("peer read after timeout = %v, want EOF (socket closed)", err)
 	}
 }
@@ -105,7 +106,7 @@ func TestNegotiationHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan Event, 16)
-	go Serve(ctx, ln, events) //nolint:errcheck // ends on cancel
+	go Serve(ctx, ln, events)
 
 	connectIn := func(first string) time.Duration {
 		start := time.Now()

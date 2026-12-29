@@ -70,7 +70,7 @@ func (l *ProtoMSSPLaw) Given() error {
 			}
 		}
 	}()
-	go server.ServeOptions(ctx, ln, events, new(atomic.Int64), nil, nil, server.Options{MSSP: snap}) //nolint:errcheck
+	go server.ServeOptions(ctx, ln, events, new(atomic.Int64), nil, nil, server.Options{MSSP: snap})
 	l.rt = &libMSSP{}
 	l.g = &game{cfg: Config{Metrics: metrics.NewSet(), MSSP: snap, MSSPVars: []telnet.MSSPVar{{Name: "NAME", Value: "Wheal"}, {Name: "WEBSITE", Value: "https://x.test"}}},
 		sched: sched.New(maxCallOuts), conns: map[vm.ConnID]*client{}, rt: l.rt, started: time.Unix(1700000000, 0)}
@@ -90,7 +90,7 @@ func (l *ProtoMSSPLaw) Actions() []lexlegis.ActionDef {
 		lexlegis.Action("lib", lexlegis.Inputs{lexlegis.In("n", gen.Choice([]int{0, 1, 5, 14, 40, 120})), lexlegis.In("s", gen.Choice([]int{0, 3, 7})), lexlegis.In("fat", gen.Choice([]bool{false, true}))},
 			func(n, s int, fat bool) {
 				m := map[string]string{}
-				for i := 0; i < n; i++ {
+				for i := range n {
 					k := fmt.Sprintf("k%d", i)
 					if i < len(msspKeys) {
 						k = msspKeys[(i+s)%len(msspKeys)]
@@ -105,7 +105,7 @@ func (l *ProtoMSSPLaw) Actions() []lexlegis.ActionDef {
 			}),
 		lexlegis.Action("players", lexlegis.Inputs{lexlegis.In("n", gen.Choice([]int{0, 1, 2, 3}))}, func(n int) {
 			l.g.conns = map[vm.ConnID]*client{}
-			for i := 0; i < n; i++ {
+			for i := range n {
 				l.g.conns[vm.ConnID(i+1)] = &client{}
 			}
 			l.g.refreshMSSP(false)
@@ -120,7 +120,7 @@ func (l *ProtoMSSPLaw) Check(c *lexlegis.C) {
 		return
 	}
 	defer conn.Close()
-	conn.Write([]byte{255, 253, 70}) //nolint:errcheck // IAC DO MSSP
+	conn.Write([]byte{255, 253, 70})
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var got []byte
 	buf := make([]byte, 4096)

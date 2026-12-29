@@ -265,7 +265,7 @@ func TestWorkerOrder(t *testing.T) {
 	defer w.Close()
 	got := make(chan string, 1)
 	// A load queued after a save sees it, however the goroutines are scheduled.
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		v := []byte{byte('a' + i%26)}
 		if err := w.Save("k", v); err != nil {
 			t.Fatal(err)

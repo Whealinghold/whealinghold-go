@@ -77,14 +77,14 @@ func FuzzRender(f *testing.F) {
 		p := Profile{Colour: Colour(colour % 4), UTF8: utf, Reader: rd}
 		out := Render(s, p)
 		if p.Colour == None || p.Reader {
-			for i := 0; i < len(out); i++ {
+			for i := range len(out) {
 				if out[i] == 0x1b {
 					t.Fatalf("ESC in output without colour: %q", out)
 				}
 			}
 		}
 		rest := sgrSeq.ReplaceAllString(out, "")
-		for i := 0; i < len(rest); i++ {
+		for i := range len(rest) {
 			if c := rest[i]; (c < 0x20 && c != '\r' && c != '\n' && c != '\t') || c == 0x7f {
 				t.Fatalf("control byte %#x in %q (input %q)", c, out, s)
 			}

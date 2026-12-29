@@ -111,7 +111,7 @@ func TestShutdownWithFailingStore(t *testing.T) {
 			func(h vm.Host) (vm.Runtime, error) { hosts <- h; return &stopper{}, nil })
 	}()
 	host := <-hosts
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		_ = host.Save("notes/a", []byte(`{}`)) // Save only queues: safe from this goroutine
 	}
 	close(stop)

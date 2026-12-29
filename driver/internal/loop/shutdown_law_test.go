@@ -130,7 +130,7 @@ func (l *ShutdownLaw) Given() error {
 	l.cancel = cancel
 	cfg := shutCfg(l)
 	go func() {
-		l.runErr = Run(ctx, l.events, cfg, luart.Factory(luart.Config{LibDir: l.dir, Timeout: time.Second}))
+		l.runErr = Run(ctx, l.events, cfg, luart.Factory(luart.Config{LibDir: l.dir, Timeout: time.Second})) //nolint:contextcheck // vm.Factory takes no context: each apply builds its own timeout context in luart.guard
 		l.endAt = time.Now()
 		close(l.done)
 	}()

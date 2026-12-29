@@ -103,7 +103,7 @@ func TestIdleSecretCountsAsActivityAndIdleToo(t *testing.T) {
 	g := newGame(&rec{})
 	g.cfg.IdleTimeout = time.Minute
 	c := join(g, 1, "203.0.113.5:4000", true)
-	g.ReadSecret(1, "Password: ", func(string) error { return nil }) //nolint:errcheck
+	g.ReadSecret(1, "Password: ", func(string) error { return nil })
 	sent(c)
 	start := g.conns[1].last
 	g.sweepIdle(start.Add(2 * time.Minute)) // a client that never answers the prompt is idle
@@ -111,7 +111,7 @@ func TestIdleSecretCountsAsActivityAndIdleToo(t *testing.T) {
 		t.Error("a client stuck at a secret prompt must still time out")
 	}
 	c = join(g, 2, "203.0.113.5:4001", true)
-	g.ReadSecret(2, "Password: ", func(string) error { return nil }) //nolint:errcheck
+	g.ReadSecret(2, "Password: ", func(string) error { return nil })
 	g.conns[2].last = time.Now().Add(-50 * time.Second)
 	line(g, c, "pw")
 	if time.Since(g.conns[2].last) > time.Second {

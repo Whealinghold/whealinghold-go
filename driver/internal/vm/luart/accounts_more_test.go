@@ -179,12 +179,12 @@ func TestMoreThrottleSweepKeepsLockedEntries(t *testing.T) {
 	names := func() int { return w.size(w.rt.L.GetField(w.accounts(), "throttle").(*lua.LTable), "names") }
 	peers := func() int { return w.size(w.rt.L.GetField(w.accounts(), "throttle").(*lua.LTable), "peers") }
 	wave := func(prefix string, n int) {
-		for i := 0; i < n; i++ {
+		for i := range n {
 			fail(prefix+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)), "10.0."+prefix+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)))
 		}
 	}
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		fail("victim", "v-addr")
 	}
 	if locked("victim") <= 0 {
@@ -202,7 +202,7 @@ func TestMoreThrottleSweepKeepsLockedEntries(t *testing.T) {
 	}
 
 	w.advance(250 * time.Second) // w1 is old now, w2 is not; victim's lock (300 s) has ended
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		fail("victim", "v-addr") // locked again, from now
 	}
 	if n := names(); n > 200 || peers() > 200 {
@@ -222,7 +222,7 @@ func TestMoreThrottleSweepKeepsLockedEntries(t *testing.T) {
 		t.Errorf("sweep left %d names", names())
 	}
 	// the table size stays bounded when time passes between bursts
-	for r := 0; r < 4; r++ {
+	for r := range 4 {
 		w.advance(400 * time.Second)
 		wave("w4", 900)
 		if n := names() + peers(); n > 2*900+2 { // this wave only: the one before was swept
@@ -243,7 +243,7 @@ func TestMoreBusyPoolOnLoginAndRegistration(t *testing.T) {
 	w.connect(2)
 	w.line(2, "alice")
 	w.workErr = errBusy
-	for i := 0; i < 8; i++ { // busy never counts as a failed password
+	for range 8 { // busy never counts as a failed password
 		w.pass(2, pw)
 		if got := w.take(2); !strings.Contains(got, "The server is busy. Try again in a moment.") || !strings.HasSuffix(got, "'quit': ") {
 			t.Fatalf("busy reply: %q", got)

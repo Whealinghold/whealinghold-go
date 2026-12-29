@@ -27,7 +27,7 @@ func (c *collect) Send(_ context.Context, e Event) error {
 func TestReportsErrorsOnlyAndScrubs(t *testing.T) {
 	c := &collect{}
 	r := New(c)
-	log := slog.New(r.Handler(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(r.Handler(slog.DiscardHandler))
 	log.Info("fine", "err", "x")
 	log.Error("lib error", "apply", "input", "conn", 7, "remote", "203.0.113.9:5000",
 		"err", "std/login.lua:12: bad password=hunter2 from 203.0.113.9:4000 bob@example.com [::1] postgres://u:pw@db/x")
@@ -63,7 +63,7 @@ func (s stuck) Send(ctx context.Context, _ Event) error {
 func TestFullQueueDropsWithoutBlocking(t *testing.T) {
 	s := stuck{make(chan struct{})}
 	r := New(s)
-	log := slog.New(r.Handler(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(r.Handler(slog.DiscardHandler))
 	done := make(chan struct{})
 	go func() {
 		for range 3 * queueDepth {

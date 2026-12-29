@@ -753,11 +753,11 @@ func (l *AccountsLaw) menu(f *flow, a *accRec, pick int, elevWrong bool, charNam
 	f.want(lines...)
 	n := len(a.chars)
 	sel := pick % (n + 2)
-	switch {
-	case sel == n+1:
+	switch sel {
+	case n + 1:
 		f.line("nosuchcharacter")
 		f.want("No such character.")
-	case sel == n:
+	case n:
 		f.line("new")
 		if n >= l.cfg.maxChars {
 			f.want("You already have the most characters allowed.")

@@ -74,7 +74,7 @@ func start(t *testing.T, heartbeat time.Duration) (addr string, cancel context.C
 	events := make(chan server.Event, 16)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ctx, ln, events) }()
-	go loop.Run(ctx, events, loop.Config{Heartbeat: heartbeat}, fake.New) //nolint:errcheck // fake never fails
+	go loop.Run(ctx, events, loop.Config{Heartbeat: heartbeat}, fake.New)
 	return ln.Addr().String(), cancel, done
 }
 
@@ -158,8 +158,8 @@ func TestRenderPerClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                               //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil })
 
 	a, b := dial(t, ln.Addr().String()), dial(t, ln.Addr().String())
 	a.greeting(t)
@@ -201,8 +201,8 @@ func TestTelnetNegotiation(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                               //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil })
 
 	const will = "\xff\xfb\x18"
 	is := func(s string) string { return "\xff\xfa\x18\x00" + s + "\xff\xf0" }
@@ -270,8 +270,8 @@ func TestWelcomeUsesNegotiatedProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                        //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return greeter{optRuntime{h}}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return greeter{optRuntime{h}}, nil })
 
 	line := func(c *client) string {
 		c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -331,8 +331,8 @@ func TestGMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                            //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return gmcpRuntime{optRuntime{h}}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return gmcpRuntime{optRuntime{h}}, nil })
 
 	line := func(c *client) string {
 		c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -395,8 +395,8 @@ func TestClientGMCPApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                            //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return recvRuntime{optRuntime{h}}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return recvRuntime{optRuntime{h}}, nil })
 
 	a := dial(t, ln.Addr().String())
 	a.greeting(t)
@@ -431,8 +431,8 @@ func TestReaderPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		events := make(chan server.Event, 16)
-		go server.Serve(ctx, ln, events)                                                                                                                  //nolint:errcheck
-		go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Reader: tt.policy}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil }) //nolint:errcheck
+		go server.Serve(ctx, ln, events)
+		go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Reader: tt.policy}, func(h vm.Host) (vm.Runtime, error) { return optRuntime{h}, nil })
 
 		c := dial(t, ln.Addr().String())
 		c.greeting(t)
@@ -489,7 +489,7 @@ func (c callOutRuntime) Input(id vm.ConnID, line string) error {
 		h, _ := c.host.CallOut(0, ms(), say(f[2]))
 		c.host.Send(id, "handle "+strconv.FormatInt(h, 10)+"\n")
 	case len(f) == 3 && f[0] == "mine":
-		c.host.CallOut(id, ms(), say(f[2])) //nolint:errcheck
+		c.host.CallOut(id, ms(), say(f[2]))
 	case len(f) == 2 && f[0] == "cancel":
 		h, _ := strconv.ParseInt(f[1], 10, 64)
 		c.host.Send(id, "cancelled "+strconv.FormatBool(c.host.RemoveCallOut(h))+"\n")
@@ -505,8 +505,8 @@ func TestCallOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                               //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return callOutRuntime{optRuntime{h}}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return callOutRuntime{optRuntime{h}}, nil })
 
 	a, b := dial(t, ln.Addr().String()), dial(t, ln.Addr().String())
 	a.greeting(t)
@@ -566,8 +566,8 @@ func TestBanner(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                    //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Banner: true, Version: "9.9"}, fake.New) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour, Banner: true, Version: "9.9"}, fake.New)
 	c := dial(t, ln.Addr().String())
 	c.expect(t, "Wheal 9.9")
 	c.expect(t, "Detected: no colour, ASCII, GMCP off, screen reader off")

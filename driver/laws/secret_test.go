@@ -90,7 +90,7 @@ func (l *SecretHashLaw) Actions() []lexlegis.ActionDef {
 				}
 				ok, rehash, err := secret.Verify(pw, phc, secretCurrents[cur])
 				if err != nil || !ok {
-					l.fail = fmt.Sprint(fmt.Sprintf("own hash did not verify: ok=%v err=%v", ok, err))
+					l.fail = fmt.Sprintf("own hash did not verify: ok=%v err=%v", ok, err)
 					return
 				}
 				c, s := secretCurrents[cur], secretCheap
@@ -98,13 +98,13 @@ func (l *SecretHashLaw) Actions() []lexlegis.ActionDef {
 					c = secret.Default
 				}
 				if want := s.Memory < c.Memory || s.Time < c.Time || s.Threads < c.Threads; rehash != want {
-					l.fail = fmt.Sprint(fmt.Sprintf("rehash=%v, want %v (stored %+v, current %+v)", rehash, want, s, c))
+					l.fail = fmt.Sprintf("rehash=%v, want %v (stored %+v, current %+v)", rehash, want, s, c)
 					return
 				}
 				if other != pw {
 					ok, rehash, err := secret.Verify(other, phc, secretCurrents[cur])
 					if ok || rehash || err != nil {
-						l.fail = fmt.Sprint(fmt.Sprintf("other password: ok=%v rehash=%v err=%v", ok, rehash, err))
+						l.fail = fmt.Sprintf("other password: ok=%v rehash=%v err=%v", ok, rehash, err)
 						return
 					}
 				}
@@ -113,14 +113,14 @@ func (l *SecretHashLaw) Actions() []lexlegis.ActionDef {
 			func(name, pw string) {
 				ok, rehash, err := secret.Verify(pw, secretBad[name], secret.Params{})
 				if ok || rehash || !errors.Is(err, secret.ErrBadHash) {
-					l.fail = fmt.Sprint(fmt.Sprintf("%s: ok=%v rehash=%v err=%v", name, ok, rehash, err))
+					l.fail = fmt.Sprintf("%s: ok=%v rehash=%v err=%v", name, ok, rehash, err)
 					return
 				}
 			}),
 		lexlegis.Action("junk", lexlegis.Inputs{lexlegis.In("phc", gen.String())}, func(phc string) {
 			// Random text must be rejected, and never panic.
 			if ok, _, err := secret.Verify("x", phc, secret.Params{}); ok || !errors.Is(err, secret.ErrBadHash) {
-				l.fail = fmt.Sprint(fmt.Sprintf("%q: ok=%v err=%v", phc, ok, err))
+				l.fail = fmt.Sprintf("%q: ok=%v err=%v", phc, ok, err)
 				return
 			}
 		}),
@@ -128,13 +128,13 @@ func (l *SecretHashLaw) Actions() []lexlegis.ActionDef {
 			s, err := secret.Random(n)
 			if n < 8 || n > 64 {
 				if err == nil {
-					l.fail = fmt.Sprint(fmt.Sprintf("Random(%d) succeeded", n))
+					l.fail = fmt.Sprintf("Random(%d) succeeded", n)
 					return
 				}
 				return
 			}
 			if err != nil || len(s) != 2*n || strings.Trim(s, "0123456789abcdef") != "" {
-				l.fail = fmt.Sprint(fmt.Sprintf("Random(%d) = %q, %v", n, s, err))
+				l.fail = fmt.Sprintf("Random(%d) = %q, %v", n, s, err)
 				return
 			}
 			if l.seen[s] {

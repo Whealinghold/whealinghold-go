@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/sched"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/server"
@@ -24,7 +25,6 @@ const (
 
 // rec is a Runtime that remembers what the loop told it.
 type rec struct {
-	mu          sync.Mutex
 	inputs      []string
 	connects    int
 	disconnects map[vm.ConnID]int
@@ -275,7 +275,7 @@ func runLoop(t *testing.T) (host vm.Host, cancel context.CancelFunc, stopped <-c
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(ctx, make(chan server.Event), Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { hc <- h; return &rec{}, nil }) //nolint:errcheck
+		Run(ctx, make(chan server.Event), Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { hc <- h; return &rec{}, nil })
 	}()
 	return <-hc, cancel, done
 }

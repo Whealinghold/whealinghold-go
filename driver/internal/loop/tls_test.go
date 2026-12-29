@@ -54,12 +54,12 @@ func TestTLSAndPlain(t *testing.T) {
 		if i == 1 {
 			ln = server.TLSListener(ln, selfSigned(t))
 		}
-		go server.ServeIDs(ctx, ln, events, &ids) //nolint:errcheck // ends on cancel
+		go server.ServeIDs(ctx, ln, events, &ids)
 	}
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, fake.New) //nolint:errcheck // fake never fails
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, fake.New)
 
 	plain := dial(t, addrs[0])
-	raw, err := tls.Dial("tcp", addrs[1], &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint:gosec // self-signed test cert
+	raw, err := tls.Dial("tcp", addrs[1], &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		t.Fatal(err)
 	}

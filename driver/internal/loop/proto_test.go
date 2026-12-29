@@ -54,8 +54,8 @@ func protoServer(t *testing.T, mccp bool) string {
 	}
 	events := make(chan server.Event, 64)
 	mssp := new(server.MSSP)
-	go server.ServeOptions(ctx, ln, events, new(atomic.Int64), nil, nil, server.Options{MCCP: mccp, MSSP: mssp}) //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{                                                                        //nolint:errcheck
+	go server.ServeOptions(ctx, ln, events, new(atomic.Int64), nil, nil, server.Options{MCCP: mccp, MSSP: mssp})
+	go loop.Run(ctx, events, loop.Config{
 		Heartbeat: time.Hour, MSSP: mssp,
 		MSSPVars: []telnet.MSSPVar{{Name: "NAME", Value: "Test\x01MUD"}, {Name: "WEBSITE", Value: "https://mud.test"}},
 	}, luart.Factory(luart.Config{LibDir: dir}))

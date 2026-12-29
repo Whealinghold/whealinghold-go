@@ -72,7 +72,7 @@ func settle(c *Conn) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		if ok() {
 			return
 		}
@@ -172,7 +172,6 @@ func TestMCCPServe(t *testing.T) {
 		}
 		rest := string(all[len(g):])
 		if agree {
-			rest, _, _ = strings.Cut(rest, start)
 			_, after, _ := strings.Cut(string(all), start)
 			got, clean := inflate([]byte(after))
 			if string(got) != "one\r\ntwo\r\n" || !clean {
@@ -284,7 +283,7 @@ func (l *MCCPLaw) want() (plain, decoded string) {
 func (l *MCCPLaw) Check(c *lexlegis.C) {
 	wp, wd := l.want()
 	var plain, decoded string
-	for i := 0; i < 2000; i++ { // the client may need a moment to read what the writer wrote
+	for range 2000 { // the client may need a moment to read what the writer wrote
 		var ok bool
 		plain, decoded, ok = l.split(l.s.bytes())
 		if ok && plain == wp && decoded == wd {

@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -107,7 +108,7 @@ func TestBadHashes(t *testing.T) {
 		"extra field": h + "$x",
 	} {
 		ok, re, err := Verify("pw", bad, cheap)
-		if ok || re || err != ErrBadHash {
+		if ok || re || !errors.Is(err, ErrBadHash) {
 			t.Errorf("%s: ok=%v rehash=%v err=%v", name, ok, re, err)
 		}
 	}

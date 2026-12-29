@@ -2,7 +2,6 @@ package laws_test
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -30,7 +29,7 @@ type ErrReportLaw struct {
 func (l *ErrReportLaw) Given() error {
 	l.sink = &countSink{}
 	l.r = errreport.New(l.sink)
-	l.log = slog.New(l.r.Handler(slog.NewTextHandler(io.Discard, nil)))
+	l.log = slog.New(l.r.Handler(slog.DiscardHandler))
 	return nil
 }
 

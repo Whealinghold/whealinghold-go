@@ -12,7 +12,8 @@ import (
 
 func TestLimiter(t *testing.T) {
 	l := NewLimiter(2)
-	if !l.Acquire("a") || !l.Acquire("a") {
+	first, second := l.Acquire("a"), l.Acquire("a")
+	if !first || !second {
 		t.Fatal("first two from a must be allowed")
 	}
 	if l.Acquire("a") {
@@ -31,7 +32,8 @@ func TestLimiter(t *testing.T) {
 	for range 5 { // releasing more than acquired must not go negative and open the gate
 		l.Release("zzz")
 	}
-	if !l.Acquire("zzz") || !l.Acquire("zzz") || l.Acquire("zzz") {
+	z1, z2, z3 := l.Acquire("zzz"), l.Acquire("zzz"), l.Acquire("zzz")
+	if !z1 || !z2 || z3 {
 		t.Error("extra Release changed the limit")
 	}
 }
@@ -74,7 +76,7 @@ func listen(t *testing.T, network, addr string, lim *Limiter, ids *atomic.Int64,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { ServeLimited(ctx, ln, events, ids, lim); close(done) }() //nolint:errcheck // ends on cancel
+	go func() { ServeLimited(ctx, ln, events, ids, lim); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	return ln
 }

@@ -42,7 +42,7 @@ func TestFloodKick(t *testing.T) {
 	}
 	events := make(chan Event, 1024)
 	ctx, cancel := ctxCancel(t)
-	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.001, Burst: 5}) //nolint:errcheck // ends on cancel
+	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.001, Burst: 5})
 	defer cancel()
 
 	c, err := net.Dial("tcp4", ln.Addr().String())
@@ -88,7 +88,7 @@ func TestGMCPFloodKick(t *testing.T) {
 	}
 	events := make(chan Event, 4096)
 	ctx, cancel := ctxCancel(t)
-	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.001, Burst: 5}) //nolint:errcheck // ends on cancel
+	go ServeFlood(ctx, ln, events, new(atomic.Int64), nil, &Flood{Rate: 0.001, Burst: 5})
 	defer cancel()
 	c, err := net.Dial("tcp4", ln.Addr().String())
 	if err != nil {

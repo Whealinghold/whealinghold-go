@@ -85,9 +85,9 @@ func startSlow(t *testing.T) (addr string, rt *slowRT, cancel context.CancelFunc
 	events := make(chan server.Event, 16)
 	done := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Go(func() { server.Serve(ctx, ln, events) }) //nolint:errcheck // ends on cancel
+	wg.Go(func() { server.Serve(ctx, ln, events) })
 	wg.Go(func() {
-		loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { rt.host = h; return rt, nil }) //nolint:errcheck // ends on cancel
+		loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { rt.host = h; return rt, nil })
 	})
 	go func() { wg.Wait(); close(done) }()
 	return ln.Addr().String(), rt, cancel, done

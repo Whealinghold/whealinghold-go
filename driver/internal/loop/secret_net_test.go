@@ -45,8 +45,8 @@ func startAccounts(t *testing.T) string {
 		t.Fatal(err)
 	}
 	events := make(chan server.Event, 16)
-	go server.Serve(ctx, ln, events)                                                                                                   //nolint:errcheck
-	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return accountRuntime{h}, nil }) //nolint:errcheck
+	go server.Serve(ctx, ln, events)
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return accountRuntime{h}, nil })
 	return ln.Addr().String()
 }
 

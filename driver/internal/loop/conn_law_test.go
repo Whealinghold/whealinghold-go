@@ -33,7 +33,6 @@ type connGuardRT struct {
 	rec
 	outcome map[string]string // ip -> allow | deny | err-true | err-false
 	asked   []string
-	gmcps   int
 }
 
 func (r *connGuardRT) ValidConnect(ip string) (bool, error) {
@@ -163,7 +162,6 @@ type connIdleState struct {
 	warns   int           // warnings since the last input or limit change
 	secret  bool
 	dropped bool
-	bye     string
 }
 
 // IdleLaw drives sweepIdle on a virtual clock (the test pins each connection's last
