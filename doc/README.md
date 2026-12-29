@@ -10,6 +10,7 @@ doc/
     efuns.md             driver functions the lib may call: name, args, returns, errors
     applies.md           lib functions the driver calls: master object, create, init, heart_beat
     master-object.md     what the master object must provide (connect, valid_* hooks)
+    gmcp.md              GMCP packages, JSON shapes, naming, limits, client messages
     accounts.md          accounts, characters, login, admin reset (phase 1 built)
     object-model.md      object lifecycle: load, clone, destruct, environment, inventory
     lib-layout.md        required lib paths and file conventions

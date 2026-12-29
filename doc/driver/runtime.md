@@ -62,7 +62,7 @@ are added to `Host` and documented in `contracts/efuns.md`.
   `Argon2` (hash cost, zero means the OWASP minimum) and `Now` (the clock for
   `time()`), so tests can use cheap hashes and a fixed time.
 - Optional runtime interfaces: `vm.ConnectGuard` (`valid_connect`, asked by the loop
-  before `Connect`; no hook allows, an error or a non-true answer refuses), `vm.SaveFailer` (`save_failed`) and `vm.ErrorReporter`
+  before `Connect`; no hook allows, an error or a non-true answer refuses), `vm.SaveFailer` (`save_failed`), `vm.GMCPReceiver` (`gmcp`) and `vm.ErrorReporter`
   (`lib_error`, called by the loop after a failed apply; its own error is only logged).
   `vm.Shutdowner` (`shutdown`, called by the loop each second of a countdown).
   `luart.Config.Stats` (`applystats.Stats`) times applies by lib file and function.

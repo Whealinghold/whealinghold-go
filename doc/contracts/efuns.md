@@ -42,12 +42,45 @@ Two more names are read-only with `get_option` (`on` or `off`): `gmcp` (the
 client accepted GMCP) and `mtts_reader` (the client said it uses a screen
 reader; always `off` under the `ignore` policy).
 
+Two more are read-only numbers: `width` and `height`, the client's window size in
+columns and rows from NAWS. They are `0` when the client never reported one (no NAWS,
+or an invalid size). Read them in `connect` or `resize` to wrap text.
+
 Errors: unknown option, bad value, or a client that is gone. A failed
 `set_option` changes nothing. The driver will also set `colour` and `utf8`
 itself once telnet negotiation exists. A later `set_option` always wins.
 
 ```lua
 local ok, err = pcall(set_option, id, "colour", "256")
+```
+
+## `prompt(id, text)`
+
+Like `send`, then ends the prompt line for the client with a marker, so clients that
+show prompts apart from output (Mudlet, TinTin++) can place it. `text` is markup and
+is rendered exactly as `send` renders it; the marker is added after rendering, so it
+is never escaped, coloured or counted as text. The marker is `IAC EOR` if the client
+agreed to EOR, `IAC GA` if it speaks telnet but did not, and nothing for a raw socket
+(`nc`, bots), which gets plain text. It goes through the same queue as `send`, so it
+keeps its order, and it is compressed with the rest under MCCP2. Use `prompt` for the
+line that waits for input; use `send` for everything else. `read_secret` prompts are
+sent with `send`: no marker, because the echo-off bytes follow at once. A client that
+is gone is a no-op.
+
+```lua
+prompt(id, "{green}HP 10/10{/}> ")
+```
+
+## `json_decode(text)`
+
+Turns JSON text into a Lua value: objects and arrays become tables, `null`
+becomes `nil`. Returns `nil, message` (it does not raise) for text over 64 KiB,
+nesting over 16 levels, trailing data or invalid JSON, so it is safe on client
+data. Use it on the `data` of the `gmcp` apply (`doc/contracts/gmcp.md`).
+
+```lua
+local v, err = json_decode(data)
+if not v then return end
 ```
 
 ## `gmcp(id, package, value)`

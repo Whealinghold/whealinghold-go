@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
+	lua "github.com/yuin/gopher-lua"
 )
 
 type recorder struct {
@@ -513,5 +514,45 @@ func TestRealLibLater(t *testing.T) {
 	w.advance(time.Hour)
 	if strings.Contains(w.sent[1], "Ding!") {
 		t.Error("a pending call_out fired after the player left")
+	}
+}
+
+func TestClientGMCPApplyAndJSONDecode(t *testing.T) {
+	rt, rec, _ := newRT(t, map[string]string{"master.lua": `
+local M = {}
+function M:gmcp(id, pkg, data)
+  local v, err = json_decode(data)
+  send(id, pkg .. ":" .. tostring(v and v.a and v.a[2]) .. ":" .. tostring(err) .. "|")
+end
+function M:connect() end
+function M:input() end
+function M:disconnect() end
+function M:heartbeat() end
+function M:probe(id)
+  local deep = string.rep("[", 40) .. string.rep("]", 40)
+  send(id, tostring(select(2, json_decode(deep))) .. "|" .. tostring(select(2, json_decode("{} x"))) ..
+    "|" .. tostring(select(2, json_decode(string.rep(" ", 70000) .. "1"))) .. "|" .. tostring(json_decode("null")))
+end
+return M
+`}, time.Second)
+	if err := rt.GMCP(1, "My.Pkg", `{"a":[1,7]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.GMCP(1, "My.Bad", `{nope`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.call("probe", lua.LNumber(1)); err != nil {
+		t.Fatal(err)
+	}
+	out := rec.sent[1]
+	for _, s := range []string{"My.Pkg:7:nil|", "My.Bad:nil:", "too deeply", "text over 65536", "|nil"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output %q missing %q", out, s)
+		}
+	}
+	// A master without gmcp() ignores client messages.
+	rt2, _, _ := newRT(t, map[string]string{"master.lua": "return {}"}, time.Second)
+	if err := rt2.GMCP(1, "A.B", "1"); err != nil {
+		t.Errorf("no gmcp apply should be skipped, got %v", err)
 	}
 }

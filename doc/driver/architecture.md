@@ -221,8 +221,12 @@ A `Kick` (the lib closing a connection) and a slow client both end the same way:
 the loop deletes the client, closes the `Conn` (the writer flushes the queue
 first, so the kick text arrives), and calls `Disconnect` on the lib once the
 current apply returns. The `Disconnect` event the reader sends later is ignored.
-Planned: `Loaded` (a player load from the store finished, see `persistence.md`),
-`GMCP`, `Resize`.
+`GMCP` (a message from the client) and `Resize` (NAWS: the client's window size
+changed; `Event.W` and `H` hold the latest size). `Connect` also carries the size
+known so far. The reader coalesces resizes: it stores the size on the `Conn` and
+schedules at most one `Resize` event per 200 ms per connection, charged to the flood
+bucket, so a window drag cannot flood the loop.
+Planned: `Loaded` (a player load from the store finished, see `persistence.md`).
 Add new types here before adding them in code.
 
 ## Open questions

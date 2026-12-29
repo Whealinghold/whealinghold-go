@@ -8,6 +8,8 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
+const maxDecodeJSON = 64 << 10 // longest text json_decode takes
+
 const maxJSONDepth = 16 // also stops a table that contains itself
 
 // toJSON turns a Lua value into JSON. A table with keys 1..n and nothing else

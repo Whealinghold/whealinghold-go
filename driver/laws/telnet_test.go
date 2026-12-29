@@ -37,6 +37,17 @@ var pieces = map[string]string{
 	"sb-iac":   "\xff\xfa\xc9a\xff\xffb\xff\xf0",
 	"sb-junk":  "\xff\xfa\xc9x\xff\x01",
 	"nop":      "\xff\xf1",
+
+	"will-naws":   "\xff\xfb\x1f",
+	"naws-80x24":  "\xff\xfa\x1f\x00\x50\x00\x18\xff\xf0",
+	"naws-ffwide": "\xff\xfa\x1f\x00\xff\xff\x00\x18\xff\xf0",
+	"naws-big":    "\xff\xfa\x1f\xff\xff\xff\xff\x00\x18\xff\xf0",
+	"do-charset":  "\xff\xfd\x2a",
+	"cs-accepted": "\xff\xfa\x2a\x02UTF-8\xff\xf0",
+	"cs-rejected": "\xff\xfa\x2a\x03\xff\xf0",
+	"cs-request":  "\xff\xfa\x2a\x01;LATIN-1;UTF-8\xff\xf0",
+	"do-eor":      "\xff\xfd\x19",
+	"do-mssp":     "\xff\xfd\x46",
 }
 
 func pieceNames() []string {
@@ -69,18 +80,22 @@ type outcome struct {
 	data    []byte
 	replies []byte
 	gmcp    []string
+	resize  [][2]int
+	mssp    int
 	caps    telnet.Caps
 	settled bool
 }
 
 func (o outcome) String() string {
-	return fmt.Sprintf("data=%q replies=%q gmcp=%q caps=%+v settled=%v", o.data, o.replies, o.gmcp, o.caps, o.settled)
+	return fmt.Sprintf("data=%q replies=%q gmcp=%q resize=%v mssp=%d caps=%+v settled=%v", o.data, o.replies, o.gmcp, o.resize, o.mssp, o.caps, o.settled)
 }
 
 // follow builds a Reader over src that records what it says into o.
 func follow(src io.Reader, o *outcome) *telnet.Reader {
 	r := telnet.NewReader(src, func(b []byte) { o.replies = append(o.replies, b...) }, nil)
 	r.OnGMCP = func(pkg, data string) { o.gmcp = append(o.gmcp, pkg+" "+data) }
+	r.OnResize = func(w, h int) { o.resize = append(o.resize, [2]int{w, h}) }
+	r.OnMSSP = func() { o.mssp++ }
 	return r
 }
 

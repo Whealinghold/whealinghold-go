@@ -15,6 +15,7 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/loop"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/render"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/server"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/telnet"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm/fake"
 )
@@ -34,12 +35,13 @@ func dial(t *testing.T, addr string) *client {
 	return &client{c, bufio.NewReader(c)}
 }
 
-// greeting reads the telnet greeting the server sends first: IAC DO TTYPE, IAC WILL GMCP.
+// greeting reads the telnet greeting the server sends first: the offers in telnet.Greeting.
 func (c *client) greeting(t *testing.T) {
 	t.Helper()
 	c.SetReadDeadline(time.Now().Add(2 * time.Second))
-	got := make([]byte, 6)
-	if _, err := io.ReadFull(c.r, got); err != nil || string(got) != "\xff\xfd\x18\xff\xfb\xc9" {
+	want := telnet.Greeting()
+	got := make([]byte, len(want))
+	if _, err := io.ReadFull(c.r, got); err != nil || string(got) != string(want) {
 		t.Fatalf("greeting = %q, %v", got, err)
 	}
 }
@@ -374,6 +376,41 @@ func TestGMCP(t *testing.T) {
 	b.Write([]byte("\xff\xfa\xc9Core.Supports.Set [\"Room 1\"]\xff\xf0gmcp Room.Info {}\n"))
 	if got := line(b); got != "sent=no\r\n" {
 		t.Errorf("non-GMCP client: got %q", got)
+	}
+}
+
+// recvRuntime answers a client GMCP message by sending it back as text.
+type recvRuntime struct{ optRuntime }
+
+func (r recvRuntime) GMCP(id vm.ConnID, pkg, data string) error {
+	r.host.Send(id, "got "+pkg+" "+render.Escape(data)+"\n")
+	return nil
+}
+
+func TestClientGMCPApply(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan server.Event, 16)
+	go server.Serve(ctx, ln, events)                                                                                                            //nolint:errcheck
+	go loop.Run(ctx, events, loop.Config{Heartbeat: time.Hour}, func(h vm.Host) (vm.Runtime, error) { return recvRuntime{optRuntime{h}}, nil }) //nolint:errcheck
+
+	a := dial(t, ln.Addr().String())
+	a.greeting(t)
+	// Early message (before Connect) is delivered after it; Core.Supports.* and
+	// bad names or JSON never reach the lib. The text line proves the order.
+	a.Write([]byte("\xff\xfd\xc9\xff\xfa\xc9Custom.Ping {\"n\":1}\xff\xf0\xff\xfa\xc9Core.Supports.Set [\"Room 1\"]\xff\xf0" +
+		"\xff\xfa\xc9..x 1\xff\xf0\xff\xfa\xc9Bad.Json {nope\xff\xf0\xff\xfa\xc9Core.Hello {}\xff\xf0hi\n"))
+	want := []string{"got Custom.Ping {\"n\":1}\r\n", "got Core.Hello {}\r\n", "hi\r\n"}
+	for _, w := range want {
+		a.SetReadDeadline(time.Now().Add(2 * time.Second))
+		got, err := a.r.ReadString('\n')
+		if err != nil || !strings.HasSuffix(got, w) { // others may add greeting bytes
+			t.Fatalf("got %q (%v), want %q", got, err, w)
+		}
 	}
 }
 

@@ -254,4 +254,63 @@ func (r *Runtime) SaveFailed(key, reason string) error {
 	return r.call("save_failed", lua.LString(key), lua.LString(reason))
 }
 
+// GMCP gives the master's gmcp(self, id, pkg, data) a message from a client; data is
+// the raw JSON text (use json_decode). A master without it ignores client GMCP.
+func (r *Runtime) GMCP(id vm.ConnID, pkg, data string) error {
+	if _, ok := r.L.GetField(r.master, "gmcp").(*lua.LFunction); !ok {
+		return nil
+	}
+	return r.call("gmcp", lua.LNumber(id), lua.LString(pkg), lua.LString(data))
+}
+
 func (r *Runtime) Heartbeat() error { return r.call("heartbeat") }
+
+// Resize gives the master's resize(self, id, width, height) a new window size. A
+// master without it is not told (the size is still readable with get_option).
+func (r *Runtime) Resize(id vm.ConnID, w, h int) error {
+	if _, ok := r.L.GetField(r.master, "resize").(*lua.LFunction); !ok {
+		return nil
+	}
+	return r.call("resize", lua.LNumber(id), lua.LNumber(w), lua.LNumber(h))
+}
+
+// maxMSSPRead bounds how many pairs of the master's mssp() table are read; the loop
+// bounds the rest.
+const maxMSSPRead = 256
+
+// MSSP asks the master's mssp(self) for extra server-status variables: a table of
+// name to string (numbers are accepted). Other pairs are skipped. A master without it
+// has none.
+func (r *Runtime) MSSP() (map[string]string, error) {
+	fn, ok := r.L.GetField(r.master, "mssp").(*lua.LFunction)
+	if !ok {
+		return nil, nil
+	}
+	out := map[string]string{}
+	err := r.guard(func() error {
+		defer r.observe(fn, "mssp")()
+		if err := r.L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, r.master); err != nil {
+			return err
+		}
+		defer r.L.Pop(1)
+		t, ok := r.L.Get(-1).(*lua.LTable)
+		if !ok {
+			return nil
+		}
+		n := 0
+		t.ForEach(func(k, v lua.LValue) {
+			ks, kok := k.(lua.LString)
+			if n++; n > maxMSSPRead || !kok {
+				return
+			}
+			switch v := v.(type) {
+			case lua.LString:
+				out[string(ks)] = string(v)
+			case lua.LNumber:
+				out[string(ks)] = v.String()
+			}
+		})
+		return nil
+	})
+	return out, err
+}

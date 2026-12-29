@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,8 +39,24 @@ func (r *Runtime) registerEfuns() {
 			if err != nil {
 				L.RaiseError("%s", err)
 			}
+			if name := L.CheckString(2); name == "width" || name == "height" {
+				n, _ := strconv.Atoi(v)
+				L.Push(lua.LNumber(n)) // a number; 0 when the client sent no size
+				return 1
+			}
 			L.Push(lua.LString(v))
 			return 1
+		},
+		// prompt(id, text): send text, then the marker that ends a prompt line (IAC EOR,
+		// IAC GA or nothing, by client). Markup rules and delivery are those of send.
+		"prompt": func(L *lua.LState) int {
+			id, text := vm.ConnID(L.CheckInt64(1)), L.CheckString(2)
+			if p, ok := r.host.(vm.Prompter); ok {
+				p.Prompt(id, text)
+			} else {
+				r.host.Send(id, text)
+			}
+			return 0
 		},
 		"set_option": func(L *lua.LState) int {
 			err := r.host.SetOption(vm.ConnID(L.CheckInt64(1)), L.CheckString(2), L.CheckString(3))
@@ -66,6 +83,27 @@ func (r *Runtime) registerEfuns() {
 				L.RaiseError("%s", err)
 			}
 			L.Push(lua.LBool(sent))
+			return 1
+		},
+		// json_decode(text): JSON text to a Lua value. Returns nil, message for text
+		// that is too long (over 64 KiB), too deep (over 16 levels) or not JSON.
+		"json_decode": func(L *lua.LState) int {
+			s := L.CheckString(1)
+			var v any
+			err := fmt.Errorf("json_decode: text over %d bytes", maxDecodeJSON)
+			if len(s) <= maxDecodeJSON {
+				err = json.Unmarshal([]byte(s), &v)
+			}
+			var lv lua.LValue = lua.LNil
+			if err == nil {
+				lv, err = toLua(L, v, 0)
+			}
+			if err != nil {
+				L.Push(lua.LNil)
+				L.Push(lua.LString(err.Error()))
+				return 2
+			}
+			L.Push(lv)
 			return 1
 		},
 		// call_out(obj, "method", seconds, ...): later, call obj:method(...) as its

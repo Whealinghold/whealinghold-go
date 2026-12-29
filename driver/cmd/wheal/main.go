@@ -21,6 +21,7 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/server"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/store"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/telnet"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm/luart"
 )
 
@@ -123,9 +124,20 @@ func run(cfg config.Config) int {
 	serveErrCh := make(chan error, len(lns))
 	var ids atomic.Int64                         // shared, so connection ids are unique across listeners
 	limit := server.NewLimiter(cfg.MaxConnPerIP) // shared too, so the per-address count covers every port
+	opts := server.Options{MCCP: cfg.MCCP}
+	var mssp []telnet.MSSPVar
+	if cfg.MSSP {
+		opts.MSSP = new(server.MSSP)
+		mssp = append(mssp, telnet.MSSPVar{Name: "NAME", Value: cfg.MudName})
+		for _, v := range []telnet.MSSPVar{{Name: "HOSTNAME", Value: cfg.MSSPHost}, {Name: "WEBSITE", Value: cfg.MSSPSite}} {
+			if v.Value != "" {
+				mssp = append(mssp, v)
+			}
+		}
+	}
 	for _, l := range lns {
 		go func() {
-			serveErrCh <- server.ServeFlood(ctx, l, events, &ids, limit, flood)
+			serveErrCh <- server.ServeOptions(ctx, l, events, &ids, limit, flood, opts)
 			stop() // if Serve failed, stop the loop too
 		}()
 	}
@@ -151,7 +163,7 @@ func run(cfg config.Config) int {
 	// The game loop runs on this goroutine.
 	runErr := loop.Run(ctx, events, loop.Config{
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
-		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set,
+		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
 		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, Stats: stats,
 	}))

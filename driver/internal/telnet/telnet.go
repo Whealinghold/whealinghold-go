@@ -3,9 +3,11 @@
 // wraps an io.Reader, and everything it wants to say back goes to a callback.
 // See doc/driver/networking.md.
 //
-// It negotiates two options. TTYPE (terminal type, with the MTTS extension)
+// It negotiates these options. TTYPE (terminal type, with the MTTS extension)
 // tells us the colour level, UTF-8 and screen reader flag. GMCP carries
-// structured data (JSON) beside the text, for clients that want it. A client
+// structured data (JSON) beside the text. NAWS reports the window size,
+// CHARSET can raise UTF-8, EOR marks the end of a prompt, and MSSP lets the
+// owner publish server facts. Each option is answered at most once. A client
 // that ignores us, or is not a telnet client at all, gives no Caps and the
 // caller keeps its conservative defaults.
 package telnet
@@ -26,15 +28,33 @@ const (
 	sb   = 250
 	se   = 240
 
-	optECHO   = 1
-	optTTYPE  = 24
-	optGMCP   = 201
-	ttypeIS   = 0
-	ttypeSEND = 1
+	optECHO    = 1
+	optTTYPE   = 24
+	optEOR     = 25
+	optNAWS    = 31
+	optCHARSET = 42
+	optMSSP    = 70
+	optMCCP2   = 86
+	optGMCP    = 201
+	eor        = 239
+	ga         = 249
+	ttypeIS    = 0
+	ttypeSEND  = 1
 
-	maxSB    = 4096 // longest sub-negotiation we keep; longer ones are ignored
-	maxNames = 8    // terminal type answers we keep
-	askTTYPE = 3    // MTTS: name, terminal type, MTTS bits
+	maxSB        = 4096 // longest sub-negotiation we keep; longer ones are ignored
+	maxCols      = 1000 // NAWS sizes outside 1..max are ignored
+	maxRows      = 500
+	maxMSSP      = 4096 // longest MSSP block we build
+	maxCSReplies = 8    // CHARSET REQUESTs we answer
+
+	csREQUEST  = 1
+	csACCEPTED = 2
+	csREJECTED = 3
+	msspVAR    = 1
+	msspVAL    = 2
+
+	maxNames = 8 // terminal type answers we keep
+	askTTYPE = 3 // MTTS: name, terminal type, MTTS bits
 )
 
 // Colour is the colour level a client reports.
@@ -53,12 +73,59 @@ type Caps struct {
 	UTF8   bool
 	Reader bool // the client says it is used with a screen reader (MTTS bit 64)
 	GMCP   bool // the client accepted GMCP
+	EOR    bool // the client agreed to prompts ended by IAC EOR (RFC 885)
 }
 
-// Greeting is what the server sends first: it asks the client to send its
-// terminal type and offers GMCP. A client that does not speak telnet will show
-// these bytes as junk.
-func Greeting() []byte { return []byte{iac, do, optTTYPE, iac, will, optGMCP} }
+// Greeting is what the server sends first: it asks for the terminal type and
+// the window size, and offers GMCP, CHARSET, EOR and MSSP. A client that does
+// not speak telnet will show these bytes as junk.
+func Greeting() []byte {
+	return []byte{iac, do, optTTYPE, iac, will, optGMCP, iac, do, optNAWS,
+		iac, will, optCHARSET, iac, will, optEOR, iac, will, optMSSP}
+}
+
+// GreetingMCCP is Greeting plus the offer of MCCP2 (IAC WILL MCCP2). Use it
+// only when compression is enabled, and set Reader.MCCP2 to match.
+func GreetingMCCP() []byte { return append(Greeting(), iac, will, optMCCP2) }
+
+// MCCPStart is the sub-negotiation that ends the plain stream: every byte the
+// server sends after it is one zlib stream (the client's DO MCCP2 allows it).
+func MCCPStart() []byte { return []byte{iac, sb, optMCCP2, iac, se} }
+
+// PromptEOR ends a prompt for a client that sent DO EOR (Caps.EOR). PromptGA is
+// the fallback for the others. We never offer SUPPRESS-GO-AHEAD.
+func PromptEOR() []byte { return []byte{iac, eor} }
+func PromptGA() []byte  { return []byte{iac, ga} }
+
+// MSSPVar is one MSSP name and value.
+type MSSPVar struct{ Name, Value string }
+
+// MSSP frames the variables as one sub-negotiation. The bytes 0x00, 0x01, 0x02
+// and invalid UTF-8 (which includes a raw 0xFF) are removed from names and
+// values (they are MSSP's own markers or would need escaping). A variable that would take the block past 4096 bytes
+// is left out.
+func MSSP(vars []MSSPVar) []byte {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r == 0 || r == msspVAR || r == msspVAL || r == 0xFFFD {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	out := []byte{iac, sb, optMSSP}
+	for _, v := range vars {
+		n, val := clean(v.Name), clean(v.Value)
+		if n == "" || len(out)+len(n)+len(val)+4 > maxMSSP {
+			continue
+		}
+		out = append(out, msspVAR)
+		out = append(out, n...)
+		out = append(out, msspVAL)
+		out = append(out, val...)
+	}
+	return append(out, iac, se)
+}
 
 // EchoOff asks the client to stop echoing what the player types (the server
 // says IAC WILL ECHO: it will do the echoing, and sends none). Use it for a
@@ -102,6 +169,19 @@ type Reader struct {
 	// client has accepted GMCP. data is the raw JSON text (possibly empty).
 	OnGMCP func(pkg, data string)
 
+	// OnResize, if set, receives the window size (columns, rows) when a client
+	// that accepted NAWS reports one that differs from the last.
+	OnResize func(w, h int)
+
+	// OnMSSP, if set, is called once when the client asks for MSSP; the owner
+	// replies with MSSP().
+	OnMSSP func()
+
+	// MCCP2 says we offered MCCP2. Only then does DO MCCP2 call OnMCCP, once.
+	// DONT MCCP2 is ignored: nothing is sent, and the stream is not ended.
+	MCCP2  bool
+	OnMCCP func()
+
 	// OnTelnet, if set, is called once, when the first telnet command arrives.
 	// A client that never sends one is not known to speak telnet.
 	OnTelnet func()
@@ -117,8 +197,14 @@ type Reader struct {
 	sbOK bool // false once the current sub-negotiation overflowed
 	cr   bool // the previous data byte was CR
 
-	ttype            bool // client accepted TTYPE
-	gmcp             bool // client accepted GMCP
+	acc              [256]bool // options the client accepted (handled once)
+	ttype            bool      // client accepted TTYPE
+	gmcp             bool      // client accepted GMCP
+	naws             bool      // client accepted NAWS
+	charset          bool      // client accepted CHARSET
+	csAsked          bool      // we sent a CHARSET REQUEST
+	csReplies        int
+	w, h             int
 	done             bool // the TTYPE exchange is over: answered, or refused
 	names            []string
 	last             Caps
@@ -244,18 +330,61 @@ func (r *Reader) say(b ...byte) {
 	}
 }
 
+// The options we offer, by who speaks first. willOpt is for options we asked
+// for with DO (the client answers WILL); doOpt is for options we offered with
+// WILL (the client answers DO). The handler runs the first time only.
+var (
+	willOpt = map[byte]func(*Reader){optTTYPE: (*Reader).onTTYPE, optNAWS: func(r *Reader) { r.naws = true }}
+	doOpt   = map[byte]func(*Reader){
+		optGMCP:    func(r *Reader) { r.gmcp = true; r.set(func(c *Caps) { c.GMCP = true }) },
+		optEOR:     func(r *Reader) { r.set(func(c *Caps) { c.EOR = true }) },
+		optMSSP:    func(r *Reader) { r.mssp() },
+		optCHARSET: (*Reader).onCharset,
+	}
+)
+
+func (r *Reader) onTTYPE() {
+	r.ttype = true
+	for range askTTYPE {
+		r.say(iac, sb, optTTYPE, ttypeSEND, iac, se)
+	}
+}
+
+func (r *Reader) onCharset() {
+	r.charset, r.csAsked = true, true
+	r.say(append(append([]byte{iac, sb, optCHARSET, csREQUEST, ';'}, "UTF-8"...), iac, se)...)
+}
+
+func (r *Reader) mssp() {
+	if r.OnMSSP != nil {
+		r.OnMSSP()
+	}
+}
+
+// set changes the caps and tells the owner if anything changed.
+func (r *Reader) set(f func(*Caps)) {
+	c := r.last
+	f(&c)
+	if c != r.last {
+		r.last = c
+		if r.caps != nil {
+			r.caps(c)
+		}
+	}
+}
+
 // negotiate answers an option command. We reply at most once per option, and
-// never to WONT or DONT (ECHO is ours to offer, see EchoOff: DO and DONT ECHO are swallowed), so two confused ends cannot loop (RFC 1143).
+// never to WONT or DONT (ECHO is ours to offer, see EchoOff: DO and DONT ECHO
+// are swallowed), so two confused ends cannot loop (RFC 1143).
 func (r *Reader) negotiate(cmd, opt byte) {
 	switch cmd {
 	case will:
-		switch {
-		case opt == optTTYPE && !r.ttype:
-			r.ttype = true
-			for range askTTYPE {
-				r.say(iac, sb, optTTYPE, ttypeSEND, iac, se)
+		if h := willOpt[opt]; h != nil {
+			if !r.acc[opt] {
+				r.acc[opt] = true
+				h(r)
 			}
-		case opt != optTTYPE && !r.refDont[opt]:
+		} else if !r.refDont[opt] {
 			r.refDont[opt] = true
 			r.say(iac, dont, opt)
 		}
@@ -264,16 +393,22 @@ func (r *Reader) negotiate(cmd, opt byte) {
 			r.done = true
 		}
 	case do:
+		if opt == optMCCP2 && r.MCCP2 {
+			if !r.acc[opt] {
+				r.acc[opt] = true
+				if r.OnMCCP != nil {
+					r.OnMCCP()
+				}
+			}
+			return
+		}
 		if opt == optECHO { // the client agrees to our WILL ECHO: nothing to answer, or we would undo it
 			return
 		}
-		if opt == optGMCP { // we offered it in Greeting
-			if !r.gmcp {
-				r.gmcp = true
-				r.last.GMCP = true
-				if r.caps != nil {
-					r.caps(r.last)
-				}
+		if h := doOpt[opt]; h != nil {
+			if !r.acc[opt] {
+				r.acc[opt] = true
+				h(r)
 			}
 		} else if !r.refWont[opt] {
 			r.refWont[opt] = true
@@ -283,30 +418,79 @@ func (r *Reader) negotiate(cmd, opt byte) {
 }
 
 func (r *Reader) subneg(s []byte) {
-	if len(s) >= 1 && s[0] == optGMCP {
+	if len(s) == 0 {
+		return
+	}
+	switch s[0] {
+	case optGMCP:
 		if r.gmcp && r.OnGMCP != nil {
 			pkg, data, _ := strings.Cut(string(s[1:]), " ")
 			if pkg != "" {
 				r.OnGMCP(pkg, data)
 			}
 		}
+	case optNAWS: // width, height: 16 bits each, IAC already undoubled
+		if r.naws && len(s) == 5 {
+			w, h := int(s[1])<<8|int(s[2]), int(s[3])<<8|int(s[4])
+			if w >= 1 && w <= maxCols && h >= 1 && h <= maxRows && (w != r.w || h != r.h) {
+				r.w, r.h = w, h
+				if r.OnResize != nil {
+					r.OnResize(w, h)
+				}
+			}
+		}
+	case optCHARSET:
+		r.subCharset(s[1:])
+	case optTTYPE:
+		r.subTTYPE(s)
+	}
+}
+
+// subCharset handles RFC 2066: our REQUEST was answered, or the client makes one.
+func (r *Reader) subCharset(s []byte) {
+	if !r.charset || len(s) == 0 {
 		return
 	}
-	if !r.ttype || len(s) < 2 || s[0] != optTTYPE || s[1] != ttypeIS || len(r.names) >= maxNames {
+	switch s[0] {
+	case csACCEPTED:
+		if r.csAsked && strings.EqualFold(string(s[1:]), "UTF-8") {
+			r.set(func(c *Caps) { c.UTF8 = true })
+		}
+	case csREQUEST:
+		if r.csReplies >= maxCSReplies {
+			return
+		}
+		r.csReplies++
+		list := s[1:]
+		if t, ok := strings.CutPrefix(string(list), "[TTABLE]"); ok { // we have no translation tables: skip the version byte
+			list = []byte(t)
+			if len(list) > 0 {
+				list = list[1:]
+			}
+		}
+		if len(list) > 0 {
+			for _, name := range strings.Split(string(list[1:]), string(list[:1])) {
+				if strings.EqualFold(name, "UTF-8") {
+					r.say(append(append([]byte{iac, sb, optCHARSET, csACCEPTED}, "UTF-8"...), iac, se)...)
+					r.set(func(c *Caps) { c.UTF8 = true })
+					return
+				}
+			}
+		}
+		r.say(iac, sb, optCHARSET, csREJECTED, iac, se)
+	}
+}
+
+func (r *Reader) subTTYPE(s []byte) {
+	if !r.ttype || len(s) < 2 || s[1] != ttypeIS || len(r.names) >= maxNames {
 		return
 	}
 	name := string(s[2:])
 	again := len(r.names) > 0 && r.names[len(r.names)-1] == name // end of the client's list
 	r.names = append(r.names, name)
 	r.done = r.done || again || len(r.names) >= askTTYPE || strings.HasPrefix(strings.ToLower(name), "mtts ")
-	c := capsOf(r.names)
-	c.GMCP = r.last.GMCP
-	if c != r.last {
-		r.last = c
-		if r.caps != nil {
-			r.caps(c)
-		}
-	}
+	n := capsOf(r.names)
+	r.set(func(c *Caps) { c.Colour, c.Reader, c.UTF8 = n.Colour, n.Reader, c.UTF8 || n.UTF8 })
 }
 
 // capsOf combines everything the client has said. Each answer can only raise

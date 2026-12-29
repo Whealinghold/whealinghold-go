@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,6 +69,11 @@ type Config struct {
 	Countdown time.Duration
 	// Metrics gets the loop's counters and heartbeat. Nil means a private set nobody reads.
 	Metrics *metrics.Set
+	// MSSP receives the server status snapshot (see mssp.go). Nil means MSSP is off.
+	MSSP *server.MSSP
+	// MSSPVars are the fixed MSSP variables (NAME, and HOSTNAME, WEBSITE if set). The
+	// loop adds PLAYERS and UPTIME, and the lib's extras; these keys win over the lib's.
+	MSSPVars []telnet.MSSPVar
 }
 
 // client is one connection and how to render output for it.
@@ -77,6 +83,9 @@ type client struct {
 	set     map[string]bool // options the player set; negotiation never overrides these
 
 	declaredReader bool // the client said it uses a screen reader (kept even when policy does not act on it)
+
+	eor  bool // the client agreed to EOR: prompts end with IAC EOR
+	w, h int  // window size from NAWS, 0 if unknown
 
 	gmcp     bool            // the client accepted GMCP
 	supports map[string]bool // GMCP packages it asked for, lower case, no version ("room.info", "char")
@@ -235,7 +244,7 @@ func (g *game) ReadSecret(id vm.ConnID, prompt string, fn func(string) error) (b
 	if cl.secret != nil {
 		return false, errors.New("a secret is already being read from this connection")
 	}
-	g.Send(id, prompt)
+	g.Send(id, prompt)     // no prompt marker: the echo-off bytes follow it at once
 	if g.conns[id] != cl { // the prompt filled the buffer and the client was dropped
 		return false, errNoConn
 	}
@@ -303,7 +312,7 @@ var renderColour = [...]render.Colour{
 // negotiated applies what the client reported, except for options the player
 // chose themselves.
 func (cl *client) negotiated(c telnet.Caps, p ReaderPolicy) {
-	cl.gmcp = c.GMCP
+	cl.gmcp, cl.eor = c.GMCP, c.EOR
 	if !cl.set["colour"] {
 		cl.profile.Colour = renderColour[c.Colour]
 	}
@@ -331,6 +340,10 @@ type game struct {
 	ctx    context.Context
 	loaded chan func() error // finished loads and Work results, to run as applies
 	work   chan workItem     // queued Work, taken by the pool
+
+	started   time.Time        // for MSSP UPTIME
+	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
+	msspLibAt time.Time        // when the lib was last asked
 }
 
 // Run handles events until ctx is cancelled. Network events become applies on
@@ -347,6 +360,8 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		return err
 	}
 	g.rt = rt
+	g.started = time.Now()
+	g.refreshMSSP(true)
 	var pool sync.WaitGroup
 	defer pool.Wait() // deferred first, runs last: no worker outlives Run
 	// Workers watch g.ctx. Cancel it when Run returns on its own (a finished countdown), so they end.
@@ -411,6 +426,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 			g.cfg.Metrics.Beat.Store(time.Now().UnixNano())
 			g.finish("heartbeat", 0, g.rt.Heartbeat())
 			g.sweepIdle(time.Now())
+			g.refreshMSSP(false)
 		case ev := <-events:
 			g.handle(ev)
 		}
@@ -460,6 +476,7 @@ func (g *game) handle(ev server.Event) {
 		}
 		cl := &client{conn: ev.Conn, last: time.Now(), idle: g.cfg.IdleTimeout}
 		cl.negotiated(ev.Caps, g.cfg.Reader)
+		cl.w, cl.h = ev.W, ev.H
 		g.conns[id] = cl
 		g.intro(id, cl)
 		g.finish("connect", id, g.rt.Connect(id))
@@ -479,9 +496,21 @@ func (g *game) handle(ev server.Event) {
 			g.conns[id].negotiated(ev.Caps, g.cfg.Reader)
 			slog.Info("terminal", "conn", id, "profile", g.conns[id].profile)
 		}
+	case server.Resize:
+		if known {
+			cl := g.conns[id]
+			cl.w, cl.h = ev.W, ev.H
+			if rr, ok := g.rt.(vm.ResizeReceiver); ok {
+				g.finish("resize", id, rr.Resize(id, ev.W, ev.H))
+			}
+		}
 	case server.GMCP:
 		if known {
-			g.conns[id].clientGMCP(id, ev.Pkg, ev.Data)
+			if g.conns[id].clientGMCP(id, ev.Pkg, ev.Data) {
+				if gr, ok := g.rt.(vm.GMCPReceiver); ok {
+					g.finish("gmcp", id, gr.GMCP(id, ev.Pkg, ev.Data))
+				}
+			}
 		}
 	case server.Disconnect:
 		if known {
@@ -586,13 +615,29 @@ func (g *game) intro(id vm.ConnID, cl *client) {
 }
 
 // Send is the efun the lib uses to write to a client (vm.Host).
-func (g *game) Send(id vm.ConnID, text string) {
+func (g *game) Send(id vm.ConnID, text string) { g.write(id, text, false) }
+
+// Prompt is the prompt efun (vm.Prompter): Send, then the marker that ends a prompt.
+func (g *game) Prompt(id vm.ConnID, text string) { g.write(id, text, true) }
+
+// write renders text for the client and queues it. The prompt marker is added after
+// rendering, so it is never escaped, filtered or counted as text.
+func (g *game) write(id vm.ConnID, text string, prompt bool) {
 	cl, ok := g.conns[id]
 	if !ok {
 		return
 	}
 	c := cl.conn
-	if !c.Send(render.Render(text, cl.profile)) {
+	out := render.Render(text, cl.profile)
+	if prompt {
+		switch {
+		case cl.eor:
+			out += string(telnet.PromptEOR())
+		case c.Telnet():
+			out += string(telnet.PromptGA())
+		}
+	}
+	if !c.Send(out) {
 		// Too slow. Drop it now, and tell the lib once the current apply returns,
 		// so the lib is never called back from inside its own call.
 		slog.Warn("output buffer full, dropping client", "conn", id)
@@ -609,6 +654,10 @@ func (g *game) Option(id vm.ConnID, name string) (string, error) {
 		return "", fmt.Errorf("no such connection")
 	}
 	switch name {
+	case "width":
+		return strconv.Itoa(cl.w), nil
+	case "height":
+		return strconv.Itoa(cl.h), nil
 	case "gmcp":
 		return onOff(cl.gmcp), nil
 	case "mtts_reader":
@@ -686,15 +735,16 @@ func (cl *client) wants(pkg string) bool {
 	}
 }
 
-// clientGMCP handles a message from the client. The driver understands only the
-// Core.* ones; anything else is logged and dropped (there is no apply for it yet).
-func (cl *client) clientGMCP(id vm.ConnID, pkg, data string) {
+// clientGMCP handles a message from the client. Core.Supports.* is kept by the
+// driver and not shown to the lib. It returns true if the lib should see the message
+// (a sane package name and JSON); the rest is logged and dropped.
+func (cl *client) clientGMCP(id vm.ConnID, pkg, data string) bool {
 	switch strings.ToLower(pkg) {
 	case "core.supports.set", "core.supports.add", "core.supports.remove":
 		var list []string
 		if err := json.Unmarshal([]byte(data), &list); err != nil {
 			slog.Debug("bad GMCP supports list", "conn", id, "err", err)
-			return
+			return false
 		}
 		if strings.EqualFold(pkg, "core.supports.set") || cl.supports == nil {
 			cl.supports = make(map[string]bool)
@@ -712,9 +762,21 @@ func (cl *client) clientGMCP(id vm.ConnID, pkg, data string) {
 		}
 	case "core.hello":
 		slog.Debug("gmcp hello", "conn", id, "data", data[:min(len(data), 256)])
+		return cl.forward(id, pkg, data)
 	default:
-		slog.Debug("gmcp from client ignored", "conn", id, "pkg", pkg)
+		return cl.forward(id, pkg, data)
 	}
+	return false
+}
+
+// forward checks a client message before the lib sees it: the package name must be
+// valid and a non-empty body must be JSON.
+func (cl *client) forward(id vm.ConnID, pkg, data string) bool {
+	if validPackage(pkg) && (data == "" || json.Valid([]byte(data))) {
+		return true
+	}
+	slog.Debug("gmcp from client dropped", "conn", id, "pkg", pkg[:min(len(pkg), 64)])
+	return false
 }
 
 func (g *game) SetOption(id vm.ConnID, name, value string) error {

@@ -25,6 +25,7 @@ func TestDefaults(t *testing.T) {
 	want := Config{
 		Addr: ":4000", LibDir: "lib", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
 		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024,
+		MCCP: true, MSSP: true, MudName: "Wheal",
 		InputRate: 10, InputBurst: 30, ShutdownCountdown: 10 * time.Second,
 	}
 	if c != want {
@@ -168,6 +169,20 @@ func TestMetricsListenAddr(t *testing.T) {
 	for in, want := range map[string]string{":9100": "127.0.0.1:9100", "0.0.0.0:9100": "0.0.0.0:9100", "": ""} {
 		if got := (Config{MetricsAddr: in}).MetricsListenAddr(); got != want {
 			t.Errorf("MetricsListenAddr(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTelnetOptionSettings(t *testing.T) {
+	c, err := load(t, []string{"-mccp=false", "-mud-name", "Test MUD", "-mssp-website", "https://x.test"}, map[string]string{"MSSP": "off", "MSSP_HOSTNAME": "mud.test"})
+	if err != nil || c.MCCP || c.MSSP || c.MudName != "Test MUD" || c.MSSPHost != "mud.test" || c.MSSPSite != "https://x.test" {
+		t.Errorf("got %+v, %v", c, err)
+	}
+	for _, args := range [][]string{
+		{"-mud-name", ""}, {"-mud-name", strings.Repeat("x", MaxMSSPText+1)}, {"-mssp-hostname", strings.Repeat("x", MaxMSSPText+1)},
+	} {
+		if _, err := load(t, args, nil); err == nil {
+			t.Errorf("%v accepted", args)
 		}
 	}
 }

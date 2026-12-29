@@ -5,6 +5,8 @@ The master object is the lib's entry point. The four required applies
 covers the optional `valid_*` hooks. The optional `lib_error` apply (see `applies.md`)
 is not a `valid_*` hook: it fails open, because it only reports.
 
+The optional `gmcp`, `resize` and `mssp` applies (client protocols) are in `applies.md`.
+
 ## `valid_*` hooks
 
 Before a sensitive action, the driver asks the master whether it is allowed.

@@ -20,6 +20,9 @@ which side it lives on, so we do not drift (see `driver/architecture.md`).
 - lexlegis laws for the loop, store, protection and keys.
 - **Accounts, phase 1** (ADR 0006): one account with several characters, roles on characters, hidden password prompt, argon2id hashing, reconnect rules, admin `/reset`, per-address connection limits, `std/accounts` and `std/login`.
 - **Driver safety and operations**: optional master applies `lib_error` (file, line, message, connection), `valid_connect` (ban hook) and `shutdown`/`valid_shutdown`; slow-apply statistics (`-slow-apply`); per-connection input flood control (`-input-rate`, `-input-burst`); idle timeout (`-idle-timeout`, `set_idle_timeout` efun); `shutdown` efun with a countdown (`-shutdown-countdown`); Prometheus `/metrics` and `/healthz` (`-metrics-addr`); error reporting to Sentry (`-tracker-dsn`). See `operations.md`.
+- **Client protocols** (see `driver/networking.md`): EOR/GA prompt markers (`prompt(id, text)` efun ends with `IAC EOR`, or `IAC GA` for telnet clients without EOR); NAWS (`get_option(id, "width"/"height")`, optional `resize(self, id, width, height)` apply, coalesced and flood-limited); CHARSET (raises UTF-8); MCCP2 output compression (`-mccp`, on by default); MSSP (`-mssp`, `-mud-name`, `-mssp-hostname`, `-mssp-website`, optional `mssp(self)` apply, bounded and sanitized).
+- **Client-to-lib GMCP**: optional master apply `gmcp(self, id, pkg, data)`, the `json_decode` efun, and the conventions doc `doc/contracts/gmcp.md`. The driver keeps `Core.Supports.*`.
+- **Slow-client drop and write-timeout tests** in `server` and `loop`; `ProtoLaw`, `ProtoMSSPLaw`, `ProtoFloodLaw`, `TelnetSplitLaw` and `MCCPLaw` cover the new protocol surface.
 
 ## Under way
 
@@ -33,19 +36,24 @@ Nothing yet.
 | **Remaining master hooks** (`valid_read`, `valid_write`) | Part of the privilege model. They wait for a file efun, and ship with the first one | S |
 
 ### Client protocol support
-We want all of these. Each is a small, separate piece of telnet work.
+| Item | What for | Size |
+|---|---|---|
+| **MSDP** (optional, only if a client needs it) | An alternative to GMCP that some clients use | S |
+
+### Accessibility
+The driver already has reader mode and the `{visual}` and `{reader}` tags (ADR 0004). This is
+what is left to make Wheal and Lode good for screen-reader players. There is no accessibility
+protocol beyond the MTTS screen-reader flag, so most of it is lib work and testing.
 
 | Item | What for | Size |
 |---|---|---|
-| **EOR / GA prompt markers** | Clients show where a prompt ends (the GA indicator in Mudlet) | S |
-| **NAWS** | Window size, so the lib can wrap text | S |
-| **CHARSET** | Character set negotiation for older clients | S |
-| **MCCP2** | Output compression | M |
-| **MSSP** | Lets MUD listing sites read the name, player count and uptime | S |
-| **Client-to-lib GMCP apply** | The lib receives client messages (`Core.Supports`, custom packages) | S |
-| **GMCP conventions doc** | Standard packages (`Char`, `Room`, `Comm.Channel`) the std lib uses | S |
-| **MSDP** (only if a client needs it) | An alternative to GMCP that some clients use | S |
-| Slow-client drop and write-timeout tests | Close an untested path | S |
+| **Use the tags in the lib, and lint for them** | Today only the `/map` demo uses `{visual}`, and nothing uses `{reader}`. Add a checklist to `doc/lib/conventions.md` and a check that flags a `{visual}` block with no `{reader}` alternative where the content carries information. Can share the Lua style check | S |
+| **Line wrapping to the client's width** | Needs NAWS (client protocol batch). A `wrap(text, width)` helper, so narrow terminals do not break words oddly | S |
+| **Predictable prompts** | Needs EOR/GA. Short, consistent prompts the player can turn off or change | S |
+| **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S |
+| **GMCP plain-text fallbacks, and the `{reader}` question** | In `doc/contracts/gmcp.md`: for each package, what text the lib sends when the client did not subscribe. Decide whether GMCP replaces `{reader}` text for clients that support it (open in `output.md`) | S |
+| **Channel and tell history** (`/last`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S |
+| **Test with real screen-reader players** | A short beta with a few blind players. Code review cannot judge how the output sounds | S |
 
 ### Objects and lifecycle
 | Item | Why | Size |
@@ -129,7 +137,7 @@ These live in `lib/`, built on the efuns above.
 ## Suggested order
 
 1. Driver safety and operations: done (see Built). `valid_read` and `valid_write` wait for a file efun.
-2. The client protocol batch: EOR, NAWS, CHARSET, MSSP, MCCP2, client-to-lib GMCP.
+2. The client protocol batch: done (see Built). MSDP stays optional.
 3. The outbound HTTP efun, then player bug reports with forwarding.
 4. The object model, `destruct`, and the declarative builder layer.
 5. The LLM efun and the System One `decide` efun (they share their machinery), after

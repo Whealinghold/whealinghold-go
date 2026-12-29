@@ -44,7 +44,14 @@ type Config struct {
 
 	MetricsAddr string // /metrics and /healthz; empty is off
 	TrackerDSN  string // error reporting; empty is off
-	LogFormat   string // "json" or anything else for readable text
+
+	// Telnet options (doc/driver/networking.md). MSSPName is the NAME variable of the
+	// status block; Hostname and Website are optional extra variables.
+	MCCP                        bool // offer MCCP2 output compression
+	MSSP                        bool // answer MSSP (MUD server status) requests
+	MudName, MSSPHost, MSSPSite string
+
+	LogFormat string // "json" or anything else for readable text
 }
 
 // Bounds, in one place so Validate and the help text agree.
@@ -57,6 +64,7 @@ const (
 	MaxHeapMiB      = 262144
 	MaxIdleTimeout  = 24 * time.Hour
 	MaxCountdown    = time.Hour
+	MaxMSSPText     = 256 // bytes in -mud-name, -mssp-hostname and -mssp-website
 )
 
 // Load reads the settings from args (without the program name) and getenv. Flag help and
@@ -91,6 +99,12 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 
 	l.str(&c.MetricsAddr, "metrics-addr", "METRICS_ADDR", "", "serve /metrics and /healthz on this address, e.g. :9100 (an empty host means 127.0.0.1); empty means off")
 	l.str(&c.TrackerDSN, "tracker-dsn", "TRACKER_DSN", "", "send error-level log records to a Sentry-style tracker, https://KEY@HOST/PROJECT; empty means off")
+
+	l.flag(&c.MCCP, "mccp", "MCCP", true, "offer MCCP2 output compression to clients that support it; -mccp=false turns it off")
+	l.flag(&c.MSSP, "mssp", "MSSP", true, "answer MSSP (MUD server status) requests; -mssp=false turns it off")
+	l.str(&c.MudName, "mud-name", "MUD_NAME", "Wheal", "the game's name in the MSSP status (NAME)")
+	l.str(&c.MSSPHost, "mssp-hostname", "MSSP_HOSTNAME", "", "public host name for the MSSP status (HOSTNAME); empty means not sent")
+	l.str(&c.MSSPSite, "mssp-website", "MSSP_WEBSITE", "", "web site for the MSSP status (WEBSITE); empty means not sent")
 
 	if err := l.fs.Parse(args); err != nil {
 		return Config{}, err // ErrHelp, or a bad flag that the FlagSet already printed
@@ -144,6 +158,9 @@ func (c Config) Validate() error {
 	}
 	if c.TLSAddr != "" && (c.TLSCert == "" || c.TLSKey == "") {
 		bad("-tls-addr needs both -tls-cert and -tls-key")
+	}
+	if c.MudName == "" || len(c.MudName) > MaxMSSPText || len(c.MSSPHost) > MaxMSSPText || len(c.MSSPSite) > MaxMSSPText {
+		bad("-mud-name must not be empty, and it and -mssp-hostname and -mssp-website must be at most %d bytes", MaxMSSPText)
 	}
 	return errors.Join(errs...)
 }

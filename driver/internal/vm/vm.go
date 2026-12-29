@@ -105,6 +105,37 @@ type SaveFailer interface {
 	SaveFailed(key, reason string) error
 }
 
+// GMCPReceiver is an optional interface of a Runtime. The loop calls GMCP, as an
+// apply, for a GMCP message a client sent, except Core.Supports.* (the driver keeps
+// that list itself). pkg is a valid package name and data is valid JSON text (or
+// empty), both bounded by the telnet reader. A runtime without it ignores client GMCP.
+type GMCPReceiver interface {
+	GMCP(id ConnID, pkg, data string) error
+}
+
+// ResizeReceiver is an optional interface of a Runtime. The loop calls Resize, as an
+// apply, when a client that agreed to NAWS reports a new window size (columns, rows;
+// both at least 1). Resizes are coalesced and rate limited by the server. A runtime
+// without it can still read the size with the width and height options.
+type ResizeReceiver interface {
+	Resize(id ConnID, width, height int) error
+}
+
+// Prompter is an optional interface of a Host (the prompt efun). Prompt is Send, then
+// a marker that ends the prompt line for the client: IAC EOR if it agreed to EOR, IAC GA
+// if it is a telnet client that did not, nothing for a raw socket. The marker is added
+// after rendering. A Host without it makes the efun plain Send.
+type Prompter interface {
+	Prompt(id ConnID, text string)
+}
+
+// MSSPProvider is an optional interface of a Runtime. The loop calls MSSP, as an
+// apply, now and then (the master's mssp(self)); the pairs are extra MSSP variables.
+// The driver bounds them and its own keys win. An error is only logged.
+type MSSPProvider interface {
+	MSSP() (map[string]string, error)
+}
+
 // ErrorReporter is an optional interface of a Runtime. The loop calls LibError, as an
 // apply, after a lib apply failed with err. conn is the connection the apply was for,
 // or 0 if none. The lib sees the file, line and message in err; the loop never passes

@@ -18,6 +18,7 @@ const (
 	Disconnect
 	Terminal // negotiation learned what the client can display
 	GMCP     // a GMCP message from the client
+	Resize   // the client's window size changed (NAWS); Event.W and H hold the latest
 )
 
 // Event is what connection goroutines send to the game loop.
@@ -27,6 +28,7 @@ type Event struct {
 	Line string      // only for Input
 	Pkg  string      // only for GMCP: the package name, e.g. "Core.Supports.Set"
 	Data string      // only for GMCP: the JSON text, possibly empty
+	W, H int         // for Resize and Connect: window columns and rows, 0 if unknown
 	Caps telnet.Caps // for Connect (what was negotiated before it) and Terminal (later changes)
 }
 
@@ -42,7 +44,9 @@ type Conn struct {
 	ctl    chan []byte // telnet replies from the reader goroutine
 	done   chan struct{}
 	once   sync.Once
-	telnet atomic.Bool // the client has sent a telnet command, so it speaks telnet
+	telnet atomic.Bool   // the client has sent a telnet command, so it speaks telnet
+	size   atomic.Uint64 // latest NAWS size: width<<32 | height, 0 if unknown
+	resize atomic.Bool   // a Resize event is already scheduled for this connection
 }
 
 // Telnet reports whether the client has shown it speaks telnet (it sent at
@@ -52,6 +56,9 @@ func (c *Conn) Telnet() bool { return c.telnet.Load() }
 
 // SetTelnet is for tests that drive the game loop with a Conn from NewConn.
 func (c *Conn) SetTelnet(v bool) { c.telnet.Store(v) }
+
+// Size is the latest window size the client reported, or 0, 0.
+func (c *Conn) Size() (w, h int) { v := c.size.Load(); return int(v >> 32), int(uint32(v)) }
 
 // IP is the client's address without the port ("203.0.113.5", "::1"), in one
 // canonical form (an IPv4 address in IPv6 dress is shown as IPv4, a zone is dropped).

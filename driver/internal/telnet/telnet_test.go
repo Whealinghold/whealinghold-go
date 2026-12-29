@@ -3,6 +3,7 @@ package telnet
 import (
 	"bytes"
 	"io"
+	"strings"
 	"testing"
 	"testing/iotest"
 )
@@ -347,5 +348,148 @@ func TestOnTelnet(t *testing.T) {
 	}
 	if n := count("a\xff\xfd\x01b\xff\xfb\x18"); n != 1 {
 		t.Errorf("commands called OnTelnet %d times, want 1", n)
+	}
+}
+
+// runWith is run with the reader exposed so callbacks can be set.
+func runWith(set func(*Reader), chunks ...string) result {
+	var res result
+	r := NewReader(&chunked{chunks: chunks}, func(b []byte) { res.replies = append(res.replies, b...) }, func(c Caps) { res.caps = append(res.caps, c) })
+	set(r)
+	b, _ := io.ReadAll(r)
+	res.data = string(b)
+	return res
+}
+
+func TestGreetingOffers(t *testing.T) {
+	want := "\xff\xfd\x18\xff\xfb\xc9\xff\xfd\x1f\xff\xfb\x2a\xff\xfb\x19\xff\xfb\x46"
+	if got := string(Greeting()); got != want {
+		t.Errorf("Greeting = %q, want %q", got, want)
+	}
+}
+
+func TestNAWS(t *testing.T) {
+	var sizes [][2]int
+	set := func(r *Reader) { r.OnResize = func(w, h int) { sizes = append(sizes, [2]int{w, h}) } }
+	size := func(w, h string) string { return "\xff\xfa\x1f" + w + h + "\xff\xf0" }
+	res := runWith(set,
+		size("\x00\x50", "\x00\x18"), // before WILL NAWS: ignored
+		"\xff\xfb\x1f",
+		size("\x00\x50", "\x00\x18"),               // 80x24
+		size("\x00\x50", "\x00\x18"),               // unchanged
+		size("\xff\xff\xff\xff", "\x00\x18"),       // doubled 0xFF bytes: 65535 columns, too big
+		size("\x00\x00", "\x00\x18"),               // zero
+		size("\x00\xff\xff", "\x00\x18"),           // doubled 0xFF in the width: 255x24
+		size("\x00\x78", "\x01\xf5"),               // 501 rows, too many
+		"\xff\xfa\x1f\x00\x64\x00", "\x32\xff\xf0", // 100x50 split across reads
+		"\xff\xfa\x1f\x00\x64\xff\xf0", // short
+	)
+	want := [][2]int{{80, 24}, {255, 24}, {100, 50}}
+	if len(sizes) != len(want) || sizes[0] != want[0] || sizes[1] != want[1] || sizes[2] != want[2] {
+		t.Errorf("sizes = %v, want %v", sizes, want)
+	}
+	if len(res.replies) != 0 || res.data != "" {
+		t.Errorf("replies %q data %q", res.replies, res.data)
+	}
+}
+
+func TestCharset(t *testing.T) {
+	req := "\xff\xfa\x2a\x01;UTF-8\xff\xf0"
+	cases := []struct {
+		name, in, reply string
+		utf8            bool
+	}{
+		{"we ask, client accepts", "\xff\xfd\x2a\xff\xfa\x2a\x02UTF-8\xff\xf0", req, true},
+		{"client rejects", "\xff\xfd\x2a\xff\xfa\x2a\x03\xff\xf0", req, false},
+		{"accepted without our request", "\xff\xfa\x2a\x02UTF-8\xff\xf0", "", false},
+		{"client requests utf-8", "\xff\xfd\x2a\xff\xfa\x2a\x01 LATIN-1 utf-8\xff\xf0", req + "\xff\xfa\x2a\x02UTF-8\xff\xf0", true},
+		{"client requests other", "\xff\xfd\x2a\xff\xfa\x2a\x01;ISO-8859-1\xff\xf0", req + "\xff\xfa\x2a\x03\xff\xf0", false},
+		{"ttable skipped", "\xff\xfd\x2a\xff\xfa\x2a\x01[TTABLE]\x01;UTF-8\xff\xf0", req + "\xff\xfa\x2a\x02UTF-8\xff\xf0", true},
+		{"refused offer", "\xff\xfe\x2a", "", false},
+	}
+	for _, c := range cases {
+		res := run(t, c.in)
+		if string(res.replies) != c.reply {
+			t.Errorf("%s: replies %q, want %q", c.name, res.replies, c.reply)
+		}
+		got := len(res.caps) > 0 && res.caps[len(res.caps)-1].UTF8
+		if got != c.utf8 {
+			t.Errorf("%s: UTF8 = %v, want %v", c.name, got, c.utf8)
+		}
+	}
+	// A charset answer never lowers what MTTS said.
+	res := run(t, "\xff\xfb\x18", ttypeIS_("MTTS 4"), "\xff\xfd\x2a\xff\xfa\x2a\x03\xff\xf0")
+	if c := res.caps[len(res.caps)-1]; !c.UTF8 {
+		t.Errorf("UTF8 lowered: %+v", c)
+	}
+	// Requests are answered a bounded number of times.
+	res = run(t, "\xff\xfd\x2a"+strings.Repeat("\xff\xfa\x2a\x01;X\xff\xf0", 100))
+	if n := strings.Count(string(res.replies), "\xff\xfa\x2a\x03"); n != maxCSReplies {
+		t.Errorf("answered %d requests, want %d", n, maxCSReplies)
+	}
+}
+
+func TestEOR(t *testing.T) {
+	res := run(t, "\xff\xfd\x19\xff\xfd\x19")
+	if len(res.replies) != 0 || len(res.caps) != 1 || !res.caps[0].EOR {
+		t.Errorf("replies %q caps %+v", res.replies, res.caps)
+	}
+	if res := run(t, "\xff\xfe\x19"); len(res.caps) != 0 || len(res.replies) != 0 {
+		t.Errorf("DONT EOR: %+v", res)
+	}
+	if string(PromptEOR()) != "\xff\xef" || string(PromptGA()) != "\xff\xf9" {
+		t.Errorf("prompt bytes %q %q", PromptEOR(), PromptGA())
+	}
+}
+
+func TestMSSPOffer(t *testing.T) {
+	n := 0
+	res := runWith(func(r *Reader) { r.OnMSSP = func() { n++ } }, "\xff\xfd\x46\xff\xfd\x46", "\xff\xfe\x46")
+	if n != 1 || len(res.replies) != 0 {
+		t.Errorf("OnMSSP %d times, replies %q", n, res.replies)
+	}
+}
+
+func TestMSSPFraming(t *testing.T) {
+	got := MSSP([]MSSPVar{{"NAME", "Wheal"}, {"BAD\x01\x02\xff\x00", "a\x01b\x02c\xffd\x00e"}, {"", "x"}})
+	want := "\xff\xfa\x46\x01NAME\x02Wheal\x01BAD\x02abcde\xff\xf0"
+	if string(got) != want {
+		t.Errorf("MSSP = %q, want %q", got, want)
+	}
+	big := MSSP([]MSSPVar{{"A", strings.Repeat("x", 5000)}, {"B", "ok"}})
+	if string(big) != "\xff\xfa\x46\x01B\x02ok\xff\xf0" {
+		t.Errorf("oversize var: %q", big)
+	}
+	many := make([]MSSPVar, 1000)
+	for i := range many {
+		many[i] = MSSPVar{"K", strings.Repeat("v", 100)}
+	}
+	if n := len(MSSP(many)); n > maxMSSP+2 {
+		t.Errorf("block is %d bytes", n)
+	}
+}
+
+func TestOptionsRefusedOnceAreNotAskedAgain(t *testing.T) {
+	// WONT/DONT for what we offered draws no reply, however often it comes.
+	res := run(t, strings.Repeat("\xff\xfc\x1f\xff\xfe\x2a\xff\xfe\x19\xff\xfe\x46\xff\xfe\xc9", 50))
+	if len(res.replies) != 0 || len(res.caps) != 0 {
+		t.Errorf("replies %q caps %+v", res.replies, res.caps)
+	}
+}
+
+func TestMCCP2Offer(t *testing.T) {
+	if got := string(GreetingMCCP()); got != string(Greeting())+"\xff\xfb\x56" {
+		t.Errorf("GreetingMCCP = %q", got)
+	}
+	n := 0
+	on := func(r *Reader) { r.MCCP2, r.OnMCCP = true, func() { n++ } }
+	res := runWith(on, "\xff\xfd\x56\xff\xfd\x56", "\xff\xfe\x56\xff\xfd\x56")
+	if n != 1 || len(res.replies) != 0 {
+		t.Errorf("offered: OnMCCP %d times, replies %q", n, res.replies)
+	}
+	n = 0
+	res = runWith(func(r *Reader) { r.OnMCCP = func() { n++ } }, "\xff\xfd\x56\xff\xfd\x56")
+	if n != 0 || string(res.replies) != "\xff\xfc\x56" {
+		t.Errorf("not offered: OnMCCP %d times, replies %q (want one WONT)", n, res.replies)
 	}
 }

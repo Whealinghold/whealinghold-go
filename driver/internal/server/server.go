@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"compress/zlib"
 	"context"
 	"crypto/tls"
 	"io"
@@ -23,6 +24,8 @@ const (
 	// we let the lib greet it with the defaults. Clients that answer (almost all
 	// telnet clients) do so in milliseconds; only silent ones pay this.
 	negotiationWait = 250 * time.Millisecond
+	// A window resize is passed on at most this often per client.
+	resizeGap = 200 * time.Millisecond
 )
 
 // TLSListener makes ln speak telnet over TLS (1.2 or newer) with cert.
@@ -57,6 +60,33 @@ func ServeLimited(ctx context.Context, ln net.Listener, events chan<- Event, nex
 // limit are dropped here, before the game loop sees them. The first one of a run is
 // answered with a notice; a client that keeps it up is disconnected.
 func ServeFlood(ctx context.Context, ln net.Listener, events chan<- Event, nextID *atomic.Int64, lim *Limiter, flood *Flood) error {
+	return ServeMCCP(ctx, ln, events, nextID, lim, flood, false)
+}
+
+// ServeMCCP is ServeFlood with MCCP2 output compression offered to clients when
+// mccp is true. The safe default (ServeFlood) is off. Compression sits inside TLS.
+func ServeMCCP(ctx context.Context, ln net.Listener, events chan<- Event, nextID *atomic.Int64, lim *Limiter, flood *Flood, mccp bool) error {
+	return ServeOptions(ctx, ln, events, nextID, lim, flood, Options{MCCP: mccp})
+}
+
+// Options are the optional telnet features of a listener.
+type Options struct {
+	MCCP bool  // offer MCCP2 output compression
+	MSSP *MSSP // answer MSSP requests from this snapshot; nil means MSSP is not answered
+}
+
+// MSSP holds the frame sent to a client that asks for MSSP. The game loop builds it
+// (Set); connection goroutines only read it, so no lib code runs on them.
+type MSSP struct{ frame atomic.Pointer[[]byte] }
+
+// Set replaces the snapshot with the given variables.
+func (m *MSSP) Set(vars []telnet.MSSPVar) {
+	b := telnet.MSSP(vars)
+	m.frame.Store(&b)
+}
+
+// ServeOptions is ServeFlood with the telnet features in opt.
+func ServeOptions(ctx context.Context, ln net.Listener, events chan<- Event, nextID *atomic.Int64, lim *Limiter, flood *Flood, opt Options) error {
 	slog.Info("listening", "addr", ln.Addr().String())
 
 	// Our own ctx, so Accept failing also stops the connections.
@@ -91,7 +121,7 @@ func ServeFlood(ctx context.Context, ln net.Listener, events chan<- Event, nextI
 		conn := newConn(nextID.Add(1), c.RemoteAddr().String())
 		wg.Go(func() {
 			defer lim.Release(ip)
-			handleConn(ctx, c, conn, events, flood)
+			handleConn(ctx, c, conn, events, flood, opt)
 		})
 	}
 }
@@ -109,7 +139,7 @@ func emit(ctx context.Context, events chan<- Event, ev Event) bool {
 
 // handleConn is the reader goroutine. It owns reading; the writer goroutine
 // owns writing and closing the socket. It returns only after the writer is done.
-func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event, flood *Flood) {
+func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event, flood *Flood, opt Options) {
 	log := slog.With("conn", conn.ID, "remote", conn.Remote)
 
 	// On shutdown, wake a Scan that is blocked on the socket.
@@ -130,7 +160,12 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 		}
 	}()
 
-	conn.sendCtl(telnet.Greeting()) // ask for the terminal type; no answer means defaults
+	if opt.MCCP {
+		conn.sendCtl(telnet.GreetingMCCP())
+	} else {
+		conn.sendCtl(telnet.Greeting())
+	}
+	// ask for the terminal type; no answer means defaults
 
 	// Hold the Connect event until negotiation settles (or the wait ends), so the
 	// lib's first output already uses the negotiated profile. The reader's
@@ -163,6 +198,31 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 			emit(ctx, events, Event{Kind: Terminal, Conn: conn, Caps: caps})
 		}
 	})
+	tr.MCCP2 = opt.MCCP
+	tr.OnMSSP = func() {
+		if f := opt.MSSP; f != nil {
+			if b := f.frame.Load(); b != nil {
+				conn.sendCtl(*b)
+			}
+		}
+	}
+	tr.OnResize = func(w, h int) {
+		conn.size.Store(uint64(w)<<32 | uint64(h))
+		// Coalesce: at most one Resize event waits per connection, sent after a short
+		// pause with the latest size, and it pays one token. A window drag costs a few.
+		if connected && !conn.resize.Swap(true) {
+			if !charge() {
+				conn.resize.Store(false)
+				return
+			}
+			time.AfterFunc(resizeGap, func() {
+				conn.resize.Store(false)
+				w, h := conn.Size()
+				emit(ctx, events, Event{Kind: Resize, Conn: conn, W: w, H: h})
+			})
+		}
+	}
+	tr.OnMCCP = func() { conn.sendCtl(telnet.MCCPStart()) } // the writer sees it and starts compressing
 	tr.OnTelnet = func() { conn.telnet.Store(true) }
 	tr.OnGMCP = func(pkg, data string) {
 		if !charge() {
@@ -178,7 +238,8 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 	}
 	awaitNegotiation(ctx, c, tr)
 	connected = true
-	if !emit(ctx, events, Event{Kind: Connect, Conn: conn, Caps: tr.Caps()}) {
+	w, h := conn.Size()
+	if !emit(ctx, events, Event{Kind: Connect, Conn: conn, Caps: tr.Caps(), W: w, H: h}) {
 		return
 	}
 	for _, ev := range early {
@@ -224,18 +285,55 @@ func awaitNegotiation(ctx context.Context, c net.Conn, tr *telnet.Reader) {
 	}
 }
 
+// mccpLevel is the zlib level: a modest one, since the writer is one goroutine
+// per client and text compresses well even at low levels.
+const mccpLevel = 4
+
+// zpool holds idle zlib writers (each is a few hundred KB). A writer goes back
+// after Close; Reset points it at the next socket.
+var zpool = sync.Pool{New: func() any {
+	zw, _ := zlib.NewWriterLevel(io.Discard, mccpLevel)
+	return zw
+}}
+
 // writeLoop is the writer goroutine. It ends after conn.Close (flushing what is
 // queued) or on a write error. Either way it closes the socket.
+//
+// MCCP2: after it writes the start sequence (telnet.MCCPStart, queued by the
+// reader on DO MCCP2) every later write goes through one zlib stream, flushed
+// after each write so nothing is held back. The stream is finished before the
+// socket closes. The zlib writer exists only from the agreement on.
 func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 	defer c.Close()
+	var zw *zlib.Writer
+	defer func() { // runs before c.Close
+		if zw != nil {
+			c.SetWriteDeadline(time.Now().Add(writeTimeout))
+			zw.Close() //nolint:errcheck // closing anyway
+			zw.Reset(io.Discard)
+			zpool.Put(zw)
+		}
+	}()
 	write := func(s string) bool {
+		if s == "" {
+			return true
+		}
 		c.SetWriteDeadline(time.Now().Add(writeTimeout))
-		if _, err := io.WriteString(c, s); err != nil {
+		var err error
+		if zw != nil {
+			if _, err = io.WriteString(zw, s); err == nil {
+				err = zw.Flush() // Z_SYNC_FLUSH
+			}
+		} else {
+			_, err = io.WriteString(c, s)
+		}
+		if err != nil {
 			log.Warn("write failed", "err", err)
 			return false
 		}
 		return true
 	}
+	start := string(telnet.MCCPStart())
 	for {
 		select {
 		case s := <-conn.out:
@@ -245,6 +343,10 @@ func writeLoop(c net.Conn, conn *Conn, log *slog.Logger) {
 		case b := <-conn.ctl:
 			if !write(string(b)) {
 				return
+			}
+			if zw == nil && string(b) == start { // only the reader queues this, and only after DO MCCP2
+				zw = zpool.Get().(*zlib.Writer)
+				zw.Reset(c)
 			}
 		case <-conn.done:
 			for { // flush what is already queued, then stop
