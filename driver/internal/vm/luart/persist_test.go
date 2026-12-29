@@ -433,3 +433,21 @@ function M:c() shutdown(7200) end`)}, time.Second)
 		}
 	}
 }
+
+// A shutdown apply that never returns is cut off by the time limit like any other apply,
+// and the runtime still answers afterwards, so the countdown can go on.
+func TestShutdownApplyThatHangsIsStopped(t *testing.T) {
+	rt, _, _ := newRT(t, map[string]string{"master.lua": masterWith(`
+function M:shutdown(n) while true do end end
+function M:a() end`)}, 200*time.Millisecond)
+	start := time.Now()
+	if err := rt.Shutdown(5); err == nil {
+		t.Error("a hanging shutdown apply returned no error")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("shutdown apply ran %v", d)
+	}
+	if err := rt.Input(1, "a"); err != nil {
+		t.Errorf("runtime unusable after the abort: %v", err)
+	}
+}

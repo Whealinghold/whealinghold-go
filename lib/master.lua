@@ -25,12 +25,21 @@ end
 
 -- A character was chosen (called by std/accounts.lua). Start playing it; the
 -- login object then gives the connection back to this master.
+-- True if some connection other than id is already playing this character (a takeover).
+local function elsewhere(self, id, name)
+  for oid, q in pairs(self.players) do
+    if oid ~= id and q:name() == name then return true end
+  end
+  return false
+end
+
 function Master:enter(id, name, role)
+  local took = elsewhere(self, id, name)
   local p = clone_object("std/player")
   p:setup(id, name, role)
   self.players[id] = p
   p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
-  self:say("* " .. p:name() .. " joined\n")
+  if not took then self:say("* " .. p:name() .. " joined\n") end -- a takeover is not a join
 end
 
 -- "/set colour 256", "/set utf8 on", "/set reader on", or "/set" to list.
@@ -122,7 +131,7 @@ function Master:disconnect(id)
   remove_call_outs(p) -- nothing may fire for a player who has gone
   self.accounts:left(id)
   self.players[id] = nil
-  self:say("* " .. p:name() .. " left\n")
+  if not elsewhere(self, id, p:name()) then self:say("* " .. p:name() .. " left\n") end
 end
 
 function Master:heartbeat()

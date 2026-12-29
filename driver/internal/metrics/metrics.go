@@ -59,7 +59,8 @@ func (s Sources) Healthy(now time.Time) (bool, time.Duration) {
 }
 
 func esc(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s)
+	// Prometheus label values must be valid UTF-8; one bad byte makes a scraper reject the whole scrape.
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(strings.ToValidUTF8(s, "\uFFFD"))
 }
 
 // Write renders the Prometheus text exposition. Labels are only apply keys, which

@@ -687,7 +687,16 @@ func TestSameCharacterKicksTheOldConnection(t *testing.T) {
 	if len(w.kicked[2]) != 1 || !strings.Contains(w.kicked[2][0], "logged in again") {
 		t.Fatalf("old connection: kicked %q", w.kicked[2])
 	}
-	w.expect(3, "took over bobby")
+	out := w.take(3)
+	if !strings.Contains(out, "took over bobby") {
+		t.Errorf("conn 3 was not told of the take-over: %q", out)
+	}
+	// bobby never left the game, so nobody is told he joined or left
+	for _, bad := range []string{"* bobby joined", "* bobby left"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("take-over announced %q: %q", bad, out)
+		}
+	}
 	w.drop(2) // already closed by the kick: no second Disconnect
 	if len(w.kicked[2]) != 1 {
 		t.Errorf("kicked twice: %q", w.kicked[2])
@@ -1259,4 +1268,22 @@ func TestLeftoverNameRecordCanBeTaken(t *testing.T) {
 	w.pass(3, pw)
 	w.line(3, "ghost")
 	w.expect(3, "taken")
+}
+
+// The real lib has no valid_shutdown, so no code in it, builder code included, can stop the driver.
+func TestRealLibKeepsShutdownClosed(t *testing.T) {
+	w := newWorld(t, "", map[string]string{"domains/stop.lua": "local S = {}\nfunction S:go() shutdown(1) end\nreturn S"})
+	err := w.rt.guard(func() error {
+		class, err := w.rt.load("domains/stop")
+		if err != nil {
+			return err
+		}
+		return w.rt.L.CallByParam(lua.P{Fn: w.rt.L.GetField(class, "go"), Protect: true}, class)
+	})
+	if err == nil {
+		t.Fatal("builder code stopped the driver")
+	}
+	if !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("unexpected error: %v", err)
+	}
 }
