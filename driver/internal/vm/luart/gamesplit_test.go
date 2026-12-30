@@ -110,3 +110,20 @@ return P`})
 		t.Errorf("/settle should reach the game command: %q %v", got, err)
 	}
 }
+
+// A game config that loads a missing file is broken, not absent: it must not fall back to the
+// shipped defaults without a word.
+func TestGameConfigMissingDependencyStopsBoot(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "game/config/world.lua", `return load_object("game/config/nowhere")`)
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, &recorder{sent: map[vm.ConnID]string{}})
+	if rt != nil {
+		rt.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "game/config/nowhere") {
+		t.Errorf("boot should fail naming the missing file: %v", err)
+	}
+}

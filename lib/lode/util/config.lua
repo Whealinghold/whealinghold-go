@@ -7,9 +7,13 @@ local Config = {}
 
 function Config.get(name)
   local base = load_object("lode/defaults/" .. name)
-  local ok, over = pcall(load_object, "game/config/" .. name)
+  local path = "game/config/" .. name
+  local ok, over = pcall(load_object, path)
   if not ok then
-    if tostring(over):find("no such file", 1, true) then return base end
+    -- Only the game file itself being absent means "no overrides"; a file it loads that is
+    -- missing is a broken config.
+    local msg = tostring(over)
+    if msg:find('load "' .. path .. '"', 1, true) and msg:find("no such file", 1, true) then return base end
     error(over, 0)
   end
   if type(over) ~= "table" then error("game/config/" .. name .. " must return a table", 0) end
