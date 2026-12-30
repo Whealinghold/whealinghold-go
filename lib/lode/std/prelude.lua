@@ -8,29 +8,9 @@
 local Schema = load_object("lode/std/schema")
 local Prelude = {}
 
--- Edit distance, for "did you mean".
-local function distance(a, b)
-  local prev = {}
-  for j = 0, #b do prev[j] = j end
-  for i = 1, #a do
-    local cur = { [0] = i }
-    for j = 1, #b do
-      local cost = a:sub(i, i) == b:sub(j, j) and 0 or 1
-      cur[j] = math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
-    end
-    prev = cur
-  end
-  return prev[#b]
-end
-
-local function suggest(name, fields)
-  local best, bd = nil, 3
-  for f in pairs(fields) do
-    local d = distance(name, f)
-    if d < bd then best, bd = f, d end
-  end
-  return best and (" (did you mean '" .. best .. "'?)") or ""
-end
+local Species = load_object("lode/util/species")
+local Covers = load_object("lode/util/covers")
+local suggest = load_object("lode/util/suggest").hint
 
 local function kind_of(v)
   return type(v) == "table" and "table" or type(v)
@@ -75,6 +55,19 @@ local CHECK = {
     if type(v) ~= "boolean" then error(where .. ": expected true or false, got " .. kind_of(v), 0) end
   end,
   strings = check_strings,
+  species = function(v, where)
+    local ok, why = Species.resolve(v)
+    if not ok then error(where .. ": " .. why, 0) end
+  end,
+  covers = function(v, where)
+    check_strings(v, where)
+    local _, why = Covers.parse_covers(v)
+    if why then error(where .. why:gsub("^covers", ""), 0) end
+  end,
+  data = function(v, where)
+    local ok, why = Species.plain(v)
+    if not ok then error(where .. ": " .. why, 0) end
+  end,
   hook = function(v, where)
     if type(v) ~= "function" then error(where .. ": expected a function, got " .. kind_of(v), 0) end
   end,
@@ -137,10 +130,20 @@ local function build(kind, dir, spec)
   return setmetatable(class, { __index = load_object(def.base) })
 end
 
+-- species { ... } for game/species files: checks the shape and returns the table. Bases are
+-- looked up when the species is used, not here, so two species may sit in any load order.
+local function species(path)
+  return function(spec)
+    local good, why = Species.check(spec)
+    if not good then error(path .. ".lua: species: " .. why, 0) end
+    return good
+  end
+end
+
 -- The globals for the file at `path`: the constructors, each knowing the file's directory.
 function Prelude.env(path)
   local dir = path:match("^(.*)/[^/]*$") or ""
-  local env = {}
+  local env = { species = species(path) }
   for kind, def in pairs(Schema) do
     if type(def) == "table" and def.base then -- (the driver adds an __index field to the file's table)
     env[kind] = function(spec)

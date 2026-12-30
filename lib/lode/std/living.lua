@@ -2,6 +2,48 @@
 local Living = setmetatable({}, { __index = inherit("lode/std/object") })
 Living.is_living = true
 
+-- Species and tags (doc/lib/species.md). The resolved body is runtime state in self._sp; std
+-- reads the kinds and ids and nothing else.
+local Species = load_object("lode/util/species")
+local EMPTY = { body = {}, tags = {} }
+local function printable(x) return (tostring(x):sub(1, 60):gsub("%c", "?")) end
+
+-- spec is a species name or an inline table; nil gives the empty species. A species that cannot
+-- be resolved is logged once and also gives the empty species: this never raises or refuses.
+function Living:set_species(spec)
+  local r = EMPTY
+  if spec ~= nil then
+    local res, why = Species.resolve(spec)
+    if res then
+      r = res
+    else
+      log("species of " .. object_name(self) .. " (" .. printable(type(spec) == "string" and spec or "inline") .. "): " .. printable(why))
+    end
+  end
+  self._sp = { name = type(spec) == "string" and r ~= EMPTY and spec or nil, body = r.body, tags = r.tags, game = r.game }
+  if self.refresh_body then self:refresh_body() end
+  return r ~= EMPTY or spec == nil
+end
+
+local function sp(self)
+  if not self._sp then
+    local ok, cfg = pcall(load_object("lode/util/config").get, "slots")
+    self:set_species(ok and cfg.default_species or nil)
+  end
+  return self._sp
+end
+
+function Living:species_name() return sp(self).name end
+function Living:body() return sp(self).body end -- list of { id, kind }; do not change it
+function Living:has_tag(t) return sp(self).tags[t] == true end
+function Living:species_game() return sp(self).game end -- the opaque game table, or nil
+function Living:tags()
+  local out = {}
+  for t in pairs(sp(self).tags) do out[#out + 1] = t end
+  table.sort(out)
+  return out
+end
+
 function Living:tell(text) end -- an NPC hears nothing
 function Living:show(text) self:tell(text) end
 
@@ -60,4 +102,5 @@ function Living:drop(word)
   return true, "You drop " .. name(o) .. "."
 end
 
+load_object("lode/std/traits").uses(Living, load_object("lode/std/wearer"))
 return Living

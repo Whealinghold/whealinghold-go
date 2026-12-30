@@ -1,6 +1,8 @@
 -- Base of everything that can sit in a container (doc/lib/objects.md).
 -- The driver owns containment (environment, all_inventory, move_object). This file adds the
 -- policy: names, and a move that asks permission first and tells everyone after.
+local Hooks = load_object("lode/util/hooks")
+local ask, notify = Hooks.ask, Hooks.notify
 local Object = {}
 
 -- Name for messages. Builder classes keep it in the `name` field; a player overrides this.
@@ -23,24 +25,6 @@ local REASON = {
   dying = "That place is falling apart.",
 }
 
--- Ask hook m of o. True allows. Anything else, or an error, refuses with a capped reason.
-local function ask(o, m, ...)
-  local f = o and o[m]
-  if not f then return true end
-  local ok, r = pcall(f, o, ...)
-  if ok and r == true then return true end
-  if not ok then log(m .. " failed in " .. object_name(o) .. ": " .. tostring(r)) end
-  return false, type(r) == "string" and ok and r:sub(1, 200) or "You can't do that."
-end
-
--- Tell hook m of o. A failure is logged and changes nothing.
-local function notify(o, m, ...)
-  local f = o and o[m]
-  if not f then return end
-  local ok, err = pcall(f, o, ...)
-  if not ok then log(m .. " failed in " .. object_name(o) .. ": " .. tostring(err)) end
-end
-
 -- Move into dest (nil: to nowhere). Returns true, or false and a reason for the player.
 -- Order: dest:accept, from:release (true allows), the driver's move, then the notifications
 -- from:_leave, dest:_enter and self:on_moved. A notification cannot undo the move.
@@ -53,6 +37,7 @@ function Object:move(dest)
   if not ok then return false, why end
   local moved, reason = move_object(self, dest)
   if not moved then return false, REASON[reason] or "You can't do that." end
+  self.worn = nil -- worn state never survives a move, even if a builder's on_moved shadows the hook
   notify(from, "_leave", self, dest)
   notify(dest, "_enter", self, from)
   notify(self, "on_moved", from, dest)

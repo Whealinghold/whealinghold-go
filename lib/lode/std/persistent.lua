@@ -5,7 +5,7 @@
 --   function Box:on_restore(found, err) ... end             -- optional
 --   traits.uses(Box, load_object("lode/std/persistent"))
 --
---   box:state().items = {"sword"}   -- put what must survive in the state table
+--   box:state().items = {"coin"}   -- put what must survive in the state table
 --   box:save()                      -- write it (queued; returns at once)
 --   box:restore()                   -- read it back; on_restore runs when it arrives
 --

@@ -74,7 +74,20 @@ function World:join(a, b)
 end
 
 ------------------------------------------------------------------------------
--- Nodes: {p = program, u = id, s = state, c = children}
+-- Nodes: {p = program, u = id, s = state, c = children, w = slot ids (worn; living holders only)}
+
+local SLOT_ID = "^[a-z][a-z0-9_]*$"
+
+-- A copy of a saved or live `worn` list if it is a valid list of at most 512 slot ids (the wearer's MAX_WORN), else nil.
+local function slot_list(w)
+  if type(w) ~= "table" or #w == 0 or #w > 512 then return nil end
+  local out = {}
+  for i = 1, #w do
+    if type(w[i]) ~= "string" or not w[i]:match(SLOT_ID) then return nil end
+    out[i] = w[i]
+  end
+  return out
+end
 
 -- The saved form of what `box` holds now. Whatever no longer exists is simply absent.
 function World:pack(box, depth)
@@ -92,6 +105,12 @@ function World:pack(box, depth)
         if o.save_state then
           local ok, s = pcall(o.save_state, o)
           if ok then node.s = s else log("world: save_state failed in " .. object_name(o) .. ": " .. tostring(s)) end
+        end
+        local w = box.is_living and o.worn ~= nil and slot_list(o.worn)
+        if w then
+          node.w = w
+        elseif box.is_living and o.worn ~= nil then
+          log("world: dropped the worn list of " .. object_name(o) .. " (not a list of 1 to 512 valid slot ids)")
         end
         out[#out + 1] = node
       end
@@ -119,6 +138,10 @@ function World:rebuild(n, box, depth)
   local ok, err = pcall(function()
     if o.persist ~= true then error("not a persistent item", 0) end
     if n.s ~= nil and o.load_state then o:load_state(n.s) end
+    if n.w ~= nil and box.is_living then
+      o.worn = slot_list(n.w) -- wearing re-checks the ids against the body
+      if not o.worn then log("world: ignored a bad worn list on " .. n.p) end
+    end
     if type(n.c) == "table" then
       for _, c in ipairs(n.c) do self:rebuild(c, o, depth + 1) end
     end

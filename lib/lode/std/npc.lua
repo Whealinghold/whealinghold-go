@@ -3,6 +3,11 @@
 local Npc = setmetatable({}, { __index = inherit("lode/std/living") })
 Npc.is_npc = true
 
+-- A species written on the npc { } is applied when it is made.
+function Npc:create()
+  if self.species ~= nil then self:set_species(self.species) end
+end
+
 -- Someone arrived. A builder's on_greet wins; else say a line from `talk`, if any.
 function Npc:greet(who)
   if self.on_greet then

@@ -57,7 +57,13 @@ function Player:arrived(key, data, err)
   data = type(data) == "table" and data or {}
   self.note, self.tipped = data.note, data.tipped
   if data.brief ~= nil then Prefs.import(self, "brief", data.brief) end -- brief moved to preferences
+  if type(data.species) == "string" and not self:set_species(data.species) then
+    -- logged; saving would erase the species (and the worn items) until the game file is fixed
+    log(key .. ": species did not resolve, not saving this session")
+    self.no_save = true
+  end
   self.lost = w:unpack(w:join(data.inv, data.lost), self)
+  self:refresh_body() -- worn items that no longer fit are cleared and logged
   self.placed = true
   local ok, why = self:move(w:place_for(data.loc))
   if not ok then
@@ -92,7 +98,7 @@ function Player:save()
   if not self.placed or self.no_save then return end
   local here = environment(self)
   save_object(keyof(self), {
-    v = 1, note = self.note, tipped = self.tipped, loc = here and object_path(here),
+    v = 1, species = self:species_name(), note = self.note, tipped = self.tipped, loc = here and object_path(here),
     inv = find_object("lode/daemons/world"):pack(self), lost = self.lost,
   })
 end

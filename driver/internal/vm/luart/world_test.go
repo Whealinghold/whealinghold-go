@@ -467,3 +467,21 @@ func TestWorldBriefVisualAndBadArg(t *testing.T) {
 	w.line(1, "look")
 	w.expect(1, "south")
 }
+
+func TestWorldUnresolvedSpeciesIsNotErasedBySave(t *testing.T) {
+	w := areaWorld(t)
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/quit")
+	w.pump()
+	rec := strings.Replace(w.docs["player/alice"], `"v":1`, `"v":1,"species":"ghost"`, 1)
+	if rec == w.docs["player/alice"] {
+		t.Skipf("record format changed: %q", rec)
+	}
+	w.docs["player/alice"] = rec
+	w.join(1, "alice", "alice", false)
+	w.line(1, "/quit")
+	w.pump()
+	if w.docs["player/alice"] != rec {
+		t.Errorf("record rewritten: %q", w.docs["player/alice"])
+	}
+}

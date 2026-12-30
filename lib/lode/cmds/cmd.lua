@@ -27,6 +27,30 @@ end
 
 local function said(who, _, msg) who:show(msg .. "\n") end
 
+-- wear / remove take something you carry; equipment lists what is worn (doc/lib/slots.md).
+local function carried(who, w, ask)
+  if w == "" then return who:show(ask .. " what?\n") end
+  local o = who.find_in(who, w)
+  if not o then who:show("You are not carrying " .. escape(w) .. ".\n") end
+  return o
+end
+
+local function wear(who, w)
+  local o = carried(who, w, "Wear")
+  if o then said(who, who:wear(o)) end
+end
+
+local function remove(who, w)
+  local o = carried(who, w, "Remove")
+  if o then said(who, who:unwear(o)) end
+end
+
+local function equipment(who)
+  local lines = who:equipment()
+  if #lines == 0 then return who:show("You are wearing nothing.\n") end
+  who:show("You are wearing:\n" .. table.concat(lines, ".\n") .. ".\n")
+end
+
 -- /brief on|off: travel shows only the room title; look is always full. A preference
 -- (lode/util/prefs.lua), so /pref brief works too.
 local function brief(who, w)
@@ -48,6 +72,7 @@ local VERBS = {
   help = help, ["/help"] = help,
   look = look, l = look,
   i = inventory, inv = inventory, inventory = inventory, -- (only alone, see Cmd.run)
+  wear = wear, remove = remove, equipment = equipment, -- (equipment only alone, see Cmd.run)
   get = function(who, w) if w == "" then return who:show("Get what?\n") end said(who, who:take(w)) end,
   drop = function(who, w) if w == "" then return who:show("Drop what?\n") end said(who, who:drop(w)) end,
   go = function(who, w)
@@ -75,7 +100,7 @@ function Cmd.run(who, line)
   verb = verb:lower()
   local run = VERBS[verb]
   if not run and DIRS[verb] and rest == "" then run, rest = VERBS.go, verb end
-  if run == inventory and rest ~= "" then return false end -- "i think so" is chat
+  if (run == inventory or run == equipment) and rest ~= "" then return false end -- "i think so" is chat
   if not run then return false end
   if not environment(who) then
     who:show("You are still arriving.\n")
