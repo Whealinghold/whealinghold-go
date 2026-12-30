@@ -3,6 +3,6 @@
 -- over these. After an edit run update("game/config/prefs") (or restart). See doc/lib/prefs.md.
 return {
   brief = false,          -- travel shows only the room title and exits
-  prompt = false,         -- send a prompt line after each command
+  prompt = true,          -- send a prompt line after each command
   prompt_format = ">",    -- up to 40 printable ASCII characters; {name}, {room}, {role} fill in
 }

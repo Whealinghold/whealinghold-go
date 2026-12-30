@@ -8,6 +8,7 @@
 - `/set emoji off`: show plain characters such as `:)` in place of emoji.
   Reader mode says the word instead. See `help emoji`.
 - `/brief on`: when you move, show only the room name and the exits.
-- `/prompt on`: show a prompt line when the game waits for you.
+- `/prompt off`: stop the prompt line. It is on by default, and `/prompt on`
+  brings it back.
 
 Type `/set` with nothing after it to see your current settings.

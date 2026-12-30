@@ -107,8 +107,8 @@ helpers are in `lode/util/text.lua` and `lode/cmds/prompt.lua`.
 - [ ] No blank-line padding, no output that only works if redrawn in place, no colour as the
       only signal ("{red}Danger{/}" needs the word).
 - [ ] Prompts use the `prompt` efun, never `send`. The player's prompt is `lode/cmds/prompt.lua`
-      (`/prompt on|off|set <text>|reset`, a short way into `/pref`); it is off until the player
-      turns it on, and the setting is saved per character. Do not add a second prompt line.
+      (`/prompt on|off|set <text>|reset`, a short way into `/pref`); it is on by default,
+      a player can turn it off, and the setting is saved per character. Do not add a second prompt line.
 - [ ] A setting a player can change is a preference (`lode/util/prefs.lua`, `doc/lib/prefs.md`), not
       a new command with its own saved field.
 - [ ] Rooms are shown only through `Room:describe` (`player:see_room()` for a player). Reader

@@ -31,6 +31,9 @@ func a11yRT(t *testing.T, opts map[string]string, extra ...[2]string) (*Runtime,
 		t.Fatal(err)
 	}
 	h := &recorder{sent: map[vm.ConnID]string{}}
+	// The shipped default is a prompt line after every command. These tests read exact output
+	// and start from "off"; a file in extra (game/config/prefs.lua) replaces this.
+	write(t, dir, "game/config/prefs.lua", "return { prompt = false }")
 	write(t, dir, "t/m.lua", fakeMaster)
 	for _, f := range extra {
 		write(t, dir, f[0], f[1])
@@ -66,6 +69,28 @@ func TestWrapForUsesWidthAndReaderMode(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.opts, got, tc.want)
 		}
+	}
+}
+
+// With no game override the prompt is on: every new character gets a prompt line after each
+// command, and /prompt off turns it off for that character.
+func TestPromptIsOnByDefault(t *testing.T) {
+	rt, h := a11yRT(t, nil, [2]string{"game/config/prefs.lua", "return {}"})
+	m := mustClone(t, rt, "t/m")
+	if _, err := call(rt, m, "enter", lua.LNumber(1), lua.LString("bob"), lua.LString("player")); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, h)
+	if got := h.sent[1]; got != "> " {
+		t.Errorf("a new character starts with a prompt: %q", got)
+	}
+	h.sent[1] = ""
+	if _, err := call(rt, m, "input", lua.LNumber(1), lua.LString("hello")); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, h)
+	if got := h.sent[1]; got != "[hello]> " {
+		t.Errorf("a line is followed by the prompt: %q", got)
 	}
 }
 

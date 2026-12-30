@@ -34,7 +34,7 @@ a separate command and a separate saved field for each option.
 | Name | Type | Meaning |
 |---|---|---|
 | `brief` | bool | Travel shows only the room title and exits. |
-| `prompt` | bool | Send a prompt line after each command. |
+| `prompt` | bool | Send a prompt line after each command. On by default. |
 | `prompt_format` | text | The prompt template. Setting it turns `prompt` on. |
 
 ## The prompt template

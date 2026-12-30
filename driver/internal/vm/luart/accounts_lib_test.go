@@ -63,6 +63,9 @@ func newWorld(t *testing.T, cfg string, files map[string]string) *world {
 		t.Fatal(err)
 	}
 	write(t, dir, "lode/defaults/accounts.lua", "return {"+cfg+"}")
+	// The shipped default is a prompt after every line. Most tests read exact output, so a
+	// test world turns it off, as a game would; a test of the default passes its own prefs file.
+	write(t, dir, "game/config/prefs.lua", "return { prompt = false }")
 	for n, src := range files {
 		write(t, dir, n, src)
 	}

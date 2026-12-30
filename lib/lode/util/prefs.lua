@@ -215,7 +215,7 @@ end
 
 Prefs.define("brief", { type = "bool", default = false,
   help = "Moving shows only the room name and exits (look shows it all)." })
-Prefs.define("prompt", { type = "bool", default = false, help = "Send a prompt line after each command." })
+Prefs.define("prompt", { type = "bool", default = true, help = "Send a prompt line after each command." })
 Prefs.define("prompt_format", { type = "text", default = ">", max = 40, check = Prefs.check_template,
   help = "The prompt text. Fields: {name} {room} {role}.",
   after = function(p) Prefs.set(p, "prompt", "on") end })

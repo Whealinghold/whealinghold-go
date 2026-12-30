@@ -100,6 +100,13 @@ func (l *EmojiClientLaw) Given() error {
 	if err := os.MkdirAll(filepath.Join(dir, "t"), 0o700); err != nil {
 		return err
 	}
+	// The shipped default is a prompt line after each command; this law reads exact output.
+	if err := os.MkdirAll(filepath.Join(dir, "game/config"), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "game/config/prefs.lua"), []byte("return { prompt = false }"), 0o600); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(dir, "t/master.lua"), []byte(emojiMaster), 0o600); err != nil {
 		return err
 	}
