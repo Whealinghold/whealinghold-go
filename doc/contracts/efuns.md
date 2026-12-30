@@ -401,6 +401,27 @@ Send `text` (markup) to connection `id`, then close it. The lib's `disconnect`
 follows once, after the current apply, as for any dropped client. Kicking a
 connection that is gone does nothing.
 
+## `metric_count(name, n, label)`
+
+Adds `n` (default 1, not negative) to the counter `name`. It shows on the driver's
+`/metrics` page as `wheal_lib_<name>`, with the optional `label` as `label="..."`.
+`name` is lower case letters, digits and `_`, starting with a letter, up to 48 long.
+`label` is up to 32 of letters, digits and `_ . : -`: use a small fixed set (a
+race, a command verb), never a player name. A name keeps the kind of its first use.
+The driver allows 64 names and 512 series in all, and raises an error past that.
+A bad name, label or value raises an error.
+
+## `metric_gauge(name, value, label)`
+
+Sets the gauge `name` to `value`, for a number that goes up and down (players
+online, rooms loaded). Same names and limits as `metric_count`.
+
+## `metric_observe(name, value, label)`
+
+Records `value` (0 to 1e9) in the histogram `name`, for sizes and times (a fight
+length, a shop price). Buckets are 0.001, 0.01, 0.1, 1, 10, 100, 1000 and 10000 in
+the unit you use. Same names and limits as `metric_count`.
+
 ## `peer_address(id)`
 
 Returns the client's network address without the port (`"203.0.113.5"`, `"::1"`),

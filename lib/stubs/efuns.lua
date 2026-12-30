@@ -200,6 +200,24 @@ function kick(id, text) end
 ---@return string?
 function peer_address(id) end
 
+---Add `n` (default 1) to the counter `name`, shown on /metrics as `wheal_lib_<name>`. `label` is one small fixed value such as a race.
+---@param name string
+---@param n? number
+---@param label? string
+function metric_count(name, n, label) end
+
+---Set the gauge `name` to `value`.
+---@param name string
+---@param value number
+---@param label? string
+function metric_gauge(name, value, label) end
+
+---Record `value` in the histogram `name` (buckets 0.001 to 10000, in your unit).
+---@param name string
+---@param value number
+---@param label? string
+function metric_observe(name, value, label) end
+
 ---Start a graceful stop in `seconds` (0 to 3600, default 0). Needs `valid_shutdown`.
 ---@param seconds? integer
 function shutdown(seconds) end

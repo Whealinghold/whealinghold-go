@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -67,7 +69,9 @@ func run(cfg config.Config) int {
 		defer tracker.Close(3 * time.Second) // send the queued error reports
 	}
 	set := metrics.NewSet()
-	set.Loading.Store(true) // until the lib has loaded: /healthz allows it, /readyz does not
+	set.LibName = filepath.Base(cfg.LibDir)
+	set.ObjectsCap.Store(int64(cmp.Or(cfg.MaxObjects, 100000))) // luart's default when unset
+	set.Loading.Store(true)                                     // until the lib has loaded: /healthz allows it, /readyz does not
 	logger = slog.New(metrics.CountLogs(logger.Handler(), set))
 	slog.SetDefault(logger)
 
@@ -177,7 +181,7 @@ func run(cfg config.Config) int {
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
 		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
-		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: stats, OnAbort: set.Abort,
+		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: stats, OnAbort: set.Abort, OnObject: set.ObjectEvent,
 	}))
 	stop() // if the lib failed to load, stop Serve too
 	snap := stats.Snapshot()

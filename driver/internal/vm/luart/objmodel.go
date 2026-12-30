@@ -91,6 +91,7 @@ func (r *Runtime) checkCap() error {
 		}
 	}
 	if n >= r.maxObjects {
+		r.objEvent("refused_objects", false)
 		return fmt.Errorf("too many objects (%d); most are %s", r.maxObjects, top)
 	}
 	return nil
@@ -127,6 +128,11 @@ func (r *Runtime) make(path string, blueprint bool) (*lua.LTable, error) {
 	r.L.SetMetatable(obj, class)
 	rec := r.objs.add(obj, k, callerFile(r.L)) // the file that called clone_object
 	rec.blueprint = blueprint
+	if blueprint {
+		r.objEvent("blueprint", true)
+	} else {
+		r.objEvent("clone", true)
+	}
 	if r.master == nil && k == "master" {
 		r.master = obj // create() may save or list: the valid_* hooks need the master to exist
 	}
@@ -199,6 +205,7 @@ func (r *Runtime) teardown(obj *lua.LTable, rec *objRec) {
 	}
 	r.L.SetMetatable(obj, r.tombstone())
 	r.objs.uncount(rec)
+	r.objEvent("destruct", true)
 }
 
 // tombstone is the metatable of a destructed object: any use fails loudly. Nothing
@@ -278,6 +285,7 @@ func (r *Runtime) move(obj *lua.LTable, rec *objRec, dest *lua.LTable, drec *obj
 		case drec.dying:
 			return "dying"
 		case len(drec.inv) >= r.maxContents:
+			r.objEvent("refused_contents", false)
 			return "full"
 		case depthOf(drec)+1+height(rec) > maxDepth:
 			return "deep"

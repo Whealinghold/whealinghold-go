@@ -31,6 +31,7 @@ func (g *game) HTTPRequest(req vm.HTTPRequest, done func(vm.HTTPResponse, error)
 	default:
 		g.cfg.Metrics.WorkBusy.Add(1)
 		g.cfg.Metrics.HTTPRejectQ.Add(1)
+		g.cfg.Metrics.Limits.Add(1, "http_queue")
 		return ErrBusy
 	}
 }

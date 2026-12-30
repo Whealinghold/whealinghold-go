@@ -68,6 +68,40 @@ type Set struct {
 	LogWarn     atomic.Int64 // log records at WARN
 	LogError    atomic.Int64 // log records at ERROR and above
 
+	// Loop and apply latency.
+	LoopIter      *hist.H // seconds the loop spent on one wake-up (not waiting)
+	InputDur      *hist.H // seconds of one player-input apply
+	ApplyKinds    *Vec    // applies by kind
+	ApplyKindErrs *Vec    // failed applies by kind
+
+	// Sessions.
+	Disconnects  *Vec    // clients gone, by reason
+	SessionDur   *hist.H // seconds a client stayed connected
+	NoInputConns atomic.Int64
+	Clients      *Vec // what clients negotiated: colour, utf8, reader, gmcp, eor
+	Transports   *Vec // connections by transport: plain or tls
+	NegTimeouts  atomic.Int64
+	TLSFails     atomic.Int64
+
+	// Backlogs and limits.
+	WorkQueue, WorkCap, LoadedQueue, LoadedCap, HTTPQueue, HTTPQueueCap atomic.Int64 // gauges
+	WorkDur                                                             *hist.H
+	EventBlocks                                                         atomic.Int64 // events a reader had to wait to hand over
+	Limits                                                              *Vec         // refusals by limit
+	CallOutsRun                                                         atomic.Int64
+	CallOutLate                                                         *hist.H // seconds a call_out ran after it was due
+	OutMessages                                                         atomic.Int64
+	OutQueueMax, OutQueueCap                                            atomic.Int64 // gauges, sampled each heartbeat
+
+	// Object model.
+	Objects     atomic.Int64 // gauge: live objects
+	ObjectsCap  atomic.Int64
+	ObjEvents   *Vec
+	HTTPByHost  *Vec // outbound calls by host and outcome class
+	LibLoadedAt atomic.Int64
+	LibName     string
+	Lib         *LibMetrics
+
 	Start int64 // Unix seconds the driver started
 	// StopAt is when a countdown ends, in Unix nanoseconds; 0 means no stop is under way.
 	StopAt atomic.Int64
@@ -76,8 +110,16 @@ type Set struct {
 }
 
 func NewSet() *Set {
-	s := &Set{Start: time.Now().Unix(), HTTPDur: hist.New(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)}
+	fast := []float64{0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1}
+	s := &Set{Start: time.Now().Unix(), HTTPDur: hist.New(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
+		LoopIter: hist.New(fast...), InputDur: hist.New(fast...), WorkDur: hist.New(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
+		CallOutLate: hist.New(0.001, 0.01, 0.05, 0.1, 0.5, 1, 5, 30),
+		SessionDur:  hist.New(1, 10, 60, 300, 900, 3600, 14400, 86400),
+		ApplyKinds:  NewVec("apply"), ApplyKindErrs: NewVec("apply"), Disconnects: NewVec("reason"),
+		Clients: NewVec("colour", "utf8", "reader", "gmcp", "eor"), Transports: NewVec("transport"),
+		Limits: NewVec("limit"), ObjEvents: NewVec("event"), HTTPByHost: NewVec("host", "class"), Lib: &LibMetrics{}}
 	s.Beat.Store(time.Now().UnixNano())
+	s.LibLoadedAt.Store(time.Now().Unix())
 	return s
 }
 
@@ -205,7 +247,64 @@ func (s Sources) Write(w io.Writer) {
 		for _, op := range []store.Op{store.OpSave, store.OpLoad, store.OpList} {
 			s.Store.Durations(op).Write(w, "wheal_store_duration_seconds", `op="`+op.String()+`"`)
 		}
+		m("wheal_store_queue_capacity", g, "How many store jobs may wait.", s.Store.Cap())
+		head("wheal_store_wait_seconds", "histogram", "How long store jobs waited in the queue before running.")
+		s.Store.Wait().Write(w, "wheal_store_wait_seconds", "")
+		m("wheal_save_bytes_total", c, "Bytes of data handed to saves.", s.Store.SavedBytes())
+		head("wheal_store_timeouts_total", c, "Store calls that hit the call timeout, by operation; a save timeout is also a save failure.")
+		for _, op := range []store.Op{store.OpSave, store.OpLoad, store.OpList} {
+			fmt.Fprintf(w, "wheal_store_timeouts_total{op=\"%s\"} %d\n", op, s.Store.Timeouts(op))
+		}
 	}
+	head("wheal_applies_by_kind_total", c, "Lib applies run, by kind (connect, input, disconnect, heartbeat, call_out, store, secret, gmcp, resize, shutdown).")
+	set.ApplyKinds.write(w, "wheal_applies_by_kind_total")
+	head("wheal_apply_errors_by_kind_total", c, "Lib applies that failed, by kind.")
+	set.ApplyKindErrs.write(w, "wheal_apply_errors_by_kind_total")
+	head("wheal_loop_iteration_seconds", "histogram", "How long the game loop spent on one wake-up, not counting the wait. Its upper tail is the lag players feel.")
+	set.LoopIter.Write(w, "wheal_loop_iteration_seconds", "")
+	head("wheal_input_apply_seconds", "histogram", "How long one player command took in the lib.")
+	set.InputDur.Write(w, "wheal_input_apply_seconds", "")
+	head("wheal_disconnects_total", c, "Clients gone, by reason: client (they left or the link broke), idle, flood, slow, kick (the lib), shutdown.")
+	set.Disconnects.write(w, "wheal_disconnects_total")
+	head("wheal_session_duration_seconds", "histogram", "How long clients stayed connected, observed when they leave.")
+	set.SessionDur.Write(w, "wheal_session_duration_seconds", "")
+	m("wheal_connections_no_input_total", c, "Clients that left without typing a line (port scanners, probes, abandoned logins).", set.NoInputConns.Load())
+	head("wheal_client_terminals_total", c, "Clients by what they negotiated at connect: colour, utf8, reader, gmcp, eor.")
+	set.Clients.write(w, "wheal_client_terminals_total")
+	head("wheal_connections_by_transport_total", c, "Clients that reached the game loop, by transport: plain or tls.")
+	set.Transports.write(w, "wheal_connections_by_transport_total")
+	m("wheal_negotiation_timeouts_total", c, "Clients that never finished telnet negotiation in time (raw sockets and dead peers included).", set.NegTimeouts.Load())
+	m("wheal_tls_handshake_failures_total", c, "TLS handshakes that failed, usually a client that does not trust the certificate.", set.TLSFails.Load())
+	m("wheal_work_queue_depth", g, "Work jobs waiting for the pool.", set.WorkQueue.Load())
+	m("wheal_work_queue_capacity", g, "How many Work jobs may wait.", set.WorkCap.Load())
+	head("wheal_work_duration_seconds", "histogram", "How long a Work job (password hashing) took on the pool.")
+	set.WorkDur.Write(w, "wheal_work_duration_seconds", "")
+	m("wheal_loaded_queue_depth", g, "Finished store, work and http results waiting for the loop to run them as applies.", set.LoadedQueue.Load())
+	m("wheal_loaded_queue_capacity", g, "How many such results may wait.", set.LoadedCap.Load())
+	m("wheal_http_queue_depth", g, "Outbound http_request calls waiting for a worker.", set.HTTPQueue.Load())
+	m("wheal_http_queue_capacity", g, "How many may wait.", set.HTTPQueueCap.Load())
+	m("wheal_event_queue_blocks_total", c, "Times a connection reader found the loop's event queue full and had to wait; a sign the loop is behind.", set.EventBlocks.Load())
+	m("wheal_call_outs_run_total", c, "call_outs that ran.", set.CallOutsRun.Load())
+	head("wheal_call_out_lateness_seconds", "histogram", "How long after its due time a call_out ran; it grows when the loop is starved.")
+	set.CallOutLate.Write(w, "wheal_call_out_lateness_seconds", "")
+	m("wheal_output_messages_total", c, "Text messages the lib queued to clients (send and prompt).", set.OutMessages.Load())
+	m("wheal_output_queue_max", g, "Longest client output queue at the last heartbeat; at the capacity a client is dropped as slow.", set.OutQueueMax.Load())
+	m("wheal_output_queue_capacity", g, "Output queue size per client.", set.OutQueueCap.Load())
+	head("wheal_limit_hits_total", c, "Requests refused because a limit was reached, by limit.")
+	set.Limits.write(w, "wheal_limit_hits_total")
+	if s.Store != nil {
+		fmt.Fprintf(w, "wheal_limit_hits_total{limit=\"store_queue\"} %d\n", s.Store.Busy())
+	}
+	m("wheal_objects", g, "Live lib objects.", set.Objects.Load())
+	m("wheal_objects_limit", g, "The -max-objects setting.", set.ObjectsCap.Load())
+	head("wheal_object_events_total", c, "Object model events: blueprint, clone, destruct, program_load, reload_ok, reload_error.")
+	set.ObjEvents.write(w, "wheal_object_events_total")
+	head("wheal_http_calls_total", c, "Outbound http_request calls by host and outcome class (2xx, 3xx, 4xx, 5xx, error, denied; denied calls have host \"-\").")
+	set.HTTPByHost.write(w, "wheal_http_calls_total")
+	head("wheal_lib_info", g, "The lib that is loaded; the value is always 1.")
+	fmt.Fprintf(w, "wheal_lib_info{lib=\"%s\"} 1\n", esc(set.LibName))
+	m("wheal_lib_loaded_timestamp_seconds", g, "Unix time the lib finished loading; mark deploys with it.", set.LibLoadedAt.Load())
+	set.Lib.write(w)
 	m("wheal_work_busy_total", c, "Work calls refused because the pool queue was full.", set.WorkBusy.Load())
 	m("wheal_http_requests_total", c, "Outbound http_request calls that ran.", set.HTTPCalls.Load())
 	m("wheal_http_denied_total", c, "Outbound http_request calls refused by the host or address policy.", set.HTTPDenied.Load())
@@ -245,6 +344,20 @@ func (s Sources) Write(w io.Writer) {
 	m("wheal_heap_bytes", g, "Go heap in use.", ms.HeapAlloc)
 	if s.HeapLimit > 0 {
 		m("wheal_heap_limit_bytes", g, "The -heap setting in bytes; wheal_heap_bytes over this is heap pressure.", s.HeapLimit)
+	}
+	m("wheal_heap_objects", g, "Live Go heap objects.", ms.HeapObjects)
+	m("wheal_memory_sys_bytes", g, "Memory the Go runtime obtained from the system.", ms.Sys)
+	m("wheal_gc_cycles_total", c, "Completed Go garbage collections.", ms.NumGC)
+	if fds, rss, cpu := procStats(); fds >= 0 || rss >= 0 || cpu >= 0 {
+		if fds >= 0 {
+			m("wheal_open_fds", g, "Open file descriptors, sockets included; every client holds one.", fds)
+		}
+		if rss >= 0 {
+			m("wheal_resident_memory_bytes", g, "Resident memory of the process.", rss)
+		}
+		if cpu >= 0 {
+			m("wheal_cpu_seconds_total", c, "CPU time used by the process, user and system.", cpu)
+		}
 	}
 	m("wheal_goroutines", g, "Goroutines now; a number that only climbs is a leak.", runtime.NumGoroutine())
 	m("wheal_gc_pause_seconds_total", c, "Time the Go collector paused the program.", float64(ms.PauseTotalNs)/1e9)
@@ -287,4 +400,17 @@ func Serve(ctx context.Context, ln net.Listener, s Sources) error {
 		return err
 	}
 	return nil
+}
+
+// ObjectEvent counts an object model event ("blueprint", "clone", "destruct",
+// "program_load", "reload_ok", "reload_error", "refused_objects", "refused_contents")
+// and, when live >= 0, sets the live object gauge. A refusal also counts as a limit hit.
+func (s *Set) ObjectEvent(event string, live int) {
+	s.ObjEvents.Add(1, event)
+	if live >= 0 {
+		s.Objects.Store(int64(live))
+	}
+	if limit, ok := strings.CutPrefix(event, "refused_"); ok {
+		s.Limits.Add(1, limit)
+	}
 }

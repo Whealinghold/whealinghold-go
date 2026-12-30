@@ -36,6 +36,10 @@ type Config struct {
 	// OnAbort, if set, hears of each apply the runtime stopped, with the reason:
 	// "timeout", "memory", "heap" or "panic". It runs on the game loop goroutine.
 	OnAbort func(reason string)
+	// OnObject, if set, hears of object model events: "blueprint", "clone", "destruct",
+	// "program_load", "reload_ok", "reload_error", "refused_objects", "refused_contents".
+	// live is the live object count, or -1 when the event did not change it.
+	OnObject func(event string, live int)
 }
 
 // Runtime runs the lib. Like all lib state it belongs to the game loop
@@ -65,6 +69,7 @@ type Runtime struct {
 	bound                   map[vm.ConnID]*lua.LTable // connection -> login object (bind_connection)
 	stats                   *applystats.Stats
 	onAbort                 func(reason string)
+	onObject                func(event string, live int)
 	inHook                  bool // a valid_* hook is running; it may not save or restore
 }
 
@@ -98,11 +103,12 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 		cfg.Now = time.Now
 	}
 	r := &Runtime{
-		argon2:  cfg.Argon2,
-		now:     cfg.Now,
-		stats:   cfg.Stats,
-		onAbort: cfg.OnAbort,
-		bound:   map[vm.ConnID]*lua.LTable{},
+		argon2:   cfg.Argon2,
+		now:      cfg.Now,
+		stats:    cfg.Stats,
+		onAbort:  cfg.OnAbort,
+		onObject: cfg.OnObject,
+		bound:    map[vm.ConnID]*lua.LTable{},
 		// RegistryMaxSize bounds the Lua data stack. There is no heap limit (ADR 0003).
 		L:          lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20}),
 		host:       host,
@@ -190,6 +196,18 @@ func (r *Runtime) guard(fn func() error) (err error) {
 		}
 	}()
 	return fn()
+}
+
+// objEvent tells OnObject of an object model event; withCount adds the live count.
+func (r *Runtime) objEvent(event string, withCount bool) {
+	if r.onObject == nil {
+		return
+	}
+	live := -1
+	if withCount {
+		live = r.objs.liveCount()
+	}
+	r.onObject(event, live)
 }
 
 func (r *Runtime) aborted(reason string) {

@@ -49,8 +49,9 @@ type Config struct {
 	Resolver    Resolver       // nil is the system resolver
 	RootCAs     *x509.CertPool // nil is the system pool; verification is always on
 	Now         func() time.Time
-	OnResult    func(denied, failed bool, took time.Duration) // metrics hook, may be nil
-	OnReject    func(reason string)                           // a call refused by our own limits: "rate" or "concurrency"; may be nil
+	OnResult    func(denied, failed bool, took time.Duration)           // metrics hook, may be nil
+	OnCall      func(host string, denied bool, status int, failed bool) // per-call hook for metrics; host is "" when denied; may be nil
+	OnReject    func(reason string)                                     // a call refused by our own limits: "rate" or "concurrency"; may be nil
 }
 
 // Request is one call. A header value is Value, or the secret named Secret with Prefix
@@ -267,6 +268,13 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 		reason := ""
 		if err != nil {
 			reason = err.Error()
+		}
+		if c.cfg.OnCall != nil {
+			h := host
+			if denied {
+				h = ""
+			}
+			c.cfg.OnCall(h, denied, status, err != nil)
 		}
 		if c.cfg.OnResult != nil {
 			c.cfg.OnResult(denied, err != nil, c.cfg.Now().Sub(start))

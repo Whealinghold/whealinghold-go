@@ -82,3 +82,27 @@ func TestMetricsShutdownState(t *testing.T) {
 		t.Errorf("StopAt is %v away", time.Until(at))
 	}
 }
+
+// Applies are counted by kind, and a client's end by reason, session length and whether it typed.
+func TestMetricsKindsAndSessions(t *testing.T) {
+	g := newGame(&rec{})
+	m := g.cfg.Metrics
+	a := join(g, 1, "192.0.2.1:1", false)
+	join(g, 2, "192.0.2.2:1", false)
+	g.handle(server.Event{Kind: server.Input, Conn: a, Line: "look"})
+	g.finish("input", 1, errors.New("boom"))
+	g.Kick(1, "bye")
+	g.handle(server.Event{Kind: server.Disconnect, Conn: server.NewConn(2, "192.0.2.2:1")}) // ids match, so the loop knows it
+	if m.ApplyKinds.Get("input") != 2 || m.ApplyKindErrs.Get("input") != 1 || m.ApplyKinds.Get("connect") != 2 {
+		t.Errorf("kinds: input %d errs %d connect %d", m.ApplyKinds.Get("input"), m.ApplyKindErrs.Get("input"), m.ApplyKinds.Get("connect"))
+	}
+	if m.Disconnects.Get("kick") != 1 || m.Disconnects.Get("client") != 1 || m.NoInputConns.Load() != 1 {
+		t.Errorf("kick %d client %d no-input %d", m.Disconnects.Get("kick"), m.Disconnects.Get("client"), m.NoInputConns.Load())
+	}
+	if m.SessionDur.Count() != 2 || m.InputDur.Count() != 1 || m.Transports.Get("plain") != 2 {
+		t.Errorf("sessions %d input timings %d plain %d", m.SessionDur.Count(), m.InputDur.Count(), m.Transports.Get("plain"))
+	}
+	if err := g.Metric("counter", "x", "", 1); err != nil {
+		t.Error(err)
+	}
+}

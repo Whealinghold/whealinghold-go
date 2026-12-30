@@ -46,10 +46,27 @@ type Conn struct {
 	ctl    chan []byte // telnet replies from the reader goroutine
 	done   chan struct{}
 	once   sync.Once
-	telnet atomic.Bool   // the client has sent a telnet command, so it speaks telnet
-	size   atomic.Uint64 // latest NAWS size: width<<32 | height, 0 if unknown
-	resize atomic.Bool   // a Resize event is already scheduled for this connection
+	telnet atomic.Bool            // the client has sent a telnet command, so it speaks telnet
+	size   atomic.Uint64          // latest NAWS size: width<<32 | height, 0 if unknown
+	resize atomic.Bool            // a Resize event is already scheduled for this connection
+	why    atomic.Pointer[string] // why the driver itself ended the connection ("flood"), nil if it did not
+	tls    bool                   // the connection came in over the TLS listener
 }
+
+// Why is the reason the driver closed the connection on its own ("flood"), or "" if it did not.
+func (c *Conn) Why() string {
+	if p := c.why.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// TLS reports whether the client came in over TLS.
+func (c *Conn) TLS() bool { return c.tls }
+
+// QueueLen and QueueCap are how full the client's output queue is, and its size.
+func (c *Conn) QueueLen() int { return len(c.out) }
+func (c *Conn) QueueCap() int { return cap(c.out) }
 
 // Telnet reports whether the client has shown it speaks telnet (it sent at
 // least one telnet command). Only then is it safe to send it protocol bytes

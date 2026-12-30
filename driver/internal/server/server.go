@@ -7,9 +7,11 @@ import (
 	"compress/zlib"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +29,8 @@ const (
 	negotiationWait = 250 * time.Millisecond
 	// A window resize is passed on at most this often per client.
 	resizeGap = 200 * time.Millisecond
+	// How long a TLS client has to finish its handshake.
+	tlsHandshakeWait = 10 * time.Second
 )
 
 // TLSListener makes ln speak telnet over TLS (1.2 or newer) with cert.
@@ -126,11 +130,27 @@ func ServeOptions(ctx context.Context, ln net.Listener, events chan<- Event, nex
 		}
 		conn := newConn(nextID.Add(1), c.RemoteAddr().String())
 		conn.m = opt.Metrics
+		_, conn.tls = c.(*tls.Conn)
 		wg.Go(func() {
 			defer lim.Release(ip)
 			handleConn(ctx, c, conn, events, flood, opt)
 		})
 	}
+}
+
+var flooding = "flood"
+
+// emitM is emit that counts the times the queue was full, so a lagging loop shows in the metrics.
+func emitM(m *metrics.Set, ctx context.Context, events chan<- Event, ev Event) bool {
+	if m != nil {
+		select {
+		case events <- ev:
+			return true
+		default:
+			m.EventBlocks.Add(1)
+		}
+	}
+	return emit(ctx, events, ev)
 }
 
 // emit sends ev to the game loop. It returns false if ctx ended first, so a
@@ -148,6 +168,19 @@ func emit(ctx context.Context, events chan<- Event, ev Event) bool {
 // owns writing and closing the socket. It returns only after the writer is done.
 func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event, flood *Flood, opt Options) {
 	log := slog.With("conn", conn.ID, "remote", conn.Remote)
+	emit := func(ctx context.Context, events chan<- Event, ev Event) bool { return emitM(conn.m, ctx, events, ev) }
+	if tc, ok := c.(*tls.Conn); ok { // handshake here, so a failure is counted instead of looking like a read error
+		_ = tc.SetDeadline(time.Now().Add(tlsHandshakeWait))
+		if err := tc.Handshake(); err != nil {
+			if conn.m != nil {
+				conn.m.TLSFails.Add(1)
+			}
+			log.Info("tls handshake failed", "err", err)
+			tc.Close()
+			return
+		}
+		_ = tc.SetDeadline(time.Time{})
+	}
 
 	// On shutdown, wake a Scan that is blocked on the socket.
 	stop := context.AfterFunc(ctx, func() { _ = c.SetReadDeadline(time.Now()) })
@@ -191,6 +224,7 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 			if flood.Kicks != nil {
 				flood.Kicks.Add(1)
 			}
+			conn.why.CompareAndSwap(nil, &flooding)
 			conn.Send(floodBye) // best effort: the writer flushes it before closing
 			conn.Close()
 		} else if bk.drops == 1 {
@@ -250,7 +284,9 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 			early = append(early, ev)
 		}
 	}
-	awaitNegotiation(ctx, c, tr)
+	if awaitNegotiation(ctx, c, tr) && conn.m != nil {
+		conn.m.NegTimeouts.Add(1)
+	}
 	connected = true
 	w, h := conn.Size()
 	if !emit(ctx, events, Event{Kind: Connect, Conn: conn, Caps: tr.Caps(), W: w, H: h}) {
@@ -286,10 +322,12 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 // awaitNegotiation reads from tr until negotiation settles, data arrives, the
 // stream ends, or negotiationWait passes. Anything it reads stays buffered in
 // tr for the line scanner.
-func awaitNegotiation(ctx context.Context, c net.Conn, tr *telnet.Reader) {
+// It reports whether the wait ran out.
+func awaitNegotiation(ctx context.Context, c net.Conn, tr *telnet.Reader) (timedOut bool) {
 	_ = c.SetReadDeadline(time.Now().Add(negotiationWait))
 	for !tr.Settled() && tr.Buffered() == 0 {
 		if err := tr.Fill(); err != nil {
+			timedOut = errors.Is(err, os.ErrDeadlineExceeded) && ctx.Err() == nil
 			break // timeout, EOF or failure: the real read will see it again
 		}
 	}
@@ -297,6 +335,7 @@ func awaitNegotiation(ctx context.Context, c net.Conn, tr *telnet.Reader) {
 	if ctx.Err() != nil { // shutdown raced with us and our reset hid its deadline
 		_ = c.SetReadDeadline(time.Now())
 	}
+	return timedOut
 }
 
 // mccpLevel is the zlib level: a modest one, since the writer is one goroutine

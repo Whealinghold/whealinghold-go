@@ -93,6 +93,8 @@ type client struct {
 	gmcp     bool            // the client accepted GMCP
 	supports map[string]bool // GMCP packages it asked for, lower case, no version ("room.info", "char")
 
+	since  time.Time     // when it connected, for the session length
+	inputs int           // lines it sent, to spot clients that never typed
 	last   time.Time     // when the client last sent a line (or connected)
 	idle   time.Duration // drop after this long without input; 0 means never
 	warned bool          // the idle warning was sent since the last input
@@ -183,6 +185,8 @@ func (g *game) runDue() {
 		if !ok {
 			return
 		}
+		g.cfg.Metrics.CallOutsRun.Add(1)
+		g.cfg.Metrics.CallOutLate.Observe(max(0, time.Since(g.sched.LastDue())))
 		g.finish("call_out", 0, fn())
 	}
 }
@@ -192,7 +196,11 @@ func (g *game) CallOut(owner vm.ConnID, delay time.Duration, fn func() error) (i
 	if _, ok := g.conns[owner]; owner != 0 && !ok {
 		return 0, fmt.Errorf("no such connection")
 	}
-	return g.sched.Add(time.Now(), delay, owner, fn)
+	h, err := g.sched.Add(time.Now(), delay, owner, fn)
+	if errors.Is(err, sched.ErrFull) {
+		g.cfg.Metrics.Limits.Add(1, "call_outs")
+	}
+	return h, err
 }
 
 func (g *game) RemoveCallOut(handle int64) bool { return g.sched.Remove(handle) }
@@ -223,6 +231,7 @@ func (g *game) Work(run func() any, done func(any) error) error {
 		return nil
 	default:
 		g.cfg.Metrics.WorkBusy.Add(1)
+		g.cfg.Metrics.Limits.Add(1, "work_queue")
 		return ErrBusy
 	}
 }
@@ -234,7 +243,9 @@ func (g *game) workLoop() {
 		case <-g.ctx.Done():
 			return
 		case it := <-g.work:
+			t := time.Now()
 			res := runWork(it.run)
+			g.cfg.Metrics.WorkDur.Observe(time.Since(t))
 			select {
 			case g.loaded <- func() error { return it.done(res) }:
 			case <-g.ctx.Done():
@@ -275,7 +286,7 @@ func (g *game) ReadSecret(id vm.ConnID, prompt string, fn func(string) error) (b
 	}
 	cl.hidden = cl.conn.Telnet()
 	if cl.hidden && !cl.conn.Send(string(telnet.EchoOff())) {
-		g.drop(id, cl)
+		g.drop(id, cl, "slow")
 		return false, errNoConn
 	}
 	cl.secret = fn
@@ -300,7 +311,10 @@ func (cl *client) endSecret() {
 // lets the writer drain what is queued, and each write is bounded by the server's
 // write timeout, so the wait is bounded too. The lib hears Disconnect once, when
 // the current apply returns.
-func (g *game) Kick(id vm.ConnID, text string) {
+func (g *game) Kick(id vm.ConnID, text string) { g.kick(id, text, "kick") }
+
+// kick is Kick with the reason it is counted under: "kick" (the lib), "idle".
+func (g *game) kick(id vm.ConnID, text, reason string) {
 	cl, ok := g.conns[id]
 	if !ok {
 		return
@@ -310,11 +324,22 @@ func (g *game) Kick(id vm.ConnID, text string) {
 	if g.conns[id] != cl { // Send dropped it
 		return
 	}
-	g.drop(id, cl)
+	g.drop(id, cl, reason)
+}
+
+// ended counts a client that is gone: why, how long it stayed, and whether it ever typed.
+func (g *game) ended(cl *client, reason string) {
+	m := g.cfg.Metrics
+	m.Disconnects.Add(1, reason)
+	m.SessionDur.Observe(time.Since(cl.since))
+	if cl.inputs == 0 {
+		m.NoInputConns.Add(1)
+	}
 }
 
 // drop removes a client, closes it and queues its Disconnect for finish.
-func (g *game) drop(id vm.ConnID, cl *client) {
+func (g *game) drop(id vm.ConnID, cl *client, reason string) {
+	g.ended(cl, reason)
 	delete(g.conns, id)
 	cl.conn.Close()
 	g.drops = append(g.drops, id)
@@ -362,12 +387,21 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	g.initHTTP() // before the runtime exists: its efuns may queue calls at once
 	rt, err := newRuntime(g)
 	cfg.Metrics.Beat.Store(time.Now().UnixNano()) // a slow load must not look like a stall
-	cfg.Metrics.Loading.Store(false)              // loaded or failed, the lib is no longer loading
+	cfg.Metrics.LibLoadedAt.Store(time.Now().Unix())
+	cfg.Metrics.Loading.Store(false) // loaded or failed, the lib is no longer loading
 	if err != nil {
 		return err
 	}
 	g.rt = rt
 	g.started = time.Now()
+	g.cfg.Metrics.WorkCap.Store(workQueue)
+	g.cfg.Metrics.LoadedCap.Store(maxLoaded)
+	g.cfg.Metrics.HTTPQueueCap.Store(httpQueue)
+	defer func() { // clients still here when the loop ends
+		for _, cl := range g.conns {
+			g.ended(cl, "shutdown")
+		}
+	}()
 	g.refreshMSSP(true)
 	var pool sync.WaitGroup
 	defer pool.Wait() // deferred first, runs last: no worker outlives Run
@@ -418,26 +452,38 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		if g.cdTick != nil {
 			cd = g.cdTick.C
 		}
+		var t0 time.Time // when this wake-up began, for wheal_loop_iteration_seconds
 		select {
 		case <-stop:
+			t0 = time.Now()
 			stop = nil
 			_ = g.Shutdown(cfg.Countdown) // cannot fail: a stop is not yet under way
 		case <-cd:
+			t0 = time.Now()
 			g.cdDue = true
 		case <-due:
+			t0 = time.Now()
 			g.runDue()
 		case fn := <-g.loaded:
+			t0 = time.Now()
 			g.finish("store", 0, fn())
 		case <-ctx.Done():
 			return nil // connection goroutines see ctx too and close themselves
 		case <-tick.C:
-			g.cfg.Metrics.Beat.Store(time.Now().UnixNano())
+			t0 = time.Now()
+			g.cfg.Metrics.Beat.Store(t0.UnixNano())
+			g.sampleOutput()
 			g.finish("heartbeat", 0, g.rt.Heartbeat())
 			g.sweepIdle(time.Now())
 			g.refreshMSSP(false)
 		case ev := <-events:
+			t0 = time.Now()
 			g.handle(ev)
 		}
+		g.cfg.Metrics.LoopIter.Observe(time.Since(t0))
+		g.cfg.Metrics.WorkQueue.Store(int64(len(g.work)))
+		g.cfg.Metrics.LoadedQueue.Store(int64(len(g.loaded)))
+		g.cfg.Metrics.HTTPQueue.Store(int64(len(g.httpq)))
 		g.cfg.Metrics.Conns.Store(int64(len(g.conns)))
 		g.cfg.Metrics.CallOuts.Store(int64(g.sched.Len()))
 		g.cfg.Metrics.EventsQueue.Store(int64(len(events)))
@@ -484,8 +530,9 @@ func (g *game) handle(ev server.Event) {
 		if !g.admit(id, ev.Conn) {
 			break
 		}
-		cl := &client{conn: ev.Conn, last: time.Now(), idle: g.cfg.IdleTimeout}
+		cl := &client{conn: ev.Conn, since: time.Now(), last: time.Now(), idle: g.cfg.IdleTimeout}
 		cl.negotiated(ev.Caps, g.cfg.Reader)
+		g.countClient(cl, ev.Conn)
 		cl.w, cl.h = ev.W, ev.H
 		g.conns[id] = cl
 		g.intro(id, cl)
@@ -495,12 +542,16 @@ func (g *game) handle(ev server.Event) {
 			break
 		}
 		g.conns[id].last, g.conns[id].warned = time.Now(), false
+		g.conns[id].inputs++
 		if fn := g.conns[id].secret; fn != nil { // a secret: not input, never logged
 			g.conns[id].endSecret()
 			g.finish("secret", id, fn(ev.Line))
 			break
 		}
-		g.finish("input", id, g.rt.Input(id, ev.Line))
+		t := time.Now()
+		err := g.rt.Input(id, ev.Line)
+		g.cfg.Metrics.InputDur.Observe(time.Since(t))
+		g.finish("input", id, err)
 	case server.Terminal:
 		if known {
 			g.conns[id].negotiated(ev.Caps, g.cfg.Reader)
@@ -531,12 +582,41 @@ func (g *game) handle(ev server.Event) {
 		}
 	case server.Disconnect:
 		if known {
+			reason := ev.Conn.Why()
+			if reason == "" {
+				reason = "client"
+			}
+			g.ended(g.conns[id], reason)
 			g.conns[id].endSecret()
 			delete(g.conns, id)
 			g.sched.RemoveOwner(id)
 			ev.Conn.Close()
 			g.finish("disconnect", id, g.rt.Disconnect(id))
 		}
+	}
+}
+
+// countClient records what a new client negotiated and how it came in.
+func (g *game) countClient(cl *client, c *server.Conn) {
+	get := func(name string) string { v, _ := cl.profile.Get(name); return v }
+	m := g.cfg.Metrics
+	m.Clients.Add(1, get("colour"), get("utf8"), get("reader"), onOff(cl.gmcp), onOff(cl.eor))
+	if c.TLS() {
+		m.Transports.Add(1, "tls")
+	} else {
+		m.Transports.Add(1, "plain")
+	}
+}
+
+// sampleOutput records the fullest client output queue; a queue at capacity means a slow client.
+func (g *game) sampleOutput() {
+	most, size := 0, 0
+	for _, cl := range g.conns {
+		most, size = max(most, cl.conn.QueueLen()), cl.conn.QueueCap()
+	}
+	g.cfg.Metrics.OutQueueMax.Store(int64(most))
+	if size > 0 {
+		g.cfg.Metrics.OutQueueCap.Store(int64(size))
 	}
 }
 
@@ -598,7 +678,7 @@ func (g *game) sweepIdle(now time.Time) {
 		case left <= 0:
 			slog.Info("idle timeout", "conn", id)
 			g.cfg.Metrics.IdleKicks.Add(1)
-			g.Kick(id, "\nYou were idle too long. Goodbye.\n")
+			g.kick(id, "\nYou were idle too long. Goodbye.\n", "idle")
 		case left <= min(idleWarn, cl.idle/4) && !cl.warned:
 			cl.warned = true
 			g.Send(id, fmt.Sprintf("\nYou have been idle a while. You will be disconnected in %d seconds.\n", int(left.Round(time.Second)/time.Second)))
@@ -645,6 +725,7 @@ func (g *game) write(id vm.ConnID, text string, prompt bool) {
 		return
 	}
 	c := cl.conn
+	g.cfg.Metrics.OutMessages.Add(1)
 	out := render.Render(text, cl.profile)
 	if prompt {
 		switch {
@@ -659,9 +740,7 @@ func (g *game) write(id vm.ConnID, text string, prompt bool) {
 		// so the lib is never called back from inside its own call.
 		g.cfg.Metrics.SlowDrops.Add(1)
 		slog.Warn("output buffer full, dropping client", "conn", id)
-		delete(g.conns, id)
-		c.Close()
-		g.drops = append(g.drops, id)
+		g.drop(id, cl, "slow")
 	}
 }
 
@@ -711,9 +790,7 @@ func (g *game) GMCP(id vm.ConnID, pkg, data string) (bool, error) {
 		g.cfg.Metrics.SlowDrops.Add(1)
 		g.cfg.Metrics.GMCPOutDrop.Add(1)
 		slog.Warn("output buffer full, dropping client", "conn", id)
-		delete(g.conns, id)
-		cl.conn.Close()
-		g.drops = append(g.drops, id)
+		g.drop(id, cl, "slow")
 		return false, nil
 	}
 	g.cfg.Metrics.GMCPOutOK.Add(1)
@@ -822,8 +899,10 @@ func (g *game) SetOption(id vm.ConnID, name, value string) error {
 func (g *game) finish(apply string, conn vm.ConnID, err error) {
 	if apply != "idle" { // the idle sweep only flushes drops; it is not an apply
 		g.cfg.Metrics.Applies.Add(1)
+		g.cfg.Metrics.ApplyKinds.Add(1, apply)
 		if err != nil {
 			g.cfg.Metrics.ApplyErrors.Add(1)
+			g.cfg.Metrics.ApplyKindErrs.Add(1, apply)
 		}
 	}
 	g.report(apply, conn, err)
@@ -869,4 +948,9 @@ func gradient(text string) string {
 		fmt.Fprintf(&b, "{#%02x%02x%02x}%c", c[0], c[1], c[2], text[i])
 	}
 	return b.String() + "{/}"
+}
+
+// Metric is the metric_* efuns' host side (vm.MetricsHost).
+func (g *game) Metric(kind, name, label string, v float64) error {
+	return g.cfg.Metrics.Lib.Record(kind, name, label, v)
 }

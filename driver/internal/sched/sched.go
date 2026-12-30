@@ -50,10 +50,11 @@ func (q *queue) Pop() any {
 
 // Scheduler is a set of pending calls.
 type Scheduler struct {
-	q     queue
-	byID  map[int64]*entry
-	last  int64
-	limit int
+	q       queue
+	byID    map[int64]*entry
+	last    int64
+	limit   int
+	lastDue time.Time // due time of the call PopDue returned last
 }
 
 // New makes a Scheduler that holds at most limit pending calls.
@@ -112,6 +113,9 @@ func (s *Scheduler) drop(e *entry) {
 	delete(s.byID, e.id)
 }
 
+// LastDue is when the call that PopDue returned last was due.
+func (s *Scheduler) LastDue() time.Time { return s.lastDue }
+
 // Next is when the earliest pending call is due.
 func (s *Scheduler) Next() (time.Time, bool) {
 	if len(s.q) == 0 {
@@ -130,6 +134,7 @@ func (s *Scheduler) PopDue(now time.Time, maxID int64) (func() error, bool) {
 			return s.popOlder(now, maxID)
 		}
 		s.drop(e)
+		s.lastDue = e.due
 		return e.fn, true
 	}
 	return nil, false
@@ -148,6 +153,7 @@ func (s *Scheduler) popOlder(now time.Time, maxID int64) (func() error, bool) {
 		return nil, false
 	}
 	s.drop(best)
+	s.lastDue = best.due
 	return best.fn, true
 }
 

@@ -39,6 +39,19 @@ func newHTTP(cfg config.Config, set *metrics.Set) (*httpx.Client, error) {
 				set.HTTPRejectConc.Add(1)
 			}
 		},
+		OnCall: func(host string, denied bool, status int, failed bool) {
+			class := "error"
+			switch {
+			case denied:
+				host, class = "-", "denied"
+			case status >= 200 && status < 600:
+				class = fmt.Sprintf("%dxx", status/100)
+			}
+			if host == "" {
+				host = "-"
+			}
+			set.HTTPByHost.Add(1, host, class)
+		},
 		OnResult: func(denied, failed bool, took time.Duration) {
 			set.HTTPDur.Observe(took)
 			set.HTTPCalls.Add(1)

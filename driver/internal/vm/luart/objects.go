@@ -171,6 +171,7 @@ func (r *Runtime) registerEfuns() {
 	r.registerObjectEfuns(efuns)
 	r.registerAccountEfuns(efuns)
 	r.registerHTTPEfuns(efuns)
+	r.registerMetricEfuns(efuns)
 	for name, fn := range efuns {
 		r.L.SetGlobal(name, r.L.NewFunction(fn))
 	}
@@ -207,6 +208,7 @@ func (r *Runtime) load(path string) (*lua.LTable, error) {
 		return nil, err
 	}
 	r.classes[k] = c
+	r.objEvent("program_load", false)
 	return c, nil
 }
 
@@ -253,7 +255,14 @@ func (r *Runtime) exec(k string) (*lua.LTable, error) {
 // the new file fails (syntax error, runtime error), the old code stays.
 func (r *Runtime) Reload(path string) error { return r.guard(func() error { return r.reload(path) }) }
 
-func (r *Runtime) reload(path string) error {
+func (r *Runtime) reload(path string) (err error) {
+	defer func() {
+		if err != nil {
+			r.objEvent("reload_error", false)
+		} else {
+			r.objEvent("reload_ok", false)
+		}
+	}()
 	k := key(path)
 	fresh, err := r.exec(k) // run first: nothing changes if it fails
 	if err != nil {

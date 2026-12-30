@@ -87,6 +87,14 @@ type Host interface {
 	Work(run func() any, done func(result any) error) error
 }
 
+// MetricsHost is an optional interface of a Host (the metric_* efuns). Metric records one
+// value for a metric the lib names: kind is "counter" (add v), "gauge" (set v) or
+// "histogram" (observe v). label may be "". It errors for a bad name, label or value, or
+// when the lib has made too many metrics. A Host without it makes the efuns do nothing.
+type MetricsHost interface {
+	Metric(kind, name, label string, v float64) error
+}
+
 // Runtime is what the lib offers the driver (applies). The game loop calls it on
 // its own goroutine, one call at a time, and each call runs to completion.
 // A returned error means the lib failed. The driver logs it and carries on.

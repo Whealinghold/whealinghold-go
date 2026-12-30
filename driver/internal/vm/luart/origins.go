@@ -146,6 +146,14 @@ func (o *objects) uncount(rec *objRec) {
 	s.mu.Unlock()
 }
 
+// liveCount is the live object count alone, cheap enough for a gauge.
+func (o *objects) liveCount() int {
+	s := o.init()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live
+}
+
 // count is the live object count and the program path with the most live objects.
 func (o *objects) count() (n int, top string) {
 	s := o.init()
