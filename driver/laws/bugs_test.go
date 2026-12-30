@@ -328,6 +328,27 @@ var boxTag = func() *regexp.Regexp {
 	return regexp.MustCompile(titled + `|` + plain)
 }()
 
+var (
+	readerHalf = regexp.MustCompile(`(?s)\{reader\}.*?\{/reader\}`)
+	visualHalf = regexp.MustCompile(`(?s)\{visual\}.*?\{/visual\}`)
+)
+
+// trustedScreens are the shipped screen files (welcome, goodbye, motd). The lib sends them as
+// written, and their author may use {visual} blocks, so the markup check skips them. Text a
+// player typed is never in a screen file, so nothing is hidden by this.
+var trustedScreens = func() []string {
+	var out []string
+	files, _ := filepath.Glob("../../lib/*/screens/*.txt")
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && strings.TrimSpace(string(b)) != "" {
+			text := strings.TrimRight(string(b), " \t\r\n")
+			// What Text.wrap_for sends: a client sees one half of each {visual}/{reader} pair.
+			out = append(out, text, readerHalf.ReplaceAllString(text, ""), visualHalf.ReplaceAllString(text, ""))
+		}
+	}
+	return out
+}()
+
 // bugVet is every rule about the bytes a client is sent that holds for any output.
 func bugVet(s bugSend) error {
 	if s.id == 0 {
@@ -347,6 +368,9 @@ func bugVet(s bugSend) error {
 		}
 	}
 	t = boxTag.ReplaceAllString(t, "")
+	for _, screen := range trustedScreens {
+		t = strings.ReplaceAll(t, screen, "")
+	}
 	for i := 0; i < len(t); i++ {
 		if t[i] != '{' {
 			continue

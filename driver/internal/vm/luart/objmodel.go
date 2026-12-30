@@ -2,6 +2,7 @@ package luart
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"runtime"
@@ -11,8 +12,38 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
+// textFile reports whether name is a text file read_text may read: a .txt or .md file with a name.
+func textFile(name string) bool {
+	base := name[strings.LastIndex(name, "/")+1:]
+	return (strings.HasSuffix(base, ".txt") || strings.HasSuffix(base, ".md")) && base != ".txt" && base != ".md"
+}
+
+// readText reads a lib text file for read_text. why is "" on success.
+func (r *Runtime) readText(name string) (text, why string) {
+	// Check before Open: opening a FIFO blocks the whole VM until a writer shows up.
+	if fi, err := r.root.Stat(name); err != nil || !fi.Mode().IsRegular() {
+		return "", "not found"
+	}
+	f, err := r.root.Open(name) // also refuses symlinks that leave the lib
+	if err != nil {
+		return "", "not found"
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxTextBytes+1))
+	switch {
+	case err != nil:
+		return "", "not found"
+	case len(b) > maxTextBytes:
+		return "", "too big"
+	}
+	return string(b), ""
+}
+
 // Limits of the object model (doc/contracts/object-model.md).
 const (
+	maxTextBytes = 64 << 10 // read_text: largest file
+	maxTextNames = 1000     // list_text: most names returned
+
 	defaultMaxObjects  = 100000
 	defaultMaxContents = 1024
 	maxDepth           = 16  // containment depth
@@ -348,6 +379,37 @@ func (r *Runtime) registerObjectEfuns(efuns map[string]lua.LGFunction) {
 		name := key(ls.CheckString(1)) + ".lua"
 		fi, err := r.root.Stat(name)
 		ls.Push(lua.LBool(fs.ValidPath(name) && err == nil && fi.Mode().IsRegular()))
+		return 1
+	}
+	// read_text(path) and list_text(dir): read-only text files inside the lib (doc/contracts/efuns.md).
+	efuns["read_text"] = func(ls *lua.LState) int {
+		name := strings.TrimPrefix(ls.CheckString(1), "/")
+		if !textFile(name) || !fs.ValidPath(name) {
+			ls.RaiseError("read_text: bad path %q", name)
+		}
+		text, why := r.readText(name)
+		if why != "" {
+			ls.Push(lua.LNil)
+			ls.Push(lua.LString(why))
+			return 2
+		}
+		ls.Push(lua.LString(text))
+		return 1
+	}
+	efuns["list_text"] = func(ls *lua.LState) int {
+		dir := strings.TrimPrefix(ls.CheckString(1), "/")
+		if !fs.ValidPath(dir) {
+			ls.RaiseError("list_text: bad path %q", dir)
+		}
+		out := ls.NewTable()
+		ents, _ := fs.ReadDir(r.root.FS(), dir) // a missing directory is an empty list
+		for _, e := range ents {
+			n := e.Name()
+			if e.Type().IsRegular() && textFile(n) && out.Len() < maxTextNames {
+				out.Append(lua.LString(n))
+			}
+		}
+		ls.Push(out)
 		return 1
 	}
 	// destruct(obj): see doc/contracts/object-model.md.

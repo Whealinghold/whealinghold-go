@@ -96,6 +96,8 @@ function Master:enter(id, name, role)
   pcall(metric_count, "logins")
   online(self)
   p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
+  local motd = load_object("lode/util/texts").screen("motd", "") -- screens/motd.txt, if the site has one
+  if motd ~= "" then p:show(motd) end
   if not took then self:say("* " .. p:name() .. " joined\n") end -- a takeover is not a join
   self.bugs:greet(id, name) -- reports closed while the player was away
   p:enter_world() -- the saved room and belongings arrive, then the player is placed and looks
@@ -188,7 +190,10 @@ function Master:input(id, line)
   local p = self.players[id]
   if not p then return end
   pcall(metric_count, "commands")
-  if line == "/quit" then return kick(id, "Goodbye.\n") end
+  if line == "/quit" then
+    local bye = load_object("lode/util/texts").screen("goodbye", "Goodbye.\n")
+    return kick(id, load_object("lode/util/text").wrap_for(id, bye))
+  end
   -- A question waiting for an answer (lode/util/modal.lua) takes the line before any command.
   if load_object("lode/util/modal").input(p, line) then return end
   -- The accounts service finds who you are from its own session table.

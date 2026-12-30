@@ -42,4 +42,11 @@ the tools are broken), and say why in the pull request. CI runs the same checks.
 `doc/contracts/` is the source of truth; change the contract first, then the
 code. See `doc/README.md`.
 
+- Documents are markdown (`.md`). This includes the help topics in
+  `lib/*/help/`.
+- The longest line is 80 characters. Wrap prose at 80. A table row, a code
+  block or a URL that cannot be split may go over.
+- New and changed documents follow this. Older documents are wrapped when
+  someone next edits them. A test checks the shipped help files.
+
 Read receipt: VUNT5QU9

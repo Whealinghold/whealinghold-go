@@ -44,7 +44,11 @@ function Login:setup(id, svc)
   self:prompt_account()
 end
 
-function Login:greeting() self:say("{green}Welcome.{/}\n") end
+-- The welcome screen is the file screens/welcome.txt (game/ first, then lode/; doc/lib/texts.md).
+function Login:greeting()
+  local text = load_object("lode/util/texts").screen("welcome", "{green}Welcome.{/}\n")
+  self:say(load_object("lode/util/text").wrap_for(self.id, text))
+end
 
 -- Idle timeout: reset on every line. secs overrides it while we wait for a sign-in
 -- the player does on another device.

@@ -13,14 +13,17 @@ lib/
                        and the builder layer (prelude, schema, void)
     daemons/           services: accounts, login, settings, bugs, mail, llm, world
     cmds/              look, go, get, drop, /brief, /prompt (cmd.lua, prompt.lua)
-    util/              text, json, config
-    defaults/          shipped settings: accounts, bugs, mail, world
+    util/              text, json, config, texts, help
+    help/              help topics: player/ and builder/ (markdown)
+    screens/           welcome and goodbye screens (text files)
+    defaults/          shipped settings: accounts, box, bugs, mail, world
     examples/start/    a demo area (the default start room, until you set your own)
   game/                yours.
     master.lua         inherits lode/master
     config/            overrides for lode/defaults (same file name)
     std/               your classes, which inherit lode/std/...
     cmds/              your commands
+    help/, screens/    your help topics (markdown) and screens (text); they replace Lode's by name
     domains/           your areas, one directory each
   stubs/               editor stubs for the efuns
 ```
@@ -35,13 +38,15 @@ Start the driver with `-master game/master` (the default) and `-lib-dir lib`.
 | Set where players start | `game/config/world.lua`: `return { start = "game/domains/town/square" }`. |
 | Add a slash command | In `Game:create()` on your master: `self:command("/shout", function(master, player, args) ... end)`. |
 | Add a verb | `load_object("lode/cmds/cmd").add("wave", function(player, rest) ... end)`. |
+| Change help or a screen | Put `game/help/player/<topic>.md` or `game/screens/welcome.txt` in place. It wins over the Lode file of the same name (`texts.md`). |
 | Add a room, item or NPC | A file under `game/domains/<area>/` in the `room { ... }` style (`objects.md`). |
 | Change behaviour of a class | A file in `game/std/` that inherits the Lode class (`inherit("lode/std/room")`) and overrides what it needs. Call the parent for the rest. |
 | Hook the master | Define the method on `Game` and call `Base.method(self, ...)` when you still want the shipped one. |
 
-A file under `game/` never replaces a file under `lode/`, and you cannot add a verb or slash
-command with the name of a shipped one. That is deliberate: it keeps an upgrade from changing
-what your game does without anyone noticing.
+A *code* file under `game/` never replaces a file under `lode/` (help and
+screens are text and do replace by name, see `texts.md`), and you cannot add a
+verb or slash command with the name of a shipped one. That is deliberate: it
+keeps an upgrade from changing what your game does without anyone noticing.
 
 ## What you must not do
 

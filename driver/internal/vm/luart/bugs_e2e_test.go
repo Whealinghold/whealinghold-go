@@ -32,8 +32,8 @@ func TestBugEndToEnd(t *testing.T) {
 	}
 
 	// 1. A player files; help is plain; the wizard works the report; the online reporter is told.
-	say(2, "/help", "Report a problem with /bug")
-	say(3, "/help", "Wizards: /bugs lists open reports")
+	say(2, "/bugs help", "Report a problem with /bug")
+	say(3, "/bugs help", "Wizards: /bugs lists open reports")
 	say(2, "/bug The bridge is missing.", "Report 1 filed")
 	say(3, "/bugs", "Showing open reports 1 to 1 of 1.", "Report 1. Bug. Open.")
 	say(3, "/bugs claim 1", "claimed")

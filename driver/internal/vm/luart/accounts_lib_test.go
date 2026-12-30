@@ -1171,7 +1171,7 @@ func TestCommandsAfterLogin(t *testing.T) {
 	w.line(2, "/saved")
 	w.expect(2, "1 saved under player/: player/bobby")
 	w.line(2, "/quit")
-	if len(w.kicked[2]) != 1 || !strings.Contains(w.kicked[2][0], "Goodbye") {
+	if len(w.kicked[2]) != 1 || !strings.Contains(w.kicked[2][0], "Thanks for playing!") {
 		t.Errorf("/quit: %q", w.kicked[2])
 	}
 	w.line(1, "/map")

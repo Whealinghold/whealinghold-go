@@ -130,6 +130,17 @@ function object_name(obj) end
 ---@return boolean
 function has_program(path) end
 
+---Read a `.txt` or `.md` file in the lib. Returns the text, or nil and "not found" / "too big".
+---@param path string
+---@return string?
+---@return string?
+function read_text(path) end
+
+---Names (with extension) of the `.txt` and `.md` files directly in `dir`, sorted. Empty if there is no such directory.
+---@param dir string
+---@return string[]
+function list_text(dir) end
+
 ---Destroy an object: runs `remove()`, moves its contents out, then wipes it.
 ---@param obj Obj
 ---@return boolean

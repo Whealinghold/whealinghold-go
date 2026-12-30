@@ -259,6 +259,39 @@ build a key from it. Works on a destructed object. Raises for a non-object.
 `true` if the lib has a program file for `path` (a regular file inside the lib
 root). It reveals nothing `load_object` would not. Use it to check exits.
 
+## `read_text(path)`
+
+Read a text file (`.txt` or `.md`) from the lib: help topics and screens
+(`doc/lib/texts.md`). Returns the contents as a string, or `nil, reason`
+where `reason` is `"not found"` (no such file, not a regular file, or a
+symlink out of the lib) or `"too big"` (over 64 KiB). It is read-only and
+confined to the lib directory, like `load_object`. Nothing is cached: each
+call reads the file, so an edit shows at once.
+
+- `path` is relative to the lib root, as for `load_object` (a leading `/` is
+  allowed), and must end in `.txt` or `.md`.
+- Errors: a path that does not end in `.txt` or `.md`, or is bad (`..`, an
+  empty element).
+- The text is the author's, so it is trusted as markup. Never build `path`
+  from player text without checking it first (`lode/util/texts.lua` does this
+  for you).
+
+```lua
+local text, why = read_text("game/screens/welcome.txt")
+```
+
+## `list_text(dir)`
+
+The names of the `.txt` and `.md` files directly in `dir` (a lib path with no
+trailing slash), with the extension, as a sorted array. A missing directory
+gives an empty array. Only regular files are listed. At most 1000 names come
+back. Errors: a bad `dir` (`..`, an empty element).
+
+```lua
+for _, name in ipairs(list_text("game/help/player")) do ... end
+-- "magic.md", ...
+```
+
 ## `destruct(obj)`
 
 Destroy an object. Returns `true`, or `false` if `obj` is not a live object or is

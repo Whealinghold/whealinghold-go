@@ -60,3 +60,23 @@ Rules:
 Do not write temporary reports or any other document that is not intended
 to be committed into the repository.
 When you add new documentation you must update doc/documentation_index.md
+
+Put each document where its reader looks for it:
+
+- **In-game help** is for people using the game. It is markdown in
+  `lib/lode/help/` and is shown by the `help` command (`doc/lib/texts.md`):
+  - `player/`: for every player.
+  - `builder/`: for builders, such as how to write rooms or draw a box.
+  - `driver/`: for builders, about what the driver gives the lib (efuns,
+    markup, limits).
+  - A game's own help goes in `lib/game/help/`, never in `lode/`.
+  - Add each new builder topic to `lib/lode/help/builder/index.md`.
+- **Repo docs** are for people who work on Wheal and Lode. They go in `doc/`,
+  in the folder that matches the subject: `contracts/` (driver and lib
+  boundary), `driver/`, `lib/`, `adr/` (decisions). Index them in
+  `doc/documentation_index.md` and `doc/README.md`.
+- A new lib feature usually needs both: a short help topic that says how to use
+  it, and a repo doc that holds the detail. The help topic ends with "See
+  `doc/...`". Do not copy the detail into both.
+Documentation is markdown, with lines of at most 80 characters
+(see doc/contributing.md, "Docs").

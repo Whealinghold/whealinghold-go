@@ -40,8 +40,12 @@ local function brief(who, w)
   who:show("Brief mode is " .. (Prefs.get(who, "brief") and "on" or "off") .. ". Use /brief on or /brief off.\n")
 end
 
+-- help [topic]: text files under help/ (lode/util/help.lua, doc/lib/texts.md).
+local function help(who, w) who:show(load_object("lode/util/help").text(who.role, w)) end
+
 local VERBS = {
   ["/brief"] = brief,
+  help = help, ["/help"] = help,
   look = look, l = look,
   i = inventory, inv = inventory, inventory = inventory, -- (only alone, see Cmd.run)
   get = function(who, w) if w == "" then return who:show("Get what?\n") end said(who, who:take(w)) end,
