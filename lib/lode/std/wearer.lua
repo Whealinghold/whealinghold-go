@@ -53,8 +53,8 @@ local function assign(parts, worn, body)
   for _, p in ipairs(parts) do
     local have = count[p.kind] or 0
     local n = p.all and have or p.count
-    if have == 0 and p.optional then n = 0 end
-    if n == 0 then return nil, "no " .. p.kind end
+    -- an optional part the body cannot hold was skipped by plan(): it has no ids to match
+    if have == 0 and p.optional then n = 0 elseif n == 0 then return nil, "no " .. p.kind end
     local seen = {}
     for _ = 1, n do
       local id = worn[i]

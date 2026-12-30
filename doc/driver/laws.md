@@ -65,6 +65,10 @@ The module depends on an unreleased version (a pseudo-version of `main`).
 | `ThemeCopyLaw` | The real theme code and accounts service with two accounts of two characters each, all playing. Random role and preset changes, `/colour reset`, relogs and `/colour copy` from any name (own, sibling, other account, wrong case, unknown). A copy makes the target's colours equal the source's exactly when both are on one account, they differ and the source has something to copy; otherwise nothing changes. Copying never writes the source's saved document, nor that of any character but the target. |
 | `MenuLaw` | The real `lode/util/modal.lua` and `menu.lua` with two players and random `/pick` and `/nest` menus and answers (number, key, prefix, ambiguous prefix, `q`, `?`, empty, a command). While a question is open the next line is its answer and never a command; replies match a model of each player's stack; one player's menu never reaches the other; enough cancels always free a player. |
 | `HelpLaw` | The real `lode/util/help.lua` for each shipped role and random topics (shipped, junk, traversal, markup). Builder and driver topics are readable only by roles that can build, player topics by everyone, and junk never fails or echoes a tag unescaped. |
+| `CoversParseLaw` | (in `driver/internal/vm/luart`) The real `lode/util/covers.lua` (`parse_covers` and `parse_counts`) on random lists (clean, hostile and plain entries, layers and kinds inside and outside the slot vocabulary, counts `*0` to `*17`, `*all`, `?`, leading zeros, UTF-8, over-long entries, more than 8 or 32 entries) against an independent Go parser. Both accept or both reject; accepted lists give the same kind, layer, count, `all` and optional fields; every rejection names the list and the index of the bad entry. |
+| `SpeciesLaw` | (in `driver/internal/vm/luart`) The real `lode/util/species.lua` on random species (names, inline tables, a catalogue of game species files: chains to and past the base depth of 4, cycles, a lode/game name clash, negative counts, bodies at the 64-slot cap, tag floods, deep or large `game` tables, broken source) against a Go model. Same error or same body, tags and `game` table; the `game` table is a deep copy that never shares a table with the input or the file, and is not inherited through `base`. |
+| `WearLaw` | The real `lode/std/wearer.lua`, `living.lua` and `hooks.lua` in the real runtime (one wearer, a second creature, a room, 20 items of 10 kinds of cover, 5 bodies including none and 27 slots) against a model of slot occupancy. Random wear, unwear, move to the pack, the floor or another creature, species change, `refresh_body`, `can_wear`, `on_wear`, `can_remove` and `on_remove` hooks (refuse, give a reason, raise, change the list they were given, never return), forged `worn` fields (also read by the next wear, unwear or move), and destruct. The result of each call, the slots each item holds (first free slot, layers, `*all`, optional parts), what a refused call leaves behind, and the hook counters equal the model. |
+| `WornPersistLaw` | The real world service, player file and wearer in the accounts-less test world (each run starts a world). Random give, wear, remove, drop, take, plant, species change and relog, where a relog first damages the stored record (species file gone or broken, species edited, bad `w`, a node for a non-persistent item, `w` on a floor node, slots copied from another node). `w` is stored only for items held by a living thing; a bad or stale claim is dropped on login; a species that does not resolve keeps the record byte for byte and the session is not saved; floor documents never hold `w`. |
 | `TestObjectModelE2E` (not a law) | Real lib, real runtime, fake clock, in-memory store: a player drops a persistent item in a room, the floor is saved only after the debounce, the runtime restarts on the same store, the player logs back into the room she left, the floor is rebuilt from its document, and the item is on the floor once. |
 
 The client laws live in `driver/internal/loop/client_law_test.go`, because they
@@ -82,6 +86,30 @@ at a joiner or selector, and `/set emoji` or `get_option` reversed.
 The client law cannot see the cap or the table, as it uses the renderer as its
 oracle.
 
+The slots laws were checked the same way (each failed with a short sequence,
+the code restored byte for byte). `CoversParseLaw`: a count of 17 allowed,
+`*all` with a number, a kind that ends in a digit, `?` allowed in counts,
+`kind@layer` twice allowed, 9 parts allowed, the error without the index.
+`SpeciesLaw`: a remove below zero allowed, tag removal ignored, a base depth of
+5 and of 3, the `game` table shared and not copied, the lode/game clash
+allowed, the slot cap at 63 and 65, the tag cap at 17, the game table
+inherited through `base`, the game entry cap at 63 and 65, empty kinds not
+dropped. `WearLaw`: the last free slot taken, a partial wear left after a
+refusal, the layer rule of `can_remove` removed, `release` not refusing a worn
+item, `refresh_body` and `set_species` not clearing, a hook given the live
+list, a duplicate claim not found, `*all` taking what is free, a raising
+`can_wear` allowing, `can_remove` not asked, `on_remove` not told, and no scan
+before wear, unwear or release. `WornPersistLaw`: `w` written for floor items,
+a floor node's `w` trusted, the species not saved, restored or kept by
+`set_species`, `w` not saved for a player, no refresh after the unpack, and
+`no_save` not set when a species does not resolve. Two changes survive and are
+equivalent: `w` read without the shape check (the next scan clears it) and the
+species restored after the unpack (the refresh follows it). `WearLaw` found a
+real bug on its first run: an optional part the body cannot hold (`arm?` on a
+body with no arms) made every scan clear the item's `worn` field, so the item
+was worn for one call only. `Wearer.assign` now skips such parts as the
+planner does. `Object:move` clearing `worn` lives in `lode/std/object.lua`
+and was not mutated.
 The object laws were checked the same way (each failed with a short sequence, the code restored with a byte-for-byte comparison): the loop check removed (`move 1 -> 1` accepted), teardown not removing call_outs (flood, destruct), teardown not spilling contents, the full check off by one (only the fixed scenario reaches it, the random law does not), a new arrival put first in an inventory, `save_object` accepting an object, the hook caller forged as `master.lua`, and the hooks' answers ignored (the builder saved and restored `world/` keys). The e2e test failed when arrays stopped being encoded, and when moves stopped relinking.
 
 Notes on the object laws. The contract does not say whether the master and services count against `-max-objects`, so the model allows a refusal one object early. It also does not define "depth" exactly: the laws read it as the number of containers above an object, so a chain of 17 objects is allowed and 18 is not. `all_inventory` is capped at `max-contents` while destruct spill is not, so the model never destructs into a state above the cap. The e2e test is the only one that boots the real world service; the other two object laws use their own small libs, so they test the driver's mechanism and the contract's rules, not `lode/daemons/world`.
