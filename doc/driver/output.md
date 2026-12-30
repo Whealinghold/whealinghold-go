@@ -115,5 +115,6 @@ when it exists. Rendered text never contains 0xFF, so no IAC escaping is needed.
   (`networking.md`).
 - Next: a `style` module in the lib; GMCP; NAWS and CHARSET if needed.
 - Decided: GMCP never replaces text or `{reader}`; see `doc/contracts/gmcp.md`.
-- Not decided: how `{reader}` text should look for a room (one sentence, or the
-  full description plus exits).
+- Decided: a room in reader mode is "You are in X.", the builder's description, one
+  spoken exits sentence ("One exit: north.", "Exits: north and south.") and one sentence per
+  object. Brief mode (`/brief`) shortens travel to the title alone; see `doc/lib/objects.md`.

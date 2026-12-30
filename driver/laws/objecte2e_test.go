@@ -132,3 +132,32 @@ func TestObjectModelE2E(t *testing.T) {
 		t.Errorf("the coin is on the floor twice: %q", got)
 	}
 }
+
+// Brief mode: travel shows the title only, look is full, and the setting survives a restart
+// while the login screen stays full.
+func TestBriefTravelE2E(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../lib")); err != nil {
+		t.Fatal(err)
+	}
+	if err := omWrite(dir, omAreaFiles); err != nil {
+		t.Fatal(err)
+	}
+	h := omBoot(t, dir, nil, time.Unix(1_700_000_000, 0))
+	omWant(t, omJoin(t, h, 1, "bea", true), "A bare hall.")
+	omWant(t, omSay(t, h, 1, "/brief on"), "Brief mode on.")
+	got := omSay(t, h, 1, "n")
+	omWant(t, got, "Yard")
+	if strings.Contains(got, "A small yard.") {
+		t.Errorf("brief move showed the description: %q", got)
+	}
+	omWant(t, omSay(t, h, 1, "look"), "A small yard.")
+	omDo(t, h.line(1, "/quit"))
+	omDo(t, h.pump())
+
+	h2 := omBoot(t, dir, h.docs, h.now)
+	omWant(t, omJoin(t, h2, 1, "bea", false), "A small yard.") // login is always full
+	if got := omSay(t, h2, 1, "s"); strings.Contains(got, "A bare hall.") {
+		t.Errorf("brief setting was lost: %q", got)
+	}
+}

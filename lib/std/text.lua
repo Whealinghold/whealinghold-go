@@ -50,6 +50,12 @@ function Text.wrap_for(id, text)
   return Text.wrap(text, w)
 end
 
+-- "a", "a and b", "a, b and c": a spoken list.
+function Text.list(words)
+  if #words < 2 then return words[1] or "" end
+  return table.concat(words, ", ", 1, #words - 1) .. " and " .. words[#words]
+end
+
 -- "20 of 30": what a reader says for a pair of numbers.
 function Text.of(cur, max) return cur .. " of " .. max end
 

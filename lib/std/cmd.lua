@@ -13,7 +13,7 @@ end
 local function look(who, word)
   word = word:gsub("^at%s+", "")
   local here = environment(who)
-  if word == "" then return who:show(here:describe(who)) end
+  if word == "" then return who:see_room(true) end
   local o = who.find_in(here, word, who) or who.find_in(who, word)
   who:show(o and (o:long() .. "\n") or ("You see no " .. escape(word) .. " here.\n"))
 end
@@ -27,7 +27,20 @@ end
 
 local function said(who, _, msg) who:show(msg .. "\n") end
 
+-- /brief on|off: travel shows only the room title; look is always full.
+local function brief(who, w)
+  w = w:lower()
+  if w == "on" or w == "off" then
+    who.brief = (w == "on")
+    who:save()
+    return who:show(who.brief and "Brief mode on. Moving shows only the room name and exits. Use look for the full room.\n"
+      or "Brief mode off.\n")
+  end
+  who:show("Brief mode is " .. (who.brief and "on" or "off") .. ". Use /brief on or /brief off.\n")
+end
+
 local VERBS = {
+  ["/brief"] = brief,
   look = look, l = look,
   i = inventory, inv = inventory, inventory = inventory, -- (only alone, see Cmd.run)
   get = function(who, w) if w == "" then return who:show("Get what?\n") end said(who, who:take(w)) end,
@@ -35,7 +48,7 @@ local VERBS = {
   go = function(who, w)
     local dir = DIRS[w] or w
     local ok, why = who:go(dir)
-    if ok then look(who, "") else who:show(why .. "\n") end
+    if ok then who:see_room() else who:show(why .. "\n") end
   end,
 }
 VERBS.take, VERBS.grab = VERBS.get, VERBS.get

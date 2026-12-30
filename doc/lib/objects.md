@@ -40,6 +40,20 @@ return room {
 - Do not store things in the room's own fields at load time. The file holds the definition.
   Editing it and running `update` shows the change at once.
 
+## How a room is shown
+
+`Room:describe(viewer, opts)` is the one function that turns a room into text, and
+`player:see_room(full)` shows it to a player. `look` and login always show the full room: the
+title, the description, the exits and what lies here. Reader mode gets the same facts as
+sentences ("You are in Old Lane.", "Exits: north and south."). It never adds blank lines.
+
+Brief mode is a per-character setting, off by default: `/brief on`, `/brief off`, and `/brief`
+for the status. It is saved in the `player/<name>` record, so it survives logout and does not
+depend on reader mode. When it is on, a successful move shows only the room title and the exits line (no
+description or occupants). The player types `look` for the full room. A failed move shows
+only the reason. Login shows the full room. Call `who:see_room()` after a teleport, and it
+respects the setting. A reader who has never chosen is told about `/brief` once, at the first login (saved as `tipped`).
+
 ## An item
 
 ```lua

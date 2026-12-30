@@ -163,7 +163,7 @@ func TestWorldReaderMode(t *testing.T) {
 	w.join(1, "alice", "alice", true)
 	w.line(1, "look")
 	got := w.take(1)
-	if !strings.Contains(got, "You are in Town Square.") || !strings.Contains(got, "Exits: north.") || strings.Contains(got, "{bold}") || strings.Contains(got, "{cyan}north") {
+	if !strings.Contains(got, "You are in Town Square.") || !strings.Contains(got, "One exit: north.") || strings.Contains(got, "{bold}") || strings.Contains(got, "{cyan}north") {
 		t.Errorf("reader mode: %q", got)
 	}
 	w.opts = nil
@@ -407,4 +407,63 @@ func TestWorldBuilderCannotTouchProtectedThings(t *testing.T) {
 	if _, ok := w.docs["world/room/"+hall]; ok {
 		t.Error("a builder wrote a floor")
 	}
+}
+
+func TestWorldBriefMode(t *testing.T) {
+	w := newWorld(t, "", nil)
+	w.opts = map[string]string{"reader": "on"}
+	first := w.join(1, "alice", "alice", true)
+	if !strings.Contains(first, "A cobbled square") || !strings.Contains(first, "Tip: /brief on") {
+		t.Errorf("login is the full room plus a tip: %q", first)
+	}
+	w.line(1, "/brief")
+	w.expect(1, "Brief mode is off.")
+	w.line(1, "/brief on")
+	w.expect(1, "Brief mode on.")
+	w.line(1, "n")
+	got := w.take(1)
+	if !strings.Contains(got, "One exit: south.") || strings.Contains(got, "\n\n") || !strings.Contains(got, "Lane") {
+		t.Errorf("brief move: %q", got)
+	}
+	w.line(1, "n") // no exit north from the lane: the reason only
+	w.expect(1, "You can't go that way.")
+	w.line(1, "look")
+	w.expect(1, "One exit: south.") // look is always full
+	w.line(1, "/brief off")
+	w.line(1, "s")
+	w.expect(1, "A cobbled square")
+}
+
+// The tip is for readers only, and it is told once: a relogin or a choice silences it.
+func TestWorldBriefTipOnce(t *testing.T) {
+	w := newWorld(t, "", nil)
+	if got := w.join(1, "bob", "bob", true); strings.Contains(got, "Tip:") {
+		t.Errorf("a non-reader got the tip: %q", got)
+	}
+	w = newWorld(t, "", nil)
+	w.opts = map[string]string{"reader": "on"}
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/quit")
+	w2 := restart(t, w)
+	w2.opts = map[string]string{"reader": "on"}
+	if got := w2.join(1, "alice", "alice", false); strings.Contains(got, "Tip:") || !strings.Contains(got, "A cobbled square") {
+		t.Errorf("the tip repeated or login was not full: %q", got)
+	}
+}
+
+// Brief mode for a non-reader (visual markup), and a bad argument leaves the setting alone.
+func TestWorldBriefVisualAndBadArg(t *testing.T) {
+	w := newWorld(t, "", nil)
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/brief on")
+	w.take(1)
+	w.line(1, "/brief maybe")
+	w.expect(1, "Brief mode is on.")
+	w.line(1, "n")
+	got := w.take(1)
+	if !strings.Contains(got, "Exits: ") || strings.Contains(got, "You are in") || strings.Contains(got, "\x1b") || !strings.Contains(got, "Lane") {
+		t.Errorf("visual brief move: %q", got)
+	}
+	w.line(1, "look")
+	w.expect(1, "south")
 }

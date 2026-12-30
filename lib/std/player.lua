@@ -54,7 +54,7 @@ function Player:arrived(key, data, err)
     self.no_save = true
   end
   data = type(data) == "table" and data or {}
-  self.note = data.note
+  self.note, self.brief, self.tipped = data.note, data.brief, data.tipped
   self.lost = w:unpack(w:join(data.inv, data.lost), self)
   self.placed = true
   local ok, why = self:move(w:place_for(data.loc))
@@ -62,7 +62,25 @@ function Player:arrived(key, data, err)
     log(key .. ": could not place player: " .. tostring(why))
     self:move(get_object("std/void"))
   end
-  self:show(environment(self):describe(self))
+  self:see_room(true) -- always the full room at login
+  -- Offer brief mode once to a reader who has never chosen. Never forced.
+  if self.brief == nil and not self.tipped then
+    local ok, on = pcall(function()
+      return get_option(self.id, "reader") == "on" or get_option(self.id, "mtts_reader") == "on"
+    end)
+    if ok and on then
+      self:show("Tip: /brief on shows only room names and exits when you move. Use look for the full room.\n")
+      self.tipped = true -- told once: saved so later logins stay quiet
+      self:save()
+    end
+  end
+end
+
+-- Show the room I am in. Brief mode (my setting) shows the title only, unless `full`.
+-- Use this after a teleport or a builder move; look and login pass full=true.
+function Player:see_room(full)
+  local here = environment(self)
+  if here then self:show(here:describe(self, { brief = self.brief and not full })) end
 end
 
 -- The record: note, room path and what is carried (see doc/contracts/object-model.md). Not
@@ -71,7 +89,7 @@ function Player:save()
   if not self.placed or self.no_save then return end
   local here = environment(self)
   save_object(keyof(self), {
-    v = 1, note = self.note, loc = here and object_path(here),
+    v = 1, note = self.note, brief = self.brief, tipped = self.tipped, loc = here and object_path(here),
     inv = find_object("std/world"):pack(self), lost = self.lost,
   })
 end

@@ -116,21 +116,29 @@ function Room:_leave(what, to)
   Object._leave(self, what, to)
 end
 
--- What a player sees. {visual}/{reader} pairs: the same facts in both modes.
-function Room:describe(viewer)
-  local t = {
-    "{visual}{bold}" .. escape(self:short()) .. "{/}{/visual}{reader}You are in " .. escape(self:short()) .. ".{/reader}",
-    self:long(),
-  }
+-- What a player sees. {visual}/{reader} pairs: the same facts in both modes. opts.brief returns
+-- the title and the exits line (travel in brief mode; doc/lib/objects.md). Never blank-line padded.
+function Room:describe(viewer, opts)
+  local Text = load_object("std/text")
+  local title = escape(self:short())
   local dirs = {}
   for d in pairs(self.exits or {}) do dirs[#dirs + 1] = d end
   table.sort(dirs)
+  local exits
   if #dirs == 0 then
-    t[#t + 1] = "There are no obvious exits."
+    exits = "There are no obvious exits."
   else
-    t[#t + 1] = "{visual}Exits: {cyan}" .. table.concat(dirs, "{/}, {cyan}") .. "{/}{/visual}"
-      .. "{reader}Exits: " .. table.concat(dirs, ", ") .. ".{/reader}"
+    exits = "{visual}Exits: {cyan}" .. table.concat(dirs, "{/}, {cyan}") .. "{/}{/visual}"
+      .. "{reader}" .. (#dirs == 1 and "One exit: " or "Exits: ") .. Text.list(dirs) .. ".{/reader}"
   end
+  if opts and opts.brief then
+    return "{visual}{bold}" .. title .. "{/}{/visual}{reader}" .. title .. ".{/reader}\n" .. exits .. "\n"
+  end
+  local t = {
+    "{visual}{bold}" .. title .. "{/}{/visual}{reader}You are in " .. title .. ".{/reader}",
+    self:long(),
+    exits,
+  }
   for _, o in ipairs(all_inventory(self)) do
     if o ~= viewer then t[#t + 1] = escape(o:short()) .. (o.is_living and " is here." or " lies here.") end
   end

@@ -24,7 +24,7 @@ function Master:disconnect(id) self.players[id] = nil end
 load_object("std/prompt").hook(Master)
 return Master`
 
-func a11yRT(t *testing.T, opts map[string]string) (*Runtime, *recorder) {
+func a11yRT(t *testing.T, opts map[string]string, extra ...[2]string) (*Runtime, *recorder) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
@@ -32,6 +32,9 @@ func a11yRT(t *testing.T, opts map[string]string) (*Runtime, *recorder) {
 	}
 	h := &recorder{sent: map[vm.ConnID]string{}}
 	write(t, dir, "t/m.lua", fakeMaster)
+	for _, f := range extra {
+		write(t, dir, f[0], f[1])
+	}
 	write(t, dir, "t/probe.lua", `local Text = load_object("std/text")
 local P = {}
 function P:run(s) return Text.wrap_for(1, s) end

@@ -159,7 +159,7 @@ Only mutable state is saved, by the lib, on top of `save_object`.
 
 | Key | Owner file | Content |
 |---|---|---|
-| `player/<name>` | `std/player.lua` | existing record, plus `v`, `loc` (room path) and `inv` (nodes) |
+| `player/<name>` | `std/player.lua` | existing record, plus `v`, `loc` (room path), `inv` (nodes) and `brief` (true, false or nil: brief travel mode; nil means never chosen) and `tipped` (true once the `/brief` tip was shown) |
 | `world/room/<room path>` | `std/world.lua` (new protected prefix `world/`) | `{v=1, items=[nodes], lost=[raw nodes]}` |
 | `state/...` | `std/persistent.lua` | unchanged: singleton state such as a door |
 
@@ -389,3 +389,5 @@ per file, whether every callback path (`hash`, `http`, `read_secret`, `accounts.
 `callMethod`, the cost of weak cleanups at 100000 objects, and which existing tests pass plain
 tables to `call_out` or `bind_connection` (they will need real objects). A stray
 `driver/internal/vm/luart/luart.test` binary exists in the tree and should not be committed.
+
+Read receipt: NDHYRK77
