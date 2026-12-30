@@ -1,6 +1,6 @@
 # Changing roles
 
-A site owner sets any character to any role with:
+An admin or a site owner sets any character to any role with:
 
     /promote <character> <role>
 

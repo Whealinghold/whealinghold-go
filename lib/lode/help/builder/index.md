@@ -17,7 +17,7 @@ Players see the topics under `help` too. These are for builders.
 - `help markup`: colour tags, screen-reader tags and emoji tags.
 - `help efuns`, `help client`, `help limits`: what the driver gives you, how
   clients differ, and the limits you can hit.
-- `help promote`: change a character's role (site owner only).
+- `help promote`: change a character's role (admin and site owner).
 - `help role-config`: define roles and what each may do.
 - `help staff`: the commands for staff, and what each needs.
 - `help pref-options`: add a per-player option or a prompt field.

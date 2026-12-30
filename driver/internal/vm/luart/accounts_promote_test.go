@@ -84,8 +84,8 @@ func TestPromoteRefusals(t *testing.T) {
 	w := promoteWorld(t)
 	before := w.docs["account/"+accountID(w, "vic")]
 
-	// Only role.set may do it: not an admin, not a player.
-	w.line(1, "/promote wizz admin")
+	// Only role.set may do it (admin and site owner): not an arch wizard, not a player.
+	w.line(1, "/promote wizz arch wizard")
 	w.take(1)
 	w.take(2)
 	w.enter(2, "wizz", "wizz")
@@ -121,16 +121,18 @@ func TestPromoteRefusals(t *testing.T) {
 	}
 }
 
-// A promoted admin can reset a player, but not change roles.
-func TestPromotedAdminCannotPromote(t *testing.T) {
+// A promoted admin can change roles, and still lock a character that ranks below them.
+func TestPromotedAdminCanPromote(t *testing.T) {
 	w := promoteWorld(t)
 	w.line(1, "/promote wizz admin")
 	w.take(2)
 	w.enter(2, "wizz", "wizz")
-	w.line(2, "/promote vic site_owner")
-	w.expect(2, "You may not do that")
+	w.line(2, "/promote vic wizard")
+	w.expect(2, "vic is now wizard (was player)")
 	w.line(2, "/lock vic")
 	w.expect(2, "Locked account")
+	w.line(2, "/promote wizz player")
+	w.expect(2, "cannot change your own role")
 }
 
 // /promote shares the admin rate limit, so a hijacked session cannot rewrite every role at once.

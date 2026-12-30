@@ -29,7 +29,7 @@ return {
     moderator   = { "bug.manage", "account.lock" },
     wizard      = { "build", "bug.manage" },
     arch_wizard = { "build", "bug.manage", "bug.admin" },
-    admin       = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    admin       = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
     site_owner  = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
   role_order   = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },  -- lowest rank first
@@ -250,11 +250,11 @@ characters still use the password.
 stale sessions: after a reset or a grant, `kick` the account in game or restart. Do not run
 operator mode against a SQLite file a live server holds.
 
-**Role changes.** `/promote <character> <role>` needs `role.set` (only `site_owner` by default).
+**Role changes.** `/promote <character> <role>` needs `role.set` (`admin` and `site_owner` by default).
 The target is a character name found through `name/<name>`, never a login name. The role
 (spaces, `-` and `_` are the same) must exist in `roles`. The caller cannot change their own
 character, and there is no outrank rule: `role.set` is the top of the ladder, so it may set
-any level, including `site_owner`. The caller is found from the lib's own session table, as for
+any level, including `site_owner`: an admin may make a site owner. The caller is found from the lib's own session table, as for
 `/reset`, and the request is checked again against the fresh account record. The change is
 saved with an `audit/` entry, shares the `/reset` rate limit, and closes the target's
 connection if the character is playing, so the new role applies at its next login.

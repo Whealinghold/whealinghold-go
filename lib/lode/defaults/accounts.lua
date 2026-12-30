@@ -14,10 +14,10 @@ return {
     moderator = { "bug.manage", "account.lock" },
     wizard = { "build", "bug.manage" },
     arch_wizard = { "build", "bug.manage", "bug.admin" },
-    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
     site_owner = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
-  -- lowest rank first. Only a site_owner may change roles (/promote, "role.set").
+  -- lowest rank first. Only a role with role.set (admin, site_owner) may change roles (/promote, "role.set").
   role_order = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },
   password_min = 10,
   max_characters = 5,

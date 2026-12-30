@@ -21,7 +21,7 @@ The first account created on an empty database gets `first_account_role`
 (default `site_owner`) for its first character: whoever registers first on a new
 game owns the site. Everyone after that is a `player`. Nobody else gets a role this
 way. Until the lib has checked whether any account exists (a moment after start),
-`new` says to try again. Only the site owner can change roles (see "Roles").
+`new` says to try again. Only a site owner or an admin can change roles (see "Roles").
 
 ## Settings (`lib/game/config/accounts.lua` over `lib/lode/defaults/accounts.lua`)
 
@@ -117,8 +117,8 @@ permissions; the table is in `lode/defaults/accounts.lua`.
 | `moderator` | `bug.manage`, `account.lock` | Handles players and reports; cannot build. |
 | `wizard` | `build`, `bug.manage` | Builds areas. |
 | `arch_wizard` | `build`, `bug.manage`, `bug.admin` | Leads the builders. |
-| `admin` | the above, `account.reset`, `account.lock` | Runs accounts. Cannot change roles. |
-| `site_owner` | all of these, and `role.set` | The first account. The only role that may use `/promote`. |
+| `admin` | the above, `account.reset`, `account.lock`, `role.set` | Runs accounts and changes roles. |
+| `site_owner` | the same as `admin` | The first account. |
 
 In text a role is written with a space (`arch wizard`, `site owner`), and `/promote`
 accepts a space, `-` or `_`.
@@ -161,11 +161,11 @@ return {
 `/promote <character> <role>` sets a character to any role: up, down, or to
 `site_owner`. Rules:
 
-- the caller's character needs `role.set` (only `site_owner` has it);
+- the caller's character needs `role.set` (`admin` and `site_owner` have it);
 - the target is a character name, not a login name;
 - nobody can change their own role, so the last site owner cannot lock the site by
   accident (the operator `grant` command recovers a site with no owner);
-- there is no outrank rule: the site owner may set any level;
+- there is no outrank rule: a role with `role.set` may set any level, so an admin can make a site owner;
 - it shares the `/reset` rate limit, and writes an `audit/` entry of kind `role` with
   `character`, `role` and `previous`;
 - the role is read when a character is chosen, so a character that is playing is

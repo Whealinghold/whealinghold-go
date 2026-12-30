@@ -11,7 +11,7 @@ import (
 )
 
 // RolesLaw drives /promote at random against a model. The cast is fixed: root registers first,
-// so is the site owner; the rest are players. Whatever is typed, only a site owner changes a
+// so is the site owner; the rest are players. Whatever is typed, only an admin or a site owner changes a
 // role, nobody changes their own, and every accepted change is audited once.
 type RolesLaw struct {
 	t     *testing.T
@@ -76,7 +76,7 @@ func (l *RolesLaw) promote(actor, target, typed string) {
 	w.take(vm.ConnID(l.conn[actor]))
 
 	want, known := rolesTyped[typed], l.roles[target] != ""
-	if l.roles[actor] == "site_owner" && known && want != "" && target != actor {
+	if (l.roles[actor] == "site_owner" || l.roles[actor] == "admin") && known && want != "" && target != actor {
 		if l.roles[target] != want { // setting the role someone has is a no-op, and not audited
 			l.moves++
 		}
