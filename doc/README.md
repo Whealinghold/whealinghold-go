@@ -38,6 +38,8 @@ doc/
     prefs.md             player preferences: Prefs, /pref, the prompt template
     theme.md             colour roles, presets and /colour
     modal.md             ask the player a question: Menu.pick and Modal (next line is the answer)
+    species.md           species and tags: a body and opaque tags, composed from a base (built)
+    slots.md             slots, layers and `covers`: what an item covers and how wearing works (wearing built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
@@ -52,6 +54,7 @@ doc/
     0009-system-one-decision-models.md
     0010-object-model.md        driver owns identity and containment, lib owns policy
     0011-lode-and-game-split.md Lode ships, the game owns lib/game/
+    0012-species-and-worn-gear.md species, opaque tags and worn gear in std
 ```
 
 ## Rules

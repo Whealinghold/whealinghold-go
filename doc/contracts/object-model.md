@@ -159,12 +159,13 @@ Only mutable state is saved, by the lib, on top of `save_object`.
 
 | Key | Owner file | Content |
 |---|---|---|
-| `player/<name>` | `lode/std/player.lua` | existing record, plus `v`, `loc` (room path), `inv` (nodes) and `brief` (true, false or nil: brief travel mode; nil means never chosen) and `tipped` (true once the `/brief` tip was shown) |
+| `player/<name>` | `lode/std/player.lua` | existing record, plus `v`, `loc` (room path), `inv` (nodes) and `brief` (true, false or nil: brief travel mode; nil means never chosen) and `tipped` (true once the `/brief` tip was shown), and `species` (a string, the species name; absent when none, see L18) |
 | `world/room/<room path>` | `lode/daemons/world.lua` (new protected prefix `world/`) | `{v=1, items=[nodes], lost=[raw nodes]}` |
 | `state/...` | `lode/std/persistent.lua` | unchanged: singleton state such as a door |
 
-Node: `{p = program path, u = uid, s = state, c = [child nodes]}`. `s` is the item's
-`save_state()` (plain data). `u` is `random_secret(8)`, set once when an item first persists.
+Node: `{p = program path, u = uid, s = state, c = [child nodes], w = [slot ids]}`. `s` is the item's
+`save_state()` (plain data). `u` is `random_secret(8)`, set once when an item first persists. `w` is
+optional: the slot ids the item is worn on, written only when the holder is a living thing (see L18).
 
 Rules:
 
@@ -240,7 +241,10 @@ order; destruct (fields cleared, `setmetatable` blocked, `remove` once and toler
 contents spill to the environment or to `nil`, call_outs removed and late ones dropped, bound
 connection given back, double destruct, destruct inside `remove`, master refused); hooks absent,
 false and erroring; `save_object` and `gmcp` refuse objects; caps; GC of dropped clones lowers
-the count.
+the count. Worn state (L18): a worn persistent item restores on the same slots; a bad or oversized
+`w` is ignored and the item still restores; an item on a floor never gets `w`; `species` survives a
+restart; a vanished species clears the worn flag and keeps the item; a node and a player record with
+unknown extra keys still load.
 
 Laws (lexlegis, listed in `driver/laws.md`):
 
@@ -374,6 +378,19 @@ L16. **Output:** every string from a player or a builder field that reaches a cl
     use markup, which the existing renderer validates.
 L17. **Hooks the driver calls are the only ones.** The lib never relies on the driver for
     `init`. A room that wants to greet arrivals does it in `on_enter`.
+
+L18. **Worn state and species** (ADR 0012, `lib/species.md`, `lib/slots.md`). A persistent item worn by a
+    living thing gets the key `w` in its node: a list of at most 512 slot id strings (`^[a-z][a-z0-9_]*$`),
+    a copy of the item's `worn` field. `World:pack` writes it only when the box is a living thing, never
+    for a room floor. `World:rebuild` sets `worn` from `w` only when the holder is a living thing and
+    `w` is a valid list; any other `w` is ignored and logged, and the item is still restored (a bad `w`
+    never sends a node to `lost`). The wearing code re-checks the ids against the body, so a stale `w`
+    means "not worn", never a lost item. The `player/<name>` record gains `species`, the species name
+    as a string, written by `Player:save` and read at login before the pack is rebuilt. The name is
+    re-validated on load and never trusted. Only the name is saved: the body is derived from it. An
+    unknown or broken species gives the empty species and one log line, and never refuses a login.
+    Both keys are optional. Old documents load unchanged. Older code ignores them, but its next save
+    drops them: worn state and species are lost, no item is.
 
 ### Build order
 

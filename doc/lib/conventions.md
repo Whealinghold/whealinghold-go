@@ -51,6 +51,15 @@ of a game. The rule: **`std` owns relationships and events. The game lib owns qu
 A game lib plugs in by subclassing (`inherit`), by adding its own traits (`uses`), and by
 overriding hooks. See `traits.md`.
 
+Worked example: species, tags and slots (`species.md`, `slots.md`, ADR
+0012). A body is a relationship, so `std` owns it: which slots a creature has,
+which item covers which slot, and the hooks `can_wear` and `on_wear` with dull
+defaults. Tags and a species' `game` table are opaque, so `std` stores them
+and never reads them. Armour values, fit and what a tag means stay in the game
+lib. **`std` is genre-neutral:** kinds, layers and tags are opaque strings, no
+genre word appears in `std` code, and a game adds its own vocabulary in
+`game/config/slots.lua`, `tags.lua` and `game/species/`.
+
 Checks for a new `std` feature:
 1. Does it store anything a game could count or compare? Move that to a hook or the opaque slot.
 2. Does every hook have a default and a test that std calls it?

@@ -101,6 +101,11 @@ return npc {
 
 NPCs are not saved. They are made again from the file at each reset.
 
+An NPC takes a body with `species = "centaur"` (a name) or an inline table
+such as `species = { base = "humanoid", add = { "wing*2" } }`. See
+`species.md`. An item that can be worn has `covers = { "head" }` and may carry
+your own data in `game = { ... }`. See `slots.md`. Both are built.
+
 ## What goes wrong, and what you see
 
 Errors name the file and the field:
