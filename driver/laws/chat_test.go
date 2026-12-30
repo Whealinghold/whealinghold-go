@@ -3,6 +3,7 @@ package laws_test
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -205,7 +206,7 @@ func (l *ChatLaw) Actions() []lexlegis.ActionDef {
 		}, func(id vm.ConnID, text string) error {
 			// "x" first: a line that starts with "/" is a command, not chat.
 			line := "x" + text
-			l.say(name(id) + ": " + strings.ReplaceAll(line, "{", "{{") + "\n")
+			l.say(name(id) + ": " + expandShortcodes(strings.ReplaceAll(line, "{", "{{")) + "\n")
 			return l.rt.Input(id, line)
 		}),
 		lexlegis.Action("disconnect", lexlegis.Inputs{lexlegis.In("id", gen.Choice(l.pick(true)))},
@@ -223,6 +224,19 @@ func (l *ChatLaw) Actions() []lexlegis.ActionDef {
 }
 
 func name(id vm.ConnID) string { return fmt.Sprintf("user%d", id) }
+
+var shortcode = regexp.MustCompile(`:([a-z][a-z0-9_]*):`)
+
+// expandShortcodes is the model of lode/util/emoji.lua's expand, applied to text that is
+// already escaped: a :name: of at most 24 characters becomes {emoji:name}, anything else stays.
+func expandShortcodes(escaped string) string {
+	return shortcode.ReplaceAllStringFunc(escaped, func(m string) string {
+		if n := m[1 : len(m)-1]; len(n) <= 24 {
+			return "{emoji:" + n + "}"
+		}
+		return m
+	})
+}
 
 func (l *ChatLaw) Check(c *lexlegis.C) {
 	for _, id := range ids {
