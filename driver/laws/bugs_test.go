@@ -1104,7 +1104,9 @@ func (l *BugsLaw) pReopen(o bugOut, ch bugChar, id int) {
 		}
 	}
 	r.status, r.res, r.note, r.closedBy, r.closedAt, r.notified = "open", "", "", "", 0, false
-	r.comments = append(r.comments, bugCom{"system", "Reopened by " + ch.name + ".", l.now()})
+	if len(r.comments) < bugCommentsMax { // contract: only while the report has room
+		r.comments = append(r.comments, bugCom{"system", "Reopened by " + ch.name + ".", l.now()})
+	}
 	l.audit("reopen")
 	bugHit("reopen")
 	o.to(ch.name, fmt.Sprintf("Report %d reopened.", id))
