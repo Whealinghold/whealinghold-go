@@ -1,7 +1,8 @@
 # ADR 0008: LLM access through a dedicated efun
 
-Status: proposed. Nothing is built. The open questions at the end need an answer before
-the contract (`doc/contracts/llm.md`) is written.
+Status: accepted. Phase 1 and the metrics half of phase 2 are built (December 2026). The contract
+is `doc/contracts/llm.md`, the operator guide `doc/driver/llm.md`, the lib helper
+`lib/std/llm.lua`.
 
 Related: ADR 0009 adds a second efun, `decide`, for fast System One decision models
 (Jev, Kev) on the same configuration, pool and budget machinery.
@@ -131,11 +132,25 @@ docs will say so plainly.
 - **Tool calling from the start.** It turns a prompt injection into an action. It needs
   its own design and ADR.
 
+## Answers recorded when it was built
+
+- Policy refusals (`disabled`, `busy`, `budget`, `rate`, `too_large`, `refused`) are
+  delivered through the callback as `err`, never raised. Only bad arguments, a missing
+  method and a call from inside a `valid_*` hook raise. This differs from `http_request`.
+- `user` is optional. A call without it shares one anonymous rate bucket.
+- The config file is JSON with unknown fields refused. Only tokens are counted, no price
+  table. A 429 from the gateway is `"busy"`.
+- No caching, no second moderation call, no alias fallback and no streaming in version 1.
+- The budget is per driver process. Several processes on one database can together pass
+  the cap by the number of processes.
+- Prompts and replies are not logged, and there is no transcript. Abuse investigation
+  has only the metadata (alias, purpose, file, token counts).
+
 ## Open questions
 
 - What personal data may a prompt contain, and does the operator need a per-player opt-out?
-- Should the driver cache identical prompts for a while to save cost?
-- Should the driver moderate replies (a second model call, or the gateway's own filter)?
+- Should the driver cache identical prompts for a while to save cost? (Not in version 1.)
+- Should the driver moderate replies (a second model call, or the gateway's own filter)? (Not in version 1.)
 - Whether replies should be streamed to give a typing effect, and how that interacts with
   the apply model.
 - How to keep a transcript for abuse investigation without breaking the privacy rule above.
