@@ -1258,7 +1258,8 @@ function Bugs:manage(conn, rest)
   spec.fn(self, actor, args)
 end
 
--- Lines for /help. Players see the filing commands; wizards also see /bugs.
+-- Lines for /bugs help. Players see the filing commands; wizards also see /bugs.
+-- (/help is the help system, lode/util/help.lua; its "bugs" topic points here.)
 -- One fact per line, no columns, so a screen reader reads them cleanly.
 function Bugs:help(conn)
   tell(conn, "Report a problem with /bug, /typo or /idea, followed by your text.")
@@ -1279,7 +1280,6 @@ function Bugs:command(conn, line)
   local verb, rest = line:match("^/(%a+)%s+(.*)$")
   if not verb then verb, rest = line:match("^/(%a+)$"), "" end
   verb = verb and verb:lower()
-  if verb == "help" then self:help(conn); return true end
   if verb == "bugs" and rest == "help" then self:help(conn); return true end
   if verb == "bugs" then self:manage(conn, rest); return true end
   if verb == "bug" or verb == "typo" or verb == "idea" then self:file(conn, verb, rest); return true end
