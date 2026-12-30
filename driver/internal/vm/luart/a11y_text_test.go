@@ -20,7 +20,7 @@ func visible(s string) string {
 func probeText(t *testing.T, call string) string {
 	t.Helper()
 	rt, _, _ := realRT(t, map[string]string{
-		"t/probe.lua": `local Text = load_object("std/text")
+		"t/probe.lua": `local Text = load_object("lode/util/text")
 local P = {}
 function P:run() return ` + call + ` end
 return P`,
@@ -77,7 +77,7 @@ func TestWrapRandom(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	pieces := []string{"a", "bb", "hello", "{red}x{/}", "{{", "world!", "{#ff0000}tt{/}", "é", "longerword"}
 	rt, _, _ := realRT(t, map[string]string{
-		"t/wrap.lua": `local Text = load_object("std/text")
+		"t/wrap.lua": `local Text = load_object("lode/util/text")
 local P = {}
 function P:run(s, w) return Text.wrap(s, w) end
 return P`,

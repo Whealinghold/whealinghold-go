@@ -1,5 +1,5 @@
--- Reads lib/config/accounts.lua and fills in defaults, so an empty table works.
---   local cfg = load_object("std/settings").get()
+-- Reads lib/lode/defaults/accounts.lua and fills in defaults, so an empty table works.
+--   local cfg = load_object("lode/daemons/settings").get()
 -- Adds cfg.rank (role -> number, higher outranks lower), cfg.default_role and
 -- cfg.staff (set of staff role names).
 local Settings = {}
@@ -33,7 +33,7 @@ local MULTIPLAY = { one = true, characters = true, any = true }
 local LOCKOUT = { normal = true, off = true, address = true }
 
 function Settings.get()
-  local user = load_object("config/accounts")
+  local user = load_object("lode/util/config").get("accounts")
   local cfg = {}
   for key, default in pairs(DEFAULTS) do
     local v = user[key]
@@ -84,7 +84,7 @@ function Settings.get()
   return cfg
 end
 
--- Bug report settings (config/bugs.lua, doc/lib/bugs.md). A missing or wrongly
+-- Bug report settings (lode/defaults/bugs.lua, doc/lib/bugs.md). A missing or wrongly
 -- typed key uses its default; numbers must be whole and at least 1.
 local BUGS = {
   text_max = 500, comment_max = 500, resolution_text_max = 200, comments_max = 20,
@@ -112,7 +112,7 @@ local function typed(user, key, default)
 end
 
 function Settings.bugs()
-  local ok, user = pcall(load_object, "config/bugs") -- no file: all defaults
+  local ok, user = pcall(load_object("lode/util/config").get, "bugs") -- no file: all defaults
   if not ok or type(user) ~= "table" then user = {} end
   local cfg = {}
   for key, default in pairs(BUGS) do cfg[key] = typed(user, key, default) end
@@ -135,7 +135,7 @@ function Settings.bugs()
   for _, tbl in ipairs({ user, fu }) do
     for _, bad in ipairs({ "url", "token", "webhook", "auth", "authorization", "password" }) do
       if tbl[bad] ~= nil then
-        log("bugs: config/bugs.lua has a literal '" .. bad .. "'; forwarding is off. Use url_secret / auth_secret.")
+        log("bugs: bugs config has a literal '" .. bad .. "'; forwarding is off. Use url_secret / auth_secret.")
         fwd.kind = "none"
       end
     end

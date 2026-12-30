@@ -7,15 +7,15 @@
 --   identity/local/<digest>     {account = id}      digest = digest(lower-case login name)
 --   name/<character name>       {account = id}      keeps character names unique
 --   audit/<time>-<random>       {kind, by, account, time, ...}
--- A character's role is stored in its account record; player/<name> (std/player.lua)
+-- A character's role is stored in its account record; player/<name> (lode/std/player.lua)
 -- holds only the character's game data.
 --
 -- Everything stateful is in fields of self, so a reload keeps it. The master makes
--- one service object (clone_object("std/accounts")). A /reset also clones one per
+-- one service object (clone_object("lode/daemons/accounts")). A /reset also clones one per
 -- request to receive the async results; those carry .svc and are not services.
 local Accounts = {}
 
-local function settings() return load_object("std/settings").get() end
+local function settings() return load_object("lode/daemons/settings").get() end
 
 -- send() can fail when the client is gone; that is never worth stopping for.
 local function tell(id, text) pcall(send, id, text) end
@@ -301,7 +301,7 @@ local function highest(cfg, acc)
 end
 
 ------------------------------------------------------------------------------
--- Audit entries for other services (std/bugs.lua): only this file may write audit/.
+-- Audit entries for other services (lode/daemons/bugs.lua): only this file may write audit/.
 -- fields holds ids and numbers, never player text. It cannot override kind, by or time.
 function Accounts:audit(kind, by, fields)
   local now = time()
@@ -319,15 +319,15 @@ end
 -- driver is busy; callers use pcall.
 
 -- Only the service the master made may serve records: a builder who clones
--- std/accounts gets a working copy, but object_maker (set by the driver) shows
+-- lode/daemons/accounts gets a working copy, but object_maker (set by the driver) shows
 -- it was not made by master.lua.
 local function served(self, who)
-  if object_maker(self) ~= "master.lua" or not self.live[who] then error("not a login object", 3) end
+  if object_maker(self) ~= "lode/master.lua" or not self.live[who] then error("not a login object", 3) end
 end
 
 function Accounts:new_login(id)
-  if object_maker(self) ~= "master.lua" then error("not the accounts service", 2) end
-  local login = clone_object(self.login_path or "std/login") -- set login_path to use your own class
+  if object_maker(self) ~= "lode/master.lua" then error("not the accounts service", 2) end
+  local login = clone_object(self.login_path or "lode/daemons/login") -- set login_path to use your own class
   self.live[login] = true
   self.logins[id] = login
   login:setup(id, self)
@@ -388,7 +388,7 @@ function Accounts:create_account(who, hash)
   return acc
 end
 
--- Add a character to a fresh copy of the account (mutate in std/login.lua does it).
+-- Add a character to a fresh copy of the account (mutate in lode/daemons/login.lua does it).
 function Accounts:next_role(cfg, acc)
   local role = acc.bootstrap_role or cfg.default_role
   acc.bootstrap_role = nil
@@ -472,7 +472,7 @@ function Accounts:admin_action(id, action, target, reason)
   recent[#recent + 1] = now
   self.resets[s.name] = recent
 
-  local req = clone_object("std/accounts")
+  local req = clone_object("lode/daemons/accounts")
   req.svc, req.target, req.action = self, target, action
   -- Keep the reason short and free of control characters; it is escaped when shown.
   req.reason = reason and reason:gsub("%c", " "):sub(1, REASON_MAX) or nil
@@ -682,12 +682,12 @@ function Accounts:_op_got(key, data, err)
 end
 
 function Accounts:operator(args)
-  if object_maker(self) ~= "master.lua" then error("not the accounts service", 2) end
+  if object_maker(self) ~= "lode/master.lua" then error("not the accounts service", 2) end
   local cmd = args[1]
   local handler = ({ grant = "op_grant", reset = "op_reset", unlock = "op_unlock", unlink = "op_unlink",
     ["list-admins"] = "op_list" })[cmd]
   if not handler then return operator_result("Unknown command.\n" .. OPERATOR_USAGE, false) end
-  local req = clone_object("std/accounts") -- one request object receives the async results
+  local req = clone_object("lode/daemons/accounts") -- one request object receives the async results
   req.svc, req.args, req.cfg = self, args, settings()
   self.live[req] = true
   -- A handler returns text only to refuse (bad arguments, busy); otherwise the answer

@@ -20,7 +20,7 @@ import (
 const omEvilSrc = `local E = {}
 local KEYS = {"world/room/areas/t/hall", "world/x", "world/room/zz", "player/alice", "bug/1", "state/door", "domains/x", "notes/a"}
 local PREFIXES = {"", "w", "wo", "world/", "world/room/", "p", "pl", "player/", "player/a", "b", "bug/", "domains/", "notes/", "zzz"}
-local PROGRAMS = {"std/player", "std/world", "std/accounts", "std/bugs", "std/login", "domains/evil"}
+local PROGRAMS = {"lode/std/player", "lode/daemons/world", "lode/daemons/accounts", "lode/daemons/bugs", "lode/daemons/login", "domains/evil"}
 function E:got() end
 local function try(op, key, fn)
   local ok, err = pcall(fn)
@@ -39,10 +39,10 @@ function E:probe()
     try("clone", p, function() clone_object(p) end)
     try("get_object", p, function() get_object(p) end)
   end
-  local w = find_object("std/world")
-  if w then try("destruct", "std/world", function() assert(destruct(w)) end) end
+  local w = find_object("lode/daemons/world")
+  if w then try("destruct", "lode/daemons/world", function() assert(destruct(w)) end) end
   try("destruct", "domains/evil", function() assert(destruct(clone_object("domains/evil"))) end)
-  send(0, "P alive std/world " .. tostring(objectp(find_object("std/world"))) .. ";")
+  send(0, "P alive lode/daemons/world " .. tostring(objectp(find_object("lode/daemons/world"))) .. ";")
 end
 return E`
 
@@ -70,7 +70,7 @@ func (l *ObjectProtectionLaw) Given() error {
 		open: map[vm.ConnID]bool{}, used: map[vm.ConnID]bool{}, disc: map[vm.ConnID]int{},
 	}
 	l.next, l.seen = 0, 0
-	rt, err := luart.New(luart.Config{LibDir: l.dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: l.dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return l.h.now }}, l.h)
 	l.h.rt = rt
 	if err != nil {
@@ -136,7 +136,7 @@ func (l *ObjectProtectionLaw) Check(c *lexlegis.C) {
 				want = "denied"
 			}
 		case "destruct":
-			if key == "std/world" {
+			if key == "lode/daemons/world" {
 				want = "denied"
 			}
 		case "alive":

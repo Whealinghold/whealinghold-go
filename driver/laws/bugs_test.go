@@ -133,11 +133,11 @@ function E:probe()
 end
 return E`
 
-// bugLibDir copies the real lib, with the builder file wired in and the given body of config/bugs.lua.
+// bugLibDir copies the real lib, with the builder file wired in and the given body of lode/defaults/bugs.lua.
 func bugLibDir(t *testing.T, bugsCfg string) string {
 	t.Helper()
 	dir := accLib(t, accCfg{configSrc: bugAccountsCfg})
-	for name, body := range map[string]string{"domains/evil.lua": bugEvilSrc, "config/bugs.lua": "return {" + bugsCfg + "}"} {
+	for name, body := range map[string]string{"domains/evil.lua": bugEvilSrc, "lode/defaults/bugs.lua": "return {" + bugsCfg + "}"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +168,7 @@ func (e *bugEnv) boot() error {
 	if e.h != nil {
 		h.mode = e.h.mode
 	}
-	rt, err := luart.New(luart.Config{LibDir: e.dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: e.dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return h.now }}, h)
 	if err != nil {
 		return err
@@ -378,7 +378,7 @@ func (e *bugEnv) setRole(acct, char, role string) error {
 }
 
 // ---------------------------------------------------------------------------
-// BugsLaw: the real lib/std/bugs.lua, std/accounts.lua, master.lua and the real
+// BugsLaw: the real lib/lode/daemons/bugs.lua, lode/daemons/accounts.lua, master.lua and the real
 // config, against a plain model of the reports.
 
 const bugCfg = `text_max = 100, comment_max = 60, resolution_text_max = 40, comments_max = 4, page_size = 3,

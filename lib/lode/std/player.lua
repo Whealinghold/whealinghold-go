@@ -1,10 +1,10 @@
 -- A connected player: a living thing with a connection, who is placed in the world.
-local Text = load_object("std/text")
-local Player = setmetatable({}, { __index = inherit("std/living") })
+local Text = load_object("lode/util/text")
+local Player = setmetatable({}, { __index = inherit("lode/std/living") })
 Player.is_player = true
 
 -- A character being played. The name is the character's unique lower-case name;
--- the role comes from the account record (std/accounts.lua).
+-- the role comes from the account record (lode/daemons/accounts.lua).
 function Player:setup(id, name, role)
   self.id, self.char_name, self.role = id, name, role
 end
@@ -41,14 +41,14 @@ function Player:ding() self:tell("Ding!\n") end
 
 -- Persistence demo. The key is "player/<name>"; master.lua only lets this file
 -- touch keys under "player/" (valid_save / valid_restore). Names are unique
--- (std/accounts.lua), so two characters never share a key.
+-- (lode/daemons/accounts.lua), so two characters never share a key.
 function Player:key() return keyof(self) end
 
 -- Called by the master when this character starts playing: the saved record decides where.
 function Player:enter_world() restore_object(keyof(self), self, "arrived") end
 
 function Player:arrived(key, data, err)
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   if err then
     log(key .. ": restore failed: " .. tostring(err)) -- a later save would overwrite the record
     self.no_save = true
@@ -60,7 +60,7 @@ function Player:arrived(key, data, err)
   local ok, why = self:move(w:place_for(data.loc))
   if not ok then
     log(key .. ": could not place player: " .. tostring(why))
-    self:move(get_object("std/void"))
+    self:move(get_object("lode/std/void"))
   end
   self:see_room(true) -- always the full room at login
   -- Offer brief mode once to a reader who has never chosen. Never forced.
@@ -90,13 +90,13 @@ function Player:save()
   local here = environment(self)
   save_object(keyof(self), {
     v = 1, note = self.note, brief = self.brief, tipped = self.tipped, loc = here and object_path(here),
-    inv = find_object("std/world"):pack(self), lost = self.lost,
+    inv = find_object("lode/daemons/world"):pack(self), lost = self.lost,
   })
 end
 
 -- Items do not survive a logout unless they persist (already saved by save()).
 function Player:remove()
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   for _, o in ipairs(all_inventory(self)) do w:wipe(o) end -- a carried bag's contents go too
   local here = environment(self)
   if here then here:tell_room(escape(nameof(self)) .. " leaves.\n", self) end

@@ -80,7 +80,7 @@ func (l *IdPFlowLaw) Actions() []lexlegis.ActionDef {
 	return []lexlegis.ActionDef{
 		lexlegis.Action("begin", lexlegis.Inputs{lexlegis.In("conn", gen.Int(1, 5))}, func(conn int) {
 			ip := lawIPs[conn]
-			f, err := l.svc.Admit(context.Background(), "corp", idp.KindOIDC, int64(conn), ip, "std/login.lua")
+			f, err := l.svc.Admit(context.Background(), "corp", idp.KindOIDC, int64(conn), ip, "lode/daemons/login.lua")
 			want := len(l.model) < lawMaxFlows && l.count(func(m *mflow) bool { return m.ip == ip }) < lawPerIP
 			if (err == nil) != want {
 				panic(fmt.Sprintf("admit: err=%v, model says allowed=%v", err, want))
@@ -103,7 +103,7 @@ func (l *IdPFlowLaw) Actions() []lexlegis.ActionDef {
 			ticket := l.seen[i%len(l.seen)]
 			caller := "builder/evil.lua"
 			if owner {
-				caller = "std/login.lua"
+				caller = "lode/daemons/login.lua"
 			}
 			var m *mflow
 			for _, f := range l.model {
@@ -149,7 +149,7 @@ func (l *IdPFlowLaw) Check(c *lexlegis.C) {
 	c.Verify(l.svc.Live() <= lawMaxFlows, "%d flows live, cap %d", l.svc.Live(), lawMaxFlows)
 	for _, t := range l.seen {
 		if _, live := l.flows[t]; !live {
-			_, err := l.svc.Claim(t, "std/login.lua")
+			_, err := l.svc.Claim(t, "lode/daemons/login.lua")
 			c.Verify(err != nil, "an ended ticket still works")
 		}
 	}

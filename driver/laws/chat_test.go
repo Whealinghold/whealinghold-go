@@ -82,7 +82,7 @@ func (l *ChatLaw) Given() error {
 	if err := quietWorld(dir); err != nil {
 		return err
 	}
-	rt, err := luart.New(luart.Config{LibDir: dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
+	rt, err := luart.New(luart.Config{LibDir: dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
 	l.rt = rt
 	if err != nil {
 		return err

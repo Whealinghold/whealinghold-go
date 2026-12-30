@@ -127,7 +127,7 @@ func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(strin
 	return nil
 }
 
-// callerFile is the lib file ("std/player.lua") of the nearest Lua function on
+// callerFile is the lib file ("lode/std/player.lua") of the nearest Lua function on
 // the stack, which is the code that called the efun. The driver sets that name
 // when it loads a file, and the lib has no load(), so lib code cannot forge it.
 // It looks past Go frames such as pcall. It returns "" if there is none.

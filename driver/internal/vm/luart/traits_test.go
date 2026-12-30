@@ -21,7 +21,7 @@ func realRT(t *testing.T, extra map[string]string) (*Runtime, *recorder, string)
 		write(t, dir, name, src)
 	}
 	h := &recorder{sent: map[vm.ConnID]string{}}
-	rt, err := New(Config{LibDir: dir}, h)
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,23 +62,23 @@ var traitFiles = map[string]string{
 	"t/b.lua":      `local B = {}; function B:bye() return "b" end; return B`,
 	"t/c.lua":      `local C = {}; function C:shared() return "C" end; return C`,
 	"t/parent.lua": `local P = {}; function P:from_parent() return "p" end; return P`,
-	"t/thing.lua": `local traits = load_object("std/traits")
+	"t/thing.lua": `local traits = load_object("lode/std/traits")
 local Parent = inherit("t/parent")
 local Thing = setmetatable({}, {__index = Parent})
 function Thing:own() return "own" end
 function Thing:hello() return "thing-hello" end
 traits.uses(Thing, load_object("t/a"), load_object("t/b"))
 return Thing`,
-	"t/single.lua": `local traits = load_object("std/traits")
+	"t/single.lua": `local traits = load_object("lode/std/traits")
 local S = {}
 traits.uses(S, load_object("t/b"))
 return S`,
-	"t/chosen.lua": `local traits = load_object("std/traits")
+	"t/chosen.lua": `local traits = load_object("lode/std/traits")
 local X = {}
 function X:shared() return "mine" end
 traits.uses(X, load_object("t/a"), load_object("t/c"))
 return X`,
-	"t/clash.lua": `local traits = load_object("std/traits")
+	"t/clash.lua": `local traits = load_object("lode/std/traits")
 local X = {}
 traits.uses(X, load_object("t/a"), load_object("t/c"))
 return X`,
@@ -127,17 +127,17 @@ func TestTraitSeesReload(t *testing.T) {
 }
 
 var persistFiles = map[string]string{
-	"t/box.lua": `local traits = load_object("std/traits")
+	"t/box.lua": `local traits = load_object("lode/std/traits")
 local Box = {}
 function Box:state_id() return self.id or "box1" end
 function Box:on_restore(found, err) send(1, "restored " .. tostring(found) .. " " .. tostring(self:state().n) .. " " .. tostring(err) .. ";") end
-traits.uses(Box, load_object("std/persistent"))
+traits.uses(Box, load_object("lode/std/persistent"))
 return Box`,
 	// Another program that picks the same id as t/box.
-	"t/twin.lua": `local traits = load_object("std/traits")
+	"t/twin.lua": `local traits = load_object("lode/std/traits")
 local Twin = {}
 function Twin:state_id() return "box1" end
-traits.uses(Twin, load_object("std/persistent"))
+traits.uses(Twin, load_object("lode/std/persistent"))
 return Twin`,
 	"t/evil.lua": `local E = {}
 function E:write() save_object("state/box1", {n = 99}) end
@@ -221,7 +221,7 @@ func TestPersistentIdsDoNotCollide(t *testing.T) {
 
 	// A hand-made object borrowing the trait has no recorded program.
 	rt.guard(func() error {
-		trait, _ := rt.load("std/persistent")
+		trait, _ := rt.load("lode/std/persistent")
 		fake := rt.L.NewTable()
 		rt.L.SetMetatable(fake, trait)
 		rt.L.SetField(fake, "state_id", rt.L.NewFunction(func(L *lua.LState) int { L.Push(lua.LString("box1")); return 1 }))

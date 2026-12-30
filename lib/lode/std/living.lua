@@ -1,5 +1,5 @@
--- Something that acts: a player or an NPC. Commands call these (std/cmd.lua).
-local Living = setmetatable({}, { __index = inherit("std/object") })
+-- Something that acts: a player or an NPC. Commands call these (lode/cmds/cmd.lua).
+local Living = setmetatable({}, { __index = inherit("lode/std/object") })
 Living.is_living = true
 
 function Living:tell(text) end -- an NPC hears nothing
@@ -16,7 +16,7 @@ Living.find_in = find_in
 -- Carried persistent items are capped (doc/contracts/object-model.md, rule 7).
 function Living:accept(what)
   if what.persist then
-    local w = find_object("std/world")
+    local w = find_object("lode/daemons/world")
     if w and w:count(self) >= w.CAP then return "You are carrying too much." end
   end
   return true
@@ -27,7 +27,7 @@ function Living:go(dir)
   local here = environment(self)
   local path = here and here.exits and here.exits[dir]
   if not path then return false, "You can't go that way." end
-  local dest = find_object("std/world"):room(path)
+  local dest = find_object("lode/daemons/world"):room(path)
   if not dest then return false, "You can't go there." end
   return self:move(dest)
 end

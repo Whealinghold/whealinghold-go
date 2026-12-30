@@ -3,7 +3,7 @@
 --   local Box = {}
 --   function Box:state_id() return "box/" .. self.name end  -- a stable name, a-z 0-9 _ - /
 --   function Box:on_restore(found, err) ... end             -- optional
---   traits.uses(Box, load_object("std/persistent"))
+--   traits.uses(Box, load_object("lode/std/persistent"))
 --
 --   box:state().items = {"sword"}   -- put what must survive in the state table
 --   box:save()                      -- write it (queued; returns at once)

@@ -55,9 +55,9 @@ var fwdErrors = []struct {
 	conn bool // from a connected player
 	msg  string
 }{
-	{true, "std/room.lua:12: boom 17"},
-	{false, "std/room.lua:12: boom 99"},
-	{true, "std/room.lua:40: other {red} @everyone"},
+	{true, "lode/std/room.lua:12: boom 17"},
+	{false, "lode/std/room.lua:12: boom 99"},
+	{true, "lode/std/room.lua:40: other {red} @everyone"},
 	{false, "std/a.lua:3: bad password=hunter2 for 10.1.2.3"},
 	{true, "std/b.lua:4: cannot reach http://evil.example/hook?token=SECRETTOKENxxxxxxxxxxxxxxxxxxxx now"},
 	{false, "std/c.lua:5: mail bob@example.com failed from 2001:db8::1"},

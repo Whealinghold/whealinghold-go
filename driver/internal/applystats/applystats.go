@@ -19,7 +19,7 @@ const (
 	OtherKey = "(other)"
 )
 
-// Entry is the totals for one key, such as "std/login.lua:input".
+// Entry is the totals for one key, such as "lode/daemons/login.lua:input".
 type Entry struct {
 	Key   string
 	Count int64

@@ -1,5 +1,5 @@
 -- Text helpers for screen readers and narrow terminals (doc/lib/conventions.md).
---   local Text = load_object("std/text")
+--   local Text = load_object("lode/util/text")
 --   send(id, Text.wrap_for(id, long_text))            -- wrap to the client's NAWS width
 --   Text.pair("HP", 20, 30)                           -- {visual}HP 20/30{/visual}{reader}HP 20 of 30{/reader}
 local Text = {}

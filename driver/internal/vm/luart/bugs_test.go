@@ -17,7 +17,7 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 )
 
-// These tests run the real lib (std/bugs.lua, master.lua, std/accounts.lua) in
+// These tests run the real lib (lode/daemons/bugs.lua, master.lua, lode/daemons/accounts.lua) in
 // the world of accounts_lib_test.go. Conn 1 is the admin alice, 2 the player
 // bobby, 3 the wizard carol; staff() adds more.
 
@@ -32,7 +32,7 @@ func bugWorld(t *testing.T, bugs string, files map[string]string) *world {
 		files = map[string]string{}
 	}
 	// older tests file many reports from one account; a later key wins
-	files["config/bugs.lua"] = "return {max_open_each = 100," + bugs + "}"
+	files["lode/defaults/bugs.lua"] = "return {max_open_each = 100," + bugs + "}"
 	w := newWorld(t, "", files)
 	w.register(1, "alice", "alice")
 	w.register(2, "bobby", "bobby")
@@ -143,7 +143,7 @@ func reboot(t *testing.T, old *world, pump bool) *world {
 	for k, v := range old.docs {
 		w.docs[k] = v
 	}
-	rt, err := New(Config{LibDir: w.dir, Argon2: cheap, Now: func() time.Time { return w.now }}, w)
+	rt, err := New(Config{LibDir: w.dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestBugFiling(t *testing.T) {
 		t.Errorf("record: %v", r)
 	}
 	loc := r["location"].(map[string]any)
-	if loc["id"] != "world/start/square" || loc["name"] != "Town Square" {
+	if loc["id"] != "lode/examples/start/square" || loc["name"] != "Town Square" {
 		t.Errorf("default location: %v", loc)
 	}
 	if rep := r["reporter"].(map[string]any); rep["name"] != "bobby" || rep["account"] == "" {
@@ -414,10 +414,10 @@ func TestBugNotifyOfflineAndOverflow(t *testing.T) {
 }
 
 func TestBugEscaping(t *testing.T) {
-	player := mustRead(t, "../../../../lib/std/player.lua")
+	player := mustRead(t, "../../../../lib/lode/std/player.lua")
 	player = strings.Replace(player, "return Player", `function Player:location() return "sq{red}\27[31m", "the {red}town \27[1msquare\0 @everyone" end
 return Player`, 1)
-	w := bugWorld(t, "", map[string]string{"std/player.lua": player})
+	w := bugWorld(t, "", map[string]string{"lode/std/player.lua": player})
 	hostile := "{red}hi{/} @everyone <@123> \x1b[31mX\x00Y\u202Eevil\u200Bz\x7f\u0085\tq"
 	w.line(2, "/bug "+hostile)
 	got := w.want(3, "/bugs show 1",
@@ -477,7 +477,7 @@ func TestBugCleanInvariant(t *testing.T) {
 	w := bugWorld(t, "", nil)
 	var clean *lua.LFunction
 	err := w.rt.guard(func() error {
-		cls, err := w.rt.load("std/bugs")
+		cls, err := w.rt.load("lode/daemons/bugs")
 		clean = w.rt.L.GetField(cls, "clean").(*lua.LFunction)
 		return err
 	})
@@ -895,14 +895,14 @@ func TestBugBuilderCannotTouchBugKeys(t *testing.T) {
 		}
 	}
 	err := w.rt.guard(func() error {
-		src := `local B = clone_object("std/bugs"); B.accounts = ...; return B:command(1, "/bug x")`
+		src := `local B = clone_object("lode/daemons/bugs"); B.accounts = ...; return B:command(1, "/bug x")`
 		return w.rt.L.DoString(src)
 	})
 	_ = err // a fresh clone is not the master's service
 }
 
 func TestBugLocationHook(t *testing.T) {
-	base := mustRead(t, "../../../../lib/std/player.lua")
+	base := mustRead(t, "../../../../lib/lode/std/player.lua")
 	cases := map[string]struct{ method, where string }{
 		"ok":      {`return "market", "the market"`, "Where: the market."},
 		"broken":  {`error("boom")`, "Where: an unknown place."},
@@ -916,7 +916,7 @@ func TestBugLocationHook(t *testing.T) {
 			c.method = `return "x", string.rep("é", 100)`
 		}
 		player := strings.Replace(base, "return Player", "function Player:location() "+c.method+" end\nreturn Player", 1)
-		w := bugWorld(t, "", map[string]string{"std/player.lua": player})
+		w := bugWorld(t, "", map[string]string{"lode/std/player.lua": player})
 		w.want(2, "/bug here", "Report 1 filed") // a failing hook never loses the report
 		got := w.say(3, "/bugs show 1")
 		if name == "long" {
@@ -934,11 +934,11 @@ func TestBugLocationHook(t *testing.T) {
 
 func TestBugSettings(t *testing.T) {
 	probe := `local P = {}
-function P:get() return load_object("std/settings").bugs() end
+function P:get() return load_object("lode/daemons/settings").bugs() end
 return P`
 	get := func(cfg string) *lua.LTable {
 		t.Helper()
-		w := newWorld(t, "", map[string]string{"domains/probe.lua": probe, "config/bugs.lua": cfg})
+		w := newWorld(t, "", map[string]string{"domains/probe.lua": probe, "lode/defaults/bugs.lua": cfg})
 		var out *lua.LTable
 		err := w.rt.guard(func() error {
 			class, err := w.rt.load("domains/probe")
@@ -993,13 +993,13 @@ return P`
 
 func TestBugConfigDocumented(t *testing.T) {
 	doc := mustRead(t, "../../../../doc/lib/bugs.md")
-	cfg := mustRead(t, "../../../../lib/config/bugs.lua")
-	std := mustRead(t, "../../../../lib/std/settings.lua")
+	cfg := mustRead(t, "../../../../lib/lode/defaults/bugs.lua")
+	std := mustRead(t, "../../../../lib/lode/daemons/settings.lua")
 	for _, k := range []string{"text_max", "comment_max", "resolution_text_max", "comments_max", "errors_per_report", "error_msg_max",
 		"page_size", "rate_limit", "rate_window", "rate_account", "max_open", "max_reports", "error_ring", "auto_report",
 		"auto_min_count", "auto_rate", "auto_window", "auto_max_open", "auto_reopen_after", "url_secret", "auth_secret", "names", "gap"} {
 		if !strings.Contains(doc, k) || !strings.Contains(cfg, k) || !strings.Contains(std, k) {
-			t.Errorf("config key %s is missing from the doc, config/bugs.lua or the defaults", k)
+			t.Errorf("config key %s is missing from the doc, lode/defaults/bugs.lua or the defaults", k)
 		}
 	}
 }
@@ -1065,7 +1065,7 @@ func TestBugVerbCase(t *testing.T) {
 
 func TestBugErrorMessageCutMidCharacter(t *testing.T) {
 	w := bugWorld(t, ``, nil)
-	msg := "std/room.lua:12: " + strings.Repeat("a", 1006) + "\xc3" // the driver's 1024-byte cut split a character
+	msg := "lode/std/room.lua:12: " + strings.Repeat("a", 1006) + "\xc3" // the driver's 1024-byte cut split a character
 	if err := w.rt.LibError(2, errors.New(msg)); err != nil {
 		t.Fatal(err)
 	}

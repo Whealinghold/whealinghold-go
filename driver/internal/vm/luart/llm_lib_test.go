@@ -8,21 +8,21 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 )
 
-// Tests for lib/std/llm.lua over a host that records llm_complete calls.
+// Tests for lib/lode/daemons/llm.lua over a host that records llm_complete calls.
 func newLLMLib(t *testing.T, host bool) (*Runtime, *llmRec) {
 	t.Helper()
 	dir := t.TempDir()
-	src, err := os.ReadFile("../../../../lib/std/llm.lua")
+	src, err := os.ReadFile("../../../../lib/lode/daemons/llm.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "std/llm.lua", string(src))
+	write(t, dir, "lode/daemons/llm.lua", string(src))
 	write(t, dir, "master.lua", masterWith(`
 function M:got(text, ok) self:say(text, tostring(ok)) end
 function M:input(id, line)
   local p = "npc"
   if line == "bad" then p = nil end
-  load_object("std/llm").ask({model = "chat", purpose = p, user = "ann", system = "SYS", say = line, fallback = "He grunts."}, self, "got")
+  load_object("lode/daemons/llm").ask({model = "chat", purpose = p, user = "ann", system = "SYS", say = line, fallback = "He grunts."}, self, "got")
 end
 `))
 	h := &llmRec{recorder: &recorder{sent: map[vm.ConnID]string{}}}
@@ -88,17 +88,17 @@ func TestLLMLibRefusedByHostAndBadArguments(t *testing.T) {
 // The wrapper must not be the caller: each lib file calling through it gets its own bucket.
 func TestLLMLibAttributesCallerBehindWrapper(t *testing.T) {
 	dir := t.TempDir()
-	src, err := os.ReadFile("../../../../lib/std/llm.lua")
+	src, err := os.ReadFile("../../../../lib/lode/daemons/llm.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "std/llm.lua", string(src))
+	write(t, dir, "lode/daemons/llm.lua", string(src))
 	write(t, dir, "area/a.lua", `local A = {}
-function A.go(obj) load_object("std/llm").ask({model = "chat", purpose = "p", say = "x"}, obj, "got") end
+function A.go(obj) load_object("lode/daemons/llm").ask({model = "chat", purpose = "p", say = "x"}, obj, "got") end
 return A`)
 	write(t, dir, "master.lua", masterWith(`
 function M:got() end
-function M:input() load_object("std/llm").ask({model = "chat", purpose = "p", say = "x"}, self, "got"); load_object("area/a").go(self) end
+function M:input() load_object("lode/daemons/llm").ask({model = "chat", purpose = "p", say = "x"}, self, "got"); load_object("area/a").go(self) end
 `))
 	h := &llmRec{recorder: &recorder{sent: map[vm.ConnID]string{}}}
 	rt, err := New(Config{LibDir: dir, Timeout: time.Second}, h)

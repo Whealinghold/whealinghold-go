@@ -16,7 +16,7 @@ const (
 )
 
 // llmWrapperFile is the lib wrapper whose own frames never count as the caller.
-const llmWrapperFile = "std/llm.lua"
+const llmWrapperFile = "lode/daemons/llm.lua"
 
 func (r *Runtime) registerLLMEfuns(efuns map[string]lua.LGFunction) {
 	efuns["llm_complete"] = r.efunLLMComplete

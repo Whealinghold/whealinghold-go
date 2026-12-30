@@ -2,28 +2,60 @@
 -- Keep state in fields of self, not in file-level locals: a reload (update)
 -- replaces the code but keeps the object, so fields survive and locals do not.
 local Master = {}
-local Cmd = load_object("std/cmd")
+local Cmd = load_object("lode/cmds/cmd")
+
+-- The shipped version (lode/version.lua). A game's master may set `requires_lode = "0.1"`: the
+-- same major number and at least that minor. A mismatch stops the boot with a clear message.
+local function check_version(self)
+  local have = load_object("lode/version").version
+  local req = self.requires_lode
+  if req == nil then return end
+  local rmaj, rmin = tostring(req):match("^(%d+)%.(%d+)$")
+  local hmaj, hmin = have:match("^(%d+)%.(%d+)")
+  if not rmaj or tonumber(rmaj) ~= tonumber(hmaj) or tonumber(rmin) > tonumber(hmin) then
+    error("this game needs Lode " .. tostring(req) .. " but this is Lode " .. have, 0)
+  end
+end
+
+-- A game adds a slash command: self:command("/shout", function(master, player, args) end). It
+-- cannot replace a shipped command: those are checked first. Call it from the game master's create().
+function Master:command(name, fn)
+  if type(name) ~= "string" or not name:match("^/%a[%a%d_]*$") or type(fn) ~= "function" then
+    error("command: bad name or function", 2)
+  end
+  self.slash[name] = fn
+end
 
 function Master:create()
+  check_version(self)
+  self.slash = {} -- game slash commands: "/name" -> function(master, player, args)
   self.players = {} -- connection id -> player object (characters being played)
   self.beats = 0
-  -- Accounts and login (std/accounts.lua, std/login.lua; settings in config/accounts.lua).
-  self.accounts = clone_object("std/accounts")
+  -- Accounts and login (lode/daemons/accounts.lua, lode/daemons/login.lua; settings in lode/defaults/accounts.lua).
+  self.accounts = clone_object("lode/daemons/accounts")
   self.accounts.master = self
   self.accounts:boot()
-  -- Player bug reports (std/bugs.lua; settings in config/bugs.lua).
-  self.bugs = clone_object("std/bugs")
+  -- Player bug reports (lode/daemons/bugs.lua; settings in lode/defaults/bugs.lua).
+  self.bugs = clone_object("lode/daemons/bugs")
   self.bugs.master, self.bugs.accounts = self, self.accounts
   self.bugs:boot()
-  -- The world: rooms, items and where players start (std/world.lua; settings in config/world.lua).
-  self.world = get_object("std/world")
+  -- The world: rooms, items and where players start (lode/daemons/world.lua; settings in lode/defaults/world.lua).
+  self.world = get_object("lode/daemons/world")
   self.world:boot()
 end
 
--- Builder files get room { }, item { } and npc { } (std/prelude.lua). The lib itself gets none.
+-- Lib code, not builder files: these directories get no room { } constructors.
+local LIB_DIRS = {
+  "lode/std/", "lode/daemons/", "lode/cmds/", "lode/util/", "lode/defaults/", "lode/master",
+  "game/std/", "game/cmds/", "game/config/", "game/master",
+}
+
+-- Builder files get room { }, item { } and npc { } (lode/std/prelude.lua). The lib itself gets none.
 function Master:prelude(path)
-  if path:match("^std/") or path:match("^config/") then return nil end
-  return load_object("std/prelude").env(path)
+  for _, skip in ipairs(LIB_DIRS) do
+    if path:sub(1, #skip) == skip then return nil end
+  end
+  return load_object("lode/std/prelude").env(path)
 end
 
 -- Tell everyone.
@@ -34,12 +66,12 @@ function Master:say(text)
 end
 
 -- Returning a login object makes the driver send this connection's input and
--- disconnect to it until it hands the connection back (see std/login.lua).
+-- disconnect to it until it hands the connection back (see lode/daemons/login.lua).
 function Master:connect(id)
   return self.accounts:new_login(id)
 end
 
--- A character was chosen (called by std/accounts.lua). Start playing it; the
+-- A character was chosen (called by lode/daemons/accounts.lua). Start playing it; the
 -- login object then gives the connection back to this master.
 -- True if some connection other than id is already playing this character (a takeover).
 local function elsewhere(self, id, name)
@@ -58,7 +90,7 @@ end
 
 function Master:enter(id, name, role)
   local took = elsewhere(self, id, name)
-  local p = clone_object("std/player")
+  local p = clone_object("lode/std/player")
   p:setup(id, name, role)
   self.players[id] = p
   pcall(metric_count, "logins")
@@ -97,33 +129,33 @@ end
 -- it, so a builder's object cannot overwrite another player's data. Everything
 -- else is open.
 local PROTECTED = {
-  ["player/"] = "std/player.lua",
-  ["state/"] = "std/persistent.lua", -- the trait; see std/persistent.lua
+  ["player/"] = "lode/std/player.lua",
+  ["state/"] = "lode/std/persistent.lua", -- the trait; see lode/std/persistent.lua
   -- Accounts: one trusted file owns all four, so builder code cannot read
   -- password hashes or forge a character's role.
-  ["account/"] = "std/accounts.lua",
-  ["identity/"] = "std/accounts.lua",
-  ["name/"] = "std/accounts.lua",
-  ["audit/"] = "std/accounts.lua",
-  ["bug/"] = "std/bugs.lua", -- player bug reports
-  ["world/"] = "std/world.lua", -- room floors
+  ["account/"] = "lode/daemons/accounts.lua",
+  ["identity/"] = "lode/daemons/accounts.lua",
+  ["name/"] = "lode/daemons/accounts.lua",
+  ["audit/"] = "lode/daemons/accounts.lua",
+  ["bug/"] = "lode/daemons/bugs.lua", -- player bug reports
+  ["world/"] = "lode/daemons/world.lua", -- room floors
 }
 
 -- Programs that only one file may make. valid_clone covers clone_object and get_object, so a
 -- builder cannot make a player and call its setup as an admin. Value: the file that may.
 local MAKERS = {
-  ["std/player"] = "master.lua", ["std/accounts"] = "master.lua", ["std/bugs"] = "master.lua",
-  ["std/world"] = "master.lua", ["std/login"] = "std/accounts.lua",
+  ["lode/std/player"] = "lode/master.lua", ["lode/daemons/accounts"] = "lode/master.lua", ["lode/daemons/bugs"] = "lode/master.lua",
+  ["lode/daemons/world"] = "lode/master.lua", ["lode/daemons/login"] = "lode/daemons/accounts.lua",
 }
 Master.valid_clone = function(_, caller, path)
   local owner = MAKERS[path]
   -- The accounts service also makes its own short-lived request objects.
-  return owner == nil or owner == caller or (path == "std/accounts" and caller == "std/accounts.lua")
+  return owner == nil or owner == caller or (path == "lode/daemons/accounts" and caller == "lode/daemons/accounts.lua")
 end
 -- Objects of those programs are destroyed only by the master.
 Master.valid_destruct = function(_, caller, obj)
   local owner = MAKERS[object_path(obj)]
-  return owner == nil or caller == "master.lua"
+  return owner == nil or caller == "lode/master.lua"
 end
 
 local function allowed(caller, key)
@@ -145,7 +177,7 @@ Master.valid_list = function(_, caller, prefix)
 end
 
 -- External identity: only the login class may start a provider sign-in. No hook would mean no.
-Master.valid_idp = function(_, caller, _) return caller == "std/login.lua" end
+Master.valid_idp = function(_, caller, _) return caller == "lode/daemons/login.lua" end
 
 -- `wheal operator ARG...` (doc/contracts/accounts.md): manage accounts with no players online.
 function Master:operator(args)
@@ -171,7 +203,7 @@ function Master:input(id, line)
     call_out(p, "ding", 2)
     return
   end
-  local note = line:match("^/save%s+(.+)$") -- persistence demo; see std/player.lua
+  local note = line:match("^/save%s+(.+)$") -- persistence demo; see lode/std/player.lua
   if note then
     p.note = note
     p:save()
@@ -181,9 +213,11 @@ function Master:input(id, line)
   if line == "/saved" then return p:saved() end
   local args = line:match("^/set%s*(.*)$")
   if args then return self:set(p, args) end
+  local word, rest = line:match("^(/%S+)%s*(.*)$")
+  if word and self.slash[word] then return self.slash[word](self, p, rest) end -- game commands
   -- A leading ' is chat, never a command ("'get lost" says "get lost").
   local quoted = line:match("^'%s*(.+)$")
-  if quoted then line = quoted elseif Cmd.run(p, line) then return end -- look, go, get, drop, inventory (std/cmd.lua)
+  if quoted then line = quoted elseif Cmd.run(p, line) then return end -- look, go, get, drop, inventory (lode/cmds/cmd.lua)
   -- Player text is untrusted: escape it so it cannot inject markup.
   self:say(p:name() .. ": " .. escape(line) .. "\n")
 end
@@ -228,6 +262,6 @@ function Master:shutdown(left)
   end
 end
 
-load_object("std/prompt").hook(Master) -- /prompt and the prompt line (std/prompt.lua)
+load_object("lode/cmds/prompt").hook(Master) -- /prompt and the prompt line (lode/cmds/prompt.lua)
 
 return Master

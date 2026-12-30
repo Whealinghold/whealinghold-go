@@ -284,24 +284,24 @@ func TestMoreBusyPoolOnLoginAndRegistration(t *testing.T) {
 	w.register(5, "erin", "erin")
 }
 
-// (6) A subclass of std/login overrides the documented hooks; the accounts
+// (6) A subclass of lode/daemons/login overrides the documented hooks; the accounts
 // service overrides the name checks. Exactly as doc/lib/accounts.md says.
 func TestMoreLoginTraitOverrides(t *testing.T) {
-	login := `local traits = load_object("std/traits")
+	login := `local traits = load_object("lode/std/traits")
 local Mine = {}
 function Mine:greeting() self:say("Welcome to Mine.\n") end
 function Mine:say(text) pcall(send, self.id, (text:gsub("\n", "<eol>\n"))) end
 function Mine:check_password_text(p) if p:lower():find("password") then return "Pick something less obvious." end end
-traits.uses(Mine, load_object("std/login"))
+traits.uses(Mine, load_object("lode/daemons/login"))
 return Mine
 `
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "config/accounts.lua", "return {}")
+	write(t, dir, "lode/defaults/accounts.lua", "return {}")
 	write(t, dir, "mud/login.lua", login)
-	master := filepath.Join(dir, "master.lua")
+	master := filepath.Join(dir, "lode", "master.lua")
 	src, err := os.ReadFile(master)
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +347,7 @@ func newWorldIn(t *testing.T, dir string) *world {
 		secrets: map[vm.ConnID]*secretWait{}, prompts: map[vm.ConnID][]string{},
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{},
 	}
-	rt, err := New(Config{LibDir: dir, Argon2: cheap, Now: func() time.Time { return w.now }}, w)
+	rt, err := New(Config{LibDir: dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, w)
 	if err != nil {
 		t.Fatal(err)
 	}

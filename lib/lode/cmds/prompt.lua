@@ -1,6 +1,6 @@
 -- The input prompt: short, the same every time, and the player's to turn off or change.
 -- One clone per connected character (made by hook() below). The setting lives in the
--- persistent state "state/std/prompt/<character>", so it survives logout.
+-- persistent state "state/lode/cmds/prompt/<character>", so it survives logout.
 --
 --   /prompt              show the setting
 --   /prompt on | off     the prompt line comes back / stops
@@ -10,7 +10,7 @@
 -- Prompts go out with the prompt efun, so clients that separate them (EOR/GA) can.
 -- Policy: the prompt starts OFF until a player turns it on. Set DEFAULT_MODE to "on" to
 -- make it the default (the std lib's exact-output tests then need to expect "> ").
-local traits = load_object("std/traits")
+local traits = load_object("lode/std/traits")
 local Prompt = {}
 
 local DEFAULT, MAXLEN, DEFAULT_MODE = ">", 40, "off"
@@ -56,7 +56,7 @@ function Prompt:command(line)
   return true
 end
 
-traits.uses(Prompt, load_object("std/persistent"))
+traits.uses(Prompt, load_object("lode/std/persistent"))
 
 -- Wrap the master's enter, input and disconnect applies. Called once from master.lua.
 function Prompt.hook(Master)
@@ -67,7 +67,7 @@ function Prompt.hook(Master)
     self.prompts = self.prompts or {}
     local pr = self.prompts[id]
     if not pr then
-      pr = clone_object("std/prompt")
+      pr = clone_object("lode/cmds/prompt")
       pr.id, pr.owner = id, p:name()
       self.prompts[id] = pr
       pr:restore()

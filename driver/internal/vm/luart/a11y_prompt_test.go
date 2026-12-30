@@ -21,7 +21,7 @@ const fakeMaster = `local Master = {}
 function Master:enter(id, name) self.players = self.players or {}; self.players[id] = {name = function() return name end} end
 function Master:input(id, line) send(id, "[" .. line .. "]") end
 function Master:disconnect(id) self.players[id] = nil end
-load_object("std/prompt").hook(Master)
+load_object("lode/cmds/prompt").hook(Master)
 return Master`
 
 func a11yRT(t *testing.T, opts map[string]string, extra ...[2]string) (*Runtime, *recorder) {
@@ -35,11 +35,11 @@ func a11yRT(t *testing.T, opts map[string]string, extra ...[2]string) (*Runtime,
 	for _, f := range extra {
 		write(t, dir, f[0], f[1])
 	}
-	write(t, dir, "t/probe.lua", `local Text = load_object("std/text")
+	write(t, dir, "t/probe.lua", `local Text = load_object("lode/util/text")
 local P = {}
 function P:run(s) return Text.wrap_for(1, s) end
 return P`)
-	rt, err := New(Config{LibDir: dir}, optHost{h, opts})
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, optHost{h, opts})
 	if err != nil {
 		t.Fatal(err)
 	}

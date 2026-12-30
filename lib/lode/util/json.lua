@@ -1,5 +1,5 @@
 -- A small JSON encoder (there is no json_encode efun; json_decode is the only half).
---   local json = load_object("std/json")
+--   local json = load_object("lode/util/json")
 --   json.encode({a = 1, b = {"x", true}})  --> {"a":1,"b":["x",true]}
 -- Strings, finite numbers, booleans, arrays (keys 1..n), objects (string keys,
 -- sorted so the output is stable). An empty table is an array: `[]`. It refuses

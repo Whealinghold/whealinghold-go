@@ -17,13 +17,13 @@ func (*AccountsOneLaw) Runs() int       { return 40 }
 func (*AccountsOneLaw) MaxActions() int { return 24 }
 
 func TestAccountsOneLaw(t *testing.T) {
-	b, err := os.ReadFile("../../lib/config/accounts.lua")
+	b, err := os.ReadFile("../../lib/lode/defaults/accounts.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const from = `multiplay = "characters"`
 	if strings.Count(string(b), from) != 1 {
-		t.Fatalf("lib/config/accounts.lua no longer has %s", from)
+		t.Fatalf("lib/lode/defaults/accounts.lua no longer has %s", from)
 	}
 	cfg := accDefaultCfg
 	cfg.multiplay = "one"

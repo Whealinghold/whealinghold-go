@@ -1,6 +1,7 @@
--- Outbound email settings. Every key is optional: a missing or wrongly typed key
+-- SHIPPED mail defaults. Do not edit: an upgrade replaces this file. Put your changes in
+-- game/config/mail.lua. Every key is optional: a missing or wrongly typed key
 -- uses its default, so `return {}` works, and mail stays off. After an edit run
--- update("config/mail") (or restart). See doc/lib/mail.md for what each key does.
+-- update("game/config/mail") (or restart). See doc/lib/mail.md for what each key does.
 -- The URL and the token are never written here: they are named secrets the
 -- operator stores for the driver (see doc/driver/http.md).
 return {

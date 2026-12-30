@@ -13,7 +13,7 @@ import (
 )
 
 // idpHost is the world with fake identity providers and operator mode: the real lib
-// (std/login.lua, std/accounts.lua) runs against it.
+// (lode/daemons/login.lua, lode/daemons/accounts.lua) runs against it.
 type idpHost struct {
 	*world
 	provs   []vm.IdPProvider
@@ -84,14 +84,14 @@ func newIdPWorld(t *testing.T, cfg string, h *idpHost) *world {
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "config/accounts.lua", "return {"+cfg+"}")
+	write(t, dir, "lode/defaults/accounts.lua", "return {"+cfg+"}")
 	w := &world{
 		t: t, dir: dir, now: fixedNow, docs: map[string]string{}, sent: map[vm.ConnID]string{},
 		secrets: map[vm.ConnID]*secretWait{}, prompts: map[vm.ConnID][]string{},
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{},
 	}
 	h.world = w
-	rt, err := New(Config{LibDir: dir, Argon2: cheap, Now: func() time.Time { return w.now }}, h)
+	rt, err := New(Config{LibDir: dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestIdPSignInCreatesAndFindsAccount(t *testing.T) {
 	if !strings.Contains(got, "https://id.example/activate") || !strings.Contains(got, "ABCD-EFGH") || !strings.Contains(got, "Account created") {
 		t.Fatalf("screen: %q", got)
 	}
-	if len(h.begun) != 1 || h.begun[0] != "corp:std/login.lua" {
+	if len(h.begun) != 1 || h.begun[0] != "corp:lode/daemons/login.lua" {
 		t.Fatalf("calls %v", h.begun)
 	}
 	w.line(1, "annie")

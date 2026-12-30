@@ -1,6 +1,6 @@
 -- Outbound email (doc/contracts/mail.md, doc/lib/mail.md). Not a player feature:
 -- other lib code calls it.
---   local ok, why = load_object("std/mail").send(to, subject, body)
+--   local ok, why = load_object("lode/daemons/mail").send(to, subject, body)
 -- send() checks and queues; it never blocks and never raises. why is one of
 -- "off", "address", "subject", "body", "utf8", "rate", "full".
 -- One http_request is in flight at a time. A message is sent again until the
@@ -97,7 +97,7 @@ end
 -- The settings, read fresh each time (load_object caches the file; update() reloads it).
 -- A provider that cannot work (no sender, no secret it needs) is "none".
 function Mail.settings()
-  local ok, user = pcall(load_object, "config/mail")
+  local ok, user = pcall(load_object("lode/util/config").get, "mail")
   if not ok or type(user) ~= "table" then user = {} end
   local cfg = {}
   for key, default in pairs(DEFAULTS) do cfg[key] = typed(user, key, default) end
@@ -125,7 +125,7 @@ function Mail:create()
 end
 
 local function service()
-  if not Mail.svc then Mail.svc = clone_object("std/mail") end
+  if not Mail.svc then Mail.svc = clone_object("lode/daemons/mail") end
   return Mail.svc
 end
 
@@ -203,7 +203,7 @@ function Mail:request(msg, cfg)
     headers[p.auth] = { secret = cfg.auth_secret }
     if p.prefix ~= "" then headers[p.auth].prefix = p.prefix end
   end
-  return { url = { secret = cfg.url_secret }, method = "POST", headers = headers, body = load_object("std/json").encode(m) }
+  return { url = { secret = cfg.url_secret }, method = "POST", headers = headers, body = load_object("lode/util/json").encode(m) }
 end
 
 -- The call_out loop: send the oldest message that is due, or sleep until one is.

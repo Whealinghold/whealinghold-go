@@ -19,9 +19,9 @@ const hall = "areas/t/hall"
 
 // A test area: the hall hands a player a coin (made by code, so not "spawned", so it persists).
 var area = map[string]string{
-	"config/world.lua": `return { start = "areas/t/hall" }`,
+	"lode/defaults/world.lua": `return { start = "areas/t/hall" }`,
 	"areas/t/hall.lua": `return room {
-  name = "Hall", desc = "A bare hall.", exits = { north = "yard", out = "/world/start/square" },
+  name = "Hall", desc = "A bare hall.", exits = { north = "yard", out = "/lode/examples/start/square" },
   spawn = { { "areas/t/rat", max = 1 } },
   on_enter = function(self, who)
     if who.is_player and #all_inventory(who) == 0 then clone_object("areas/t/coin"):move(who) end
@@ -39,7 +39,7 @@ function P:rat() return all_inventory(get_object("areas/t/hall"))[1] end
 function P:kill_rat() for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if object_path(o) == "areas/t/rat" then destruct(o) end end end
 function P:count(path) local n = 0 for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if object_path(o) == path then n = n + 1 end end return n end
 function P:destruct_yard() return destruct(get_object("areas/t/yard")) end
-function P:clone_player() return clone_object("std/player") end
+function P:clone_player() return clone_object("lode/std/player") end
 function P:kill_player() for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if o.is_player then return destruct(o) end end end
 function P:save_world() return save_object("world/room/areas/t/hall", {}) end
 function P:list_world() return list_objects("world/", self, "nope") end
@@ -58,7 +58,7 @@ func restart(t *testing.T, old *world) *world {
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{},
 	}
 	maps.Copy(w.docs, old.docs)
-	rt, err := New(Config{LibDir: w.dir, Argon2: cheap, Now: func() time.Time { return w.now }}, w)
+	rt, err := New(Config{LibDir: w.dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, w)
 	if err != nil {
 		t.Fatal(err)
 	}

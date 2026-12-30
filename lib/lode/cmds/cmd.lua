@@ -54,6 +54,16 @@ local VERBS = {
 VERBS.take, VERBS.grab = VERBS.get, VERBS.get
 VERBS.exa, VERBS.examine = look, look
 
+-- A game adds its own verb: Cmd.add("shout", function(who, rest) ... end). It cannot replace a
+-- shipped verb, so an upgrade never changes what a game's verb means. Call it from the game
+-- master's create(); a reload of this file forgets added verbs.
+function Cmd.add(verb, fn)
+  verb = tostring(verb):lower()
+  if not verb:match("^[%a][%a%d_]*$") or type(fn) ~= "function" then error("Cmd.add: bad verb or function", 2) end
+  if VERBS[verb] or DIRS[verb] then error("Cmd.add: " .. verb .. " is a shipped verb", 2) end
+  VERBS[verb] = fn
+end
+
 function Cmd.run(who, line)
   local verb, rest = line:match("^%s*(%S+)%s*(.-)%s*$")
   if not verb then return false end

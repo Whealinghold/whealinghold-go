@@ -60,7 +60,7 @@ func TestBugEndToEnd(t *testing.T) {
 	}
 
 	// 3. A lib error files itself and is forwarded; the secret is never visible.
-	f.libError(2, "std/room.lua:12: boom with password hunter2 at 198.51.100.7")
+	f.libError(2, "lode/std/room.lua:12: boom with password hunter2 at 198.51.100.7")
 	f.settle()
 	if len(f.reqs) != 2 {
 		t.Fatalf("%d requests, want the bug and the error", len(f.reqs))

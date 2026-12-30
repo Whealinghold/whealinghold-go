@@ -3,9 +3,9 @@
 --
 --   return room { name = "Square", desc = "...", exits = { north = "gate" } }
 --
--- The constructor checks the fields against std/schema.lua and returns a class that inherits
+-- The constructor checks the fields against lode/std/schema.lua and returns a class that inherits
 -- the std class and keeps the fields as class data. Errors name the field and say what to do.
-local Schema = load_object("std/schema")
+local Schema = load_object("lode/std/schema")
 local Prelude = {}
 
 -- Edit distance, for "did you mean".

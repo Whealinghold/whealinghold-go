@@ -1,5 +1,5 @@
 -- Safe use of llm_complete (doc/contracts/llm.md, doc/lib/llm.md).
---   load_object("std/llm").ask{
+--   load_object("lode/daemons/llm").ask{
 --     model = "chat", purpose = "npc-dialogue", user = player_name,
 --     system = "You are a gruff innkeeper.",   -- your text; may be nil
 --     say = line,                              -- the player's text; always a `user` message

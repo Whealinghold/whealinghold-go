@@ -44,20 +44,20 @@ func (h *docHost) Load(key string, fn func([]byte, bool, error) error) error {
 	return nil
 }
 
-// A tiny lib with the same policy as lib/master.lua: only std/player.lua may use
+// A tiny lib with the same policy as lib/master.lua: only lode/std/player.lua may use
 // "player/" keys. Two files try every key: the player file and a builder's file.
 var protectLib = map[string]string{
 	"master.lua": `local M = {}
-function M:create() self.who = {player = clone_object("std/player"), evil = clone_object("domains/evil")} end
+function M:create() self.who = {player = clone_object("lode/std/player"), evil = clone_object("domains/evil")} end
 function M:connect(id) end
 function M:disconnect(id) end
 function M:heartbeat() end
-local function ok(caller, key) if key:find("^player/") then return caller == "std/player.lua" end return true end
+local function ok(caller, key) if key:find("^player/") then return caller == "lode/std/player.lua" end return true end
 function M:valid_save(caller, key) return ok(caller, key) end
 function M:valid_restore(caller, key) return ok(caller, key) end
 function M:valid_list(caller, prefix)
   local hits = ("player/"):sub(1, #prefix) == prefix or prefix:find("^player/")
-  return not hits or caller == "std/player.lua"
+  return not hits or caller == "lode/std/player.lua"
 end
 function M:listed(prefix, keys, err) send(1, "list " .. prefix .. " " .. table.concat(keys, ",") .. ";") end
 function M:got(key, data, err) send(1, "got " .. key .. " " .. tostring(data and data.n) .. ";") end
@@ -68,8 +68,8 @@ function M:input(id, line)
   send(id, done and "ok;" or "denied;")
 end
 return M`,
-	"std/player.lua":   `local P = {}; function P:list(k, n, m) list_objects(k, m, "listed") end; function P:save(k, n) save_object(k, {n = n}) end; function P:load(k, n, m) restore_object(k, m, "got") end; return P`,
-	"domains/evil.lua": `local E = {}; function E:list(k, n, m) list_objects(k, m, "listed") end; function E:save(k, n) save_object(k, {n = n}) end; function E:load(k, n, m) restore_object(k, m, "got") end; return E`,
+	"lode/std/player.lua": `local P = {}; function P:list(k, n, m) list_objects(k, m, "listed") end; function P:save(k, n) save_object(k, {n = n}) end; function P:load(k, n, m) restore_object(k, m, "got") end; return P`,
+	"domains/evil.lua":    `local E = {}; function E:list(k, n, m) list_objects(k, m, "listed") end; function E:save(k, n) save_object(k, {n = n}) end; function E:load(k, n, m) restore_object(k, m, "got") end; return E`,
 }
 
 // ProtectionLaw: whatever sequence of saves and loads the player file and a

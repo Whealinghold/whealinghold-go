@@ -1,6 +1,6 @@
 -- A simple non-player character. Built by the npc { } constructor. Never saved: the room
 -- makes it again from its file at each reset.
-local Npc = setmetatable({}, { __index = inherit("std/living") })
+local Npc = setmetatable({}, { __index = inherit("lode/std/living") })
 Npc.is_npc = true
 
 -- Someone arrived. A builder's on_greet wins; else say a line from `talk`, if any.

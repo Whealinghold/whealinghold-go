@@ -20,7 +20,7 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm/luart"
 )
 
-// MailLaw: lib/std/mail.lua in the real runtime, with a fake HTTP provider that answers whatever the
+// MailLaw: lib/lode/daemons/mail.lua in the real runtime, with a fake HTTP provider that answers whatever the
 // law chooses, against a model of the contract (doc/contracts/mail.md): which sends are accepted, one
 // request in flight, no attempt before its backoff, what each answer does, the tries cap, and what a
 // request may hold. The model's queue, sent and dropped counts must equal the service's after every action.
@@ -46,12 +46,12 @@ function M:disconnect(id) end
 function M:heartbeat() end
 function M:input(id, line)
   if line == "status" then
-    local s = load_object("std/mail").status()
+    local s = load_object("lode/daemons/mail").status()
     return send(id, s.queued .. "/" .. s.sent .. "/" .. s.dropped .. ";")
   end
   local to, s, b = line:match("^(.-)|(.-)|(.*)$")
   local function raw(x) return (x:gsub("\\n", "\n"):gsub("\\r", "\r"):gsub("\\0", "\0")) end
-  local ok, why = load_object("std/mail").send(raw(to), raw(s), raw(b))
+  local ok, why = load_object("lode/daemons/mail").send(raw(to), raw(s), raw(b))
   send(id, tostring(ok) .. "/" .. tostring(why) .. ";")
 end
 return M`
@@ -484,7 +484,7 @@ func (*MailLaw) MaxActions() int { return 20 }
 
 func TestMailLaw(t *testing.T) {
 	dir := t.TempDir()
-	for _, f := range []string{"std/mail.lua", "std/json.lua"} {
+	for _, f := range []string{"lode/daemons/mail.lua", "lode/util/json.lua", "lode/util/config.lua"} {
 		data, err := os.ReadFile(filepath.Join("../../lib", f))
 		if err != nil {
 			t.Fatal(err)
@@ -498,7 +498,7 @@ func TestMailLaw(t *testing.T) {
 			}
 		}
 	}
-	for name, body := range map[string]string{"config/mail.lua": "return {" + mailLawCfg + "}", "master.lua": mailLawMaster} {
+	for name, body := range map[string]string{"lode/defaults/mail.lua": "return {" + mailLawCfg + "}", "master.lua": mailLawMaster} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}

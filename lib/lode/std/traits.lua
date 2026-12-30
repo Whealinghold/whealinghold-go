@@ -1,15 +1,15 @@
 -- Traits: compose behaviour from several files.
 --
---   local traits = load_object("std/traits")
+--   local traits = load_object("lode/std/traits")
 --   local Room = setmetatable({}, {__index = Base})   -- is-a: inherit()
 --   function Room:look() ... end
---   traits.uses(Room, load_object("std/persistent"))  -- has-a: a trait
+--   traits.uses(Room, load_object("lode/std/persistent"))  -- has-a: a trait
 --   return Room
 --
 -- Call uses() after the class's own methods, just before `return`.
 --
 -- Methods are looked up in the trait tables when they are called, not copied
--- into the class. So update("std/persistent") changes every class that uses it,
+-- into the class. So update("lode/std/persistent") changes every class that uses it,
 -- with no need to update them one by one (unlike LPC inherit).
 --
 -- Lookup order: the class's own methods, then the traits in the order given,

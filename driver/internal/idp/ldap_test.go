@@ -157,7 +157,7 @@ func (d *dirServer) service(t *testing.T, mod func(*Provider), set Settings) *Se
 
 func check(t *testing.T, s *Service, user, pass string) (Claims, Code) {
 	t.Helper()
-	f, err := s.Admit(context.Background(), "dir", KindLDAP, 1, "10.0.0.1", "std/login.lua")
+	f, err := s.Admit(context.Background(), "dir", KindLDAP, 1, "10.0.0.1", "lode/daemons/login.lua")
 	if err != nil {
 		t.Fatal(err)
 	}

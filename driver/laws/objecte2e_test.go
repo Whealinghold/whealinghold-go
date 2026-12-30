@@ -17,7 +17,7 @@ import (
 // store. The floor is rebuilt from its saved document, the item is not made twice, a player
 // returns to the room she left with what she carried.
 var omAreaFiles = map[string]string{
-	"config/world.lua": `return { start = "areas/t/hall" }`,
+	"lode/defaults/world.lua": `return { start = "areas/t/hall" }`,
 	"areas/t/hall.lua": `return room {
   name = "Hall", desc = "A bare hall.", exits = { north = "yard" },
   on_enter = function(self, who)
@@ -42,7 +42,7 @@ func omBoot(t *testing.T, dir string, docs map[string]string, now time.Time) *ac
 		open: map[vm.ConnID]bool{}, used: map[vm.ConnID]bool{}, disc: map[vm.ConnID]int{},
 	}
 	maps.Copy(h.docs, docs)
-	rt, err := luart.New(luart.Config{LibDir: dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return h.now }}, h)
 	if err != nil {
 		t.Fatal(err)

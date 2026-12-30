@@ -6,7 +6,7 @@
 --   bug/r/<id>      one report, id zero-padded to 8 digits (see rkey)
 -- The record is authoritative; meta is an index that boot repairs.
 --
--- The master makes one service object (clone_object("std/bugs")) and calls
+-- The master makes one service object (clone_object("lode/daemons/bugs")) and calls
 -- boot(), command(), greet() and save_failed() on it. Everything stateful is in
 -- fields of self, so a reload keeps it.
 --
@@ -20,7 +20,7 @@
 --   Bugs:purged(id)                           called when a report is purged
 local Bugs = {}
 
-local function settings() return load_object("std/settings").bugs() end
+local function settings() return load_object("lode/daemons/settings").bugs() end
 
 -- send() can fail when the client is gone; that is never worth stopping for.
 local function tell(id, text) pcall(send, id, text .. "\n") end
@@ -339,7 +339,7 @@ end
 
 -- The master calls this for the save_failed apply.
 function Bugs:save_failed(key, reason)
-  if object_maker(self) ~= "master.lua" then error("not the bug service", 2) end
+  if object_maker(self) ~= "lode/master.lua" then error("not the bug service", 2) end
   if type(key) ~= "string" or key:sub(1, 4) ~= "bug/" then return end
   log("bugs: save failed for " .. key .. " (" .. tostring(reason) .. ")")
   if self.inflight[key] then self:mark_unsaved(key) end
@@ -879,7 +879,7 @@ end
 
 -- Called by the master's lib_error. Never raises for odd input.
 function Bugs:on_error(file, line, message, conn)
-  if object_maker(self) ~= "master.lua" then error("not the bug service", 2) end
+  if object_maker(self) ~= "lode/master.lua" then error("not the bug service", 2) end
   local cfg, now = settings(), time()
   local fp, entry
   if file == "" and message == WITHHELD_TEXT then
@@ -1016,7 +1016,7 @@ end
 
 -- The request for a report. Never holds a URL, a token, an account or an address.
 function Bugs:fwd_request(rec, f)
-  local json = load_object("std/json")
+  local json = load_object("lode/util/json")
   local body
   if f.kind == "discord" then
     local lines = { "[" .. rec.kind .. " #" .. rec.id .. " in " .. ((rec.location or {}).name or "an unknown place") .. "] " .. (rec.text or "") }
@@ -1275,7 +1275,7 @@ end
 
 -- The master offers every input line starting with "/" here. True if it was ours.
 function Bugs:command(conn, line)
-  if object_maker(self) ~= "master.lua" then error("not the bug service", 2) end
+  if object_maker(self) ~= "lode/master.lua" then error("not the bug service", 2) end
   local verb, rest = line:match("^/(%a+)%s+(.*)$")
   if not verb then verb, rest = line:match("^/(%a+)$"), "" end
   verb = verb and verb:lower()
@@ -1290,7 +1290,7 @@ end
 -- Login: tell a reporter about reports closed while they were away.
 
 function Bugs:greet(conn, name)
-  if object_maker(self) ~= "master.lua" then error("not the bug service", 2) end
+  if object_maker(self) ~= "lode/master.lua" then error("not the bug service", 2) end
   local list = self.ready and self.meta.notify[name]
   if not list or #list == 0 or self.greeting[name] then return end
   self.greeting[name] = true

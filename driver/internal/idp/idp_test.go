@@ -175,7 +175,7 @@ func idAnswer(tok string) string {
 // run drives Admit, Begin, Claim and Wait the way the loop does.
 func run(t *testing.T, s *Service) (Info, Claims, Code, Code) {
 	t.Helper()
-	fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, "10.0.0.1", "std/login.lua")
+	fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, "10.0.0.1", "lode/daemons/login.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func run(t *testing.T, s *Service) (Info, Claims, Code, Code) {
 		fl.Done(string(bc))
 		return info, Claims{}, bc, ""
 	}
-	wf, err := s.Claim(info.Ticket, "std/login.lua")
+	wf, err := s.Claim(info.Ticket, "lode/daemons/login.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,11 +390,11 @@ func TestAdmitLimitsAndTickets(t *testing.T) {
 	var rejected []string
 	s := f.service(t, nil, Settings{MaxFlows: 3, MaxFlowsPerIP: 2, OnReject: func(r string) { rejected = append(rejected, r) }})
 	ctx := context.Background()
-	a, err := s.Admit(ctx, "corp", KindOIDC, 1, "1.1.1.1", "std/login.lua")
+	a, err := s.Admit(ctx, "corp", KindOIDC, 1, "1.1.1.1", "lode/daemons/login.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Admit(ctx, "corp", KindOIDC, 2, "1.1.1.1", "std/login.lua"); err != nil {
+	if _, err := s.Admit(ctx, "corp", KindOIDC, 2, "1.1.1.1", "lode/daemons/login.lua"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Admit(ctx, "corp", KindOIDC, 3, "1.1.1.1", "x"); !errors.Is(err, ErrBusy) {
@@ -416,7 +416,7 @@ func TestAdmitLimitsAndTickets(t *testing.T) {
 		t.Fatalf("wrong kind: %v", err)
 	}
 	// A ticket before Begin does not work; after Begin only its own file gets it, once.
-	if _, err := s.Claim(a.Ticket, "std/login.lua"); !errors.Is(err, ErrTicket) {
+	if _, err := s.Claim(a.Ticket, "lode/daemons/login.lua"); !errors.Is(err, ErrTicket) {
 		t.Fatalf("claim before begin: %v", err)
 	}
 	info, bc := s.Begin(a)
@@ -426,10 +426,10 @@ func TestAdmitLimitsAndTickets(t *testing.T) {
 	if _, err := s.Claim(info.Ticket, "builder/evil.lua"); !errors.Is(err, ErrTicket) {
 		t.Fatalf("claim by another file: %v", err)
 	}
-	if _, err := s.Claim(info.Ticket, "std/login.lua"); err != nil {
+	if _, err := s.Claim(info.Ticket, "lode/daemons/login.lua"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Claim(info.Ticket, "std/login.lua"); !errors.Is(err, ErrTicket) {
+	if _, err := s.Claim(info.Ticket, "lode/daemons/login.lua"); !errors.Is(err, ErrTicket) {
 		t.Fatalf("second claim: %v", err)
 	}
 	s.CancelConn(1)
@@ -442,7 +442,7 @@ func TestAdmitLimitsAndTickets(t *testing.T) {
 	if s.Live() != 0 || len(s.perIP) != 0 {
 		t.Fatalf("table not empty: %d flows, %d addresses", s.Live(), len(s.perIP))
 	}
-	if _, err := s.Claim(info.Ticket, "std/login.lua"); !errors.Is(err, ErrTicket) {
+	if _, err := s.Claim(info.Ticket, "lode/daemons/login.lua"); !errors.Is(err, ErrTicket) {
 		t.Fatal("a cancelled ticket still works")
 	}
 }
@@ -520,7 +520,7 @@ func TestIntervalIsClamped(t *testing.T) {
 	s := f.service(t, nil, Settings{})
 	for iv, want := range map[int64]time.Duration{1 << 62: maxInterval, 3600: maxInterval, 7: 7 * time.Second, -5: 5 * time.Millisecond, 0: 5 * time.Millisecond} {
 		f.interval = iv
-		fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, "10.0.0.1", "std/login.lua")
+		fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, "10.0.0.1", "lode/daemons/login.lua")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -544,7 +544,7 @@ func TestLocalRefusalIsNotAFailure(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, fmt.Sprintf("10.0.0.%d", i), "std/login.lua")
+			fl, err := s.Admit(context.Background(), "corp", KindOIDC, 1, fmt.Sprintf("10.0.0.%d", i), "lode/daemons/login.lua")
 			if err != nil {
 				t.Error(err)
 				return
@@ -552,13 +552,13 @@ func TestLocalRefusalIsNotAFailure(t *testing.T) {
 			info, bc := s.Begin(fl)
 			for bc == Unavailable { // Begin shares the one slot too
 				fl.Done("")
-				if fl, err = s.Admit(context.Background(), "corp", KindOIDC, 1, fmt.Sprintf("10.0.0.%d", i), "std/login.lua"); err != nil {
+				if fl, err = s.Admit(context.Background(), "corp", KindOIDC, 1, fmt.Sprintf("10.0.0.%d", i), "lode/daemons/login.lua"); err != nil {
 					t.Error(err)
 					return
 				}
 				info, bc = s.Begin(fl)
 			}
-			wf, err := s.Claim(info.Ticket, "std/login.lua")
+			wf, err := s.Claim(info.Ticket, "lode/daemons/login.lua")
 			if err != nil {
 				t.Error(err)
 				return

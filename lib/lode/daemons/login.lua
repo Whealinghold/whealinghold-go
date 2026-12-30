@@ -9,7 +9,7 @@
 -- text of the greeting() and the prompts, and the checks check_password_text()
 -- and svc:check_char_name().
 -- State is in fields of self. Reading and writing account records goes through
--- the accounts service (std/accounts.lua), the only file that may.
+-- the accounts service (lode/daemons/accounts.lua), the only file that may.
 local Login = {}
 
 -- Wrap a callback: ignore it if the connection is gone, and mark us not busy.
@@ -608,7 +608,7 @@ Login.idp_got_password = cb(function(self, _, line)
   self:arm()
   local user = self.idp_user_name
   self.idp_user_name = nil
-  -- The throttle counts per directory and name, and per address (std/accounts.lua).
+  -- The throttle counts per directory and name, and per address (lode/daemons/accounts.lua).
   self.login_name = "ldap:" .. self.idp .. ":" .. user:lower():sub(1, 40)
   local wait = self.svc:locked(self.login_name, self.addr)
   if wait > 0 then return self:fail(false, wait) end

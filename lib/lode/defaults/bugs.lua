@@ -1,5 +1,6 @@
--- Bug report settings. Every key is optional: a missing or wrongly typed key
--- uses its default, so `return {}` works. After an edit run update("config/bugs")
+-- SHIPPED bug report defaults. Do not edit: an upgrade replaces this file. Put your changes in
+-- game/config/bugs.lua. Every key is optional: a missing or wrongly typed key
+-- uses its default, so `return {}` works. After an edit run update("game/config/bugs")
 -- (or restart). See doc/lib/bugs.md for what each key does.
 return {
   text_max = 500,             -- bytes of report text

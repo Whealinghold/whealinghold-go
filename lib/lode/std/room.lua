@@ -1,7 +1,7 @@
--- A place. Built by the room { } constructor (std/prelude.lua); the definition (name, desc,
+-- A place. Built by the room { } constructor (lode/std/prelude.lua); the definition (name, desc,
 -- exits, spawn) is class data, so editing the file and running update shows at once.
 -- A room holds paths to other rooms, never handles (doc/contracts/object-model.md, L4).
-local Object = inherit("std/object")
+local Object = inherit("lode/std/object")
 local Room = setmetatable({}, { __index = Object })
 Room.is_room = true
 
@@ -10,7 +10,7 @@ local RESET, RETRY, TRIES = 300, 5, 5
 -- Fresh state only. The floor comes back later, in floor_restored.
 function Room:create()
   self.ready = false
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   if w and not self.no_persist and w:persistable(object_path(self)) then
     w:restore_room(self)
   else
@@ -23,7 +23,7 @@ end
 
 -- The saved floor arrived (found or not). Never save before this: it would overwrite it.
 function Room:floor_restored(key, data, err)
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   if not err and data ~= nil and (type(data) ~= "table" or data.v ~= 1) then err = "unrecognised document" end
   if err then
     self.tries = (self.tries or 0) + 1
@@ -35,7 +35,7 @@ function Room:floor_restored(key, data, err)
   self.ready = true
 end
 
-function Room:restore_floor() find_object("std/world"):restore_room(self) end
+function Room:restore_floor() find_object("lode/daemons/world"):restore_room(self) end
 
 -- Make NPCs (or items) from `spawn` up to their max. A broken file is logged, not fatal.
 function Room:top_up()
@@ -66,12 +66,12 @@ function Room:do_reset()
 end
 
 function Room:mark_dirty()
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   if w then w:mark_dirty(self) end
 end
 
 function Room:remove()
-  local w = find_object("std/world")
+  local w = find_object("lode/daemons/world")
   if not w then return end
   w:save_room(self)
   -- destruct moves the floor out and leaves it alive: wipe the saved items, or their ids stay
@@ -85,7 +85,7 @@ end
 function Room:accept(what)
   if what.persist then
     if not self.ready then return "You cannot put that down here right now." end
-    local w = find_object("std/world")
+    local w = find_object("lode/daemons/world")
     if w and w:count(self) >= w.CAP then return "There is too much on the floor." end
   end
   return true
@@ -119,7 +119,7 @@ end
 -- What a player sees. {visual}/{reader} pairs: the same facts in both modes. opts.brief returns
 -- the title and the exits line (travel in brief mode; doc/lib/objects.md). Never blank-line padded.
 function Room:describe(viewer, opts)
-  local Text = load_object("std/text")
+  local Text = load_object("lode/util/text")
   local title = escape(self:short())
   local dirs = {}
   for d in pairs(self.exits or {}) do dirs[#dirs + 1] = d end

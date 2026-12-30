@@ -1,6 +1,7 @@
--- Account settings. This is the only file a MUD author edits for accounts.
+-- SHIPPED account defaults. Do not edit: an upgrade replaces this file. Put your changes in
+-- game/config/accounts.lua (same keys; a key you set replaces the whole value here).
 -- Every key is optional: a missing or wrongly typed key uses its default, so
--- `return {}` works. After an edit run update("config/accounts") (or restart).
+-- `return {}` works. After an edit run update("game/config/accounts") (or restart).
 -- See doc/lib/accounts.md for what each key does.
 return {
   multiplay = "characters",        -- "one" | "characters" | "any"

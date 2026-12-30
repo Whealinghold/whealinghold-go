@@ -19,7 +19,7 @@ func TestRoomDescribe(t *testing.T) {
 		for _, reader := range []string{"on", "off"} {
 			rt, _ := a11yRT(t, map[string]string{"reader": reader},
 				[2]string{"t/lane.lua", `return room { name = "Old Lane", desc = "A quiet lane.", exits = { ` + tc.exits + ` } }`},
-				[2]string{"t/probe2.lua", `local Text = load_object("std/text")
+				[2]string{"t/probe2.lua", `local Text = load_object("lode/util/text")
 local P = {}
 function P:full(r) return Text.wrap_for(1, r:describe(nil)) end
 function P:brief(r) return Text.wrap_for(1, r:describe(nil, { brief = true })) end

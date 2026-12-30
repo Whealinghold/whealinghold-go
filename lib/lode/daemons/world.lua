@@ -2,7 +2,7 @@
 -- floor save policy, the set of live item ids and the start-up sequence
 -- (doc/contracts/object-model.md, "Persistence and rebuild").
 --
--- Rooms and players call it through find_object("std/world"). Every key is built from
+-- Rooms and players call it through find_object("lode/daemons/world"). Every key is built from
 -- object_path(room), never from an argument, so a builder cannot make it write elsewhere.
 local World = {}
 
@@ -21,7 +21,7 @@ end
 
 -- Load the start room and the preload list. A broken room is logged; boot goes on.
 function World:boot()
-  local cfg = load_object("config/world")
+  local cfg = load_object("lode/util/config").get("world")
   self.start = cfg.start
   local list = { cfg.start }
   for _, p in ipairs(cfg.preload or {}) do list[#list + 1] = p end
@@ -48,7 +48,7 @@ function World:place_for(path)
   local r = path and self:room(path)
   if r then return r end
   if path then log("world: " .. path .. " is gone, using the start room") end
-  return self:room(self.start) or get_object("std/void")
+  return self:room(self.start) or get_object("lode/std/void")
 end
 
 function World:persistable(path)

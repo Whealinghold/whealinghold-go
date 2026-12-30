@@ -148,7 +148,7 @@ func (h *handler) WithGroup(name string) slog.Handler {
 	return &handler{inner: h.inner.WithGroup(name), r: h.r, pre: h.pre}
 }
 
-// libFile matches a lib path such as "std/login.lua".
+// libFile matches a lib path such as "lode/daemons/login.lua".
 var libFile = regexp.MustCompile(`^[\w./-]+\.lua$`)
 
 var (
