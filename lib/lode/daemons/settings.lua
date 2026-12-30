@@ -112,7 +112,8 @@ local function typed(user, key, default)
 end
 
 function Settings.bugs()
-  local ok, user = pcall(load_object("lode/util/config").get, "bugs") -- no file: all defaults
+  local ok, user = pcall(load_object("lode/util/config").get, "bugs") -- no game file: shipped defaults
+  if not ok then log("bugs: game/config/bugs.lua is broken, using the shipped defaults: " .. tostring(user)) end
   if not ok or type(user) ~= "table" then user = {} end
   local cfg = {}
   for key, default in pairs(BUGS) do cfg[key] = typed(user, key, default) end

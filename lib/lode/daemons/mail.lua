@@ -97,7 +97,8 @@ end
 -- The settings, read fresh each time (load_object caches the file; update() reloads it).
 -- A provider that cannot work (no sender, no secret it needs) is "none".
 function Mail.settings()
-  local ok, user = pcall(load_object("lode/util/config").get, "mail")
+  local ok, user = pcall(load_object("lode/util/config").get, "mail") -- no game file: shipped defaults
+  if not ok then log("mail: game/config/mail.lua is broken, mail stays off: " .. tostring(user)) end
   if not ok or type(user) ~= "table" then user = {} end
   local cfg = {}
   for key, default in pairs(DEFAULTS) do cfg[key] = typed(user, key, default) end

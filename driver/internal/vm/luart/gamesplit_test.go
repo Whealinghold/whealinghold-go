@@ -93,3 +93,20 @@ return Game`)
 		}
 	}
 }
+
+// "/set" is a shipped command, but "/settle" is not: a game command that starts with "/set" must
+// reach the game's handler and not be taken as "/set settle".
+func TestGameSlashCommandStartingWithSet(t *testing.T) {
+	rt, _, _ := realRT(t, map[string]string{"t/p.lua": `local P = {}
+function P:run(m)
+  m.players[7] = { name = function() return "bob" end, tell = function() end }
+  local hit = ""
+  m:command("/settle", function(_, _, args) hit = "settle:" .. args end)
+  m:input(7, "/settle now")
+  return hit
+end
+return P`})
+	if got, err := call(rt, mustClone(t, rt, "t/p"), "run", rt.master); err != nil || got != "settle:now" {
+		t.Errorf("/settle should reach the game command: %q %v", got, err)
+	}
+}

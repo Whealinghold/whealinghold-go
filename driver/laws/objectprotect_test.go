@@ -48,7 +48,7 @@ return E`
 
 var omProtectTally struct{ passes int }
 
-// ObjectProtectionLaw: the real lib/master.lua in the real runtime, with builder code running
+// ObjectProtectionLaw: the real lib/lode/master.lua in the real runtime, with builder code running
 // at random moments (it runs from each config read, once a second). Whatever else happens, the
 // builder never saves, restores or lists a protected key (world/, player/, bug/, state/),
 // never clones or gets a protected program, never destructs the world service, and the

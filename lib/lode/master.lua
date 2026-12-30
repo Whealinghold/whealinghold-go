@@ -46,7 +46,7 @@ end
 
 -- Lib code, not builder files: these directories get no room { } constructors.
 local LIB_DIRS = {
-  "lode/std/", "lode/daemons/", "lode/cmds/", "lode/util/", "lode/defaults/", "lode/master",
+  "lode/std/", "lode/daemons/", "lode/cmds/", "lode/util/", "lode/defaults/", "lode/master", "lode/version",
   "game/std/", "game/cmds/", "game/config/", "game/master",
 }
 
@@ -211,7 +211,7 @@ function Master:input(id, line)
   end
   if line == "/recall" then return p:recall() end
   if line == "/saved" then return p:saved() end
-  local args = line:match("^/set%s*(.*)$")
+  local args = line == "/set" and "" or line:match("^/set%s+(.*)$") -- not "/settle": a game command
   if args then return self:set(p, args) end
   local word, rest = line:match("^(/%S+)%s*(.*)$")
   if word and self.slash[word] then return self.slash[word](self, p, rest) end -- game commands
