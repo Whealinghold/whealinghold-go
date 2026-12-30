@@ -23,6 +23,7 @@ doc/
     persistence.md       Store interface, SQLite/Postgres portability rules
     runtime.md           the vm package interface and the runtime behind it (Lua)
     operations.md        metrics, health check, error reporting to a tracker, flags
+    idp.md               external identity (OIDC, LDAP) and the operator command: config, limits, flags
     http.md              the outbound http_request efun: policy, secrets, limits, flags
   lib/                   how the mudlib is organised
     conventions.md       naming, directory structure, coding style

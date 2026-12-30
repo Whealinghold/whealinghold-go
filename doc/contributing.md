@@ -41,3 +41,5 @@ the tools are broken), and say why in the pull request. CI runs the same checks.
 
 `doc/contracts/` is the source of truth; change the contract first, then the
 code. See `doc/README.md`.
+
+Read receipt: 8EMY5TJ9

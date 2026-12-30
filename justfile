@@ -50,3 +50,11 @@ hooks:
 # Syntax and whitespace check of every lib/*.lua file, and that the efun stubs match the driver (lib/stubs)
 lua-check:
     go test -count=1 -run 'TestLuaCheck|TestEfunStubs' ./driver/internal/vm/luart
+
+# New random read-receipt tokens in every doc listed in AGENTS.md
+receipts-regen:
+    scripts/receipts.sh regen
+
+# Check "path: TOKEN" lines on stdin against the docs, e.g. `just receipts-check < reply.txt`
+receipts-check:
+    scripts/receipts.sh check

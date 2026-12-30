@@ -1,0 +1,75 @@
+# Documentation index
+
+Every document under `doc/`, with what it holds and when to read it. Paths are relative to `doc/`.
+For the folder layout and the Wheal/Lode names, see `README.md`.
+
+| Filename | Summary | Questions it answers, and when to read it |
+|---|---|---|
+| [README.md](README.md) | The names (Wheal is the driver, Lode is the lib) and a tree of the doc folder. | Where does a doc live? Read first, when you are new. It may lag behind this index. |
+| [documentation_index.md](documentation_index.md) | This file. | Which doc answers my question? Read before you search. |
+| [roadmap.md](roadmap.md) | What is built, under way and planned, with rough sizes and which side (driver or lib) each item lives on. | What is done? What comes next? Is X planned? Read before you propose or start a feature. |
+| [contributing.md](contributing.md) | How to work on Wheal: `just` recipes, lint, hooks, tests, commits. | How do I run, test or commit? Read before your first change. |
+| **Decisions (adr/)** | | |
+| [adr/0001-own-language.md](adr/0001-own-language.md) | Superseded. Why we once chose our own LPC-like language, with the alternatives compared. | Why not our own language? Read only for the alternatives analysis. |
+| [adr/0002-persistence-backend.md](adr/0002-persistence-backend.md) | SQL database: SQLite in dev, Postgres in prod. | Why SQL and not files? Read before you change storage. |
+| [adr/0003-gopher-lua.md](adr/0003-gopher-lua.md) | The lib runs on Lua through gopher-lua. Supersedes 0001. | Why Lua? What are the VM limits and trade-offs? Read before you change the runtime or the sandbox. |
+| [adr/0004-semantic-output-markup.md](adr/0004-semantic-output-markup.md) | The lib writes semantic markup. The driver renders it for each client. | Why does the lib never write escape codes? Read before you touch output or accessibility. |
+| [adr/0005-own-migration-runner.md](adr/0005-own-migration-runner.md) | A small migration runner of our own, for SQLite and Postgres. | How do schema changes ship? Read before you add a table or migration. |
+| [adr/0006-accounts-and-login.md](adr/0006-accounts-and-login.md) | One account with several characters, login, roles, and the phase 1 and phase 2 split. | Why is login shaped this way? What is planned for external identity? Read before you change accounts. |
+| [adr/0007-declarative-builder-code.md](adr/0007-declarative-builder-code.md) | Builder code stays declarative and close to boilerplate. | Why do builders write `room { ... }` and not classes? Read before you change the builder layer. |
+| [adr/0008-llm-access.md](adr/0008-llm-access.md) | Accepted, phase 1 built. LLM access through a dedicated efun, with limits, budgets and the questions that stay open. | Why is `llm_complete` shaped this way? What was decided and what is left? Read before you change it. |
+| [adr/0009-system-one-decision-models.md](adr/0009-system-one-decision-models.md) | Accepted, adapter unverified. A `decide` efun for fast, non-generative models that return typed answers. | How do moderation or triage use small models? What do we not know about the providers? Read before you change `decide`. |
+| [adr/0010-object-model.md](adr/0010-object-model.md) | The driver owns identity and containment. The lib owns everything else. | Why is the object model split this way? Read before you change environment, inventory or `destruct`. |
+| **Contracts (contracts/): the driver and lib boundary** | | |
+| [contracts/efuns.md](contracts/efuns.md) | Every function the lib may call on the driver: arguments, returns, errors. | What does efun X do? Is there an efun for Y? Read when you write lib code, or add an efun (keep it in step with the Go list). |
+| [contracts/applies.md](contracts/applies.md) | The functions the driver calls on the master object, and their limits. | When does the driver call my code? What happens on error or timeout? Read when you write or debug the master object. |
+| [contracts/master-object.md](contracts/master-object.md) | The optional `valid_*` hooks and the master object's duties. | How do I guard keys or connections? Read when you add a protection hook. |
+| [contracts/object-model.md](contracts/object-model.md) | Source of truth for clone, blueprint, environment, inventory, `destruct`, saving and rebuild. | How do objects live, move and persist? Read before you change anything about objects. |
+| [contracts/accounts.md](contracts/accounts.md) | Accounts, characters, login flow, reconnect rules, admin `/reset`. | How does login work exactly? Read before you change accounts or login. |
+| [contracts/gmcp.md](contracts/gmcp.md) | GMCP package names, JSON shapes, limits, plain-text fallbacks. | What do we send a GMCP client, and what text goes with it? Read when you add or change a package. |
+| [contracts/bugs.md](contracts/bugs.md) | The contract for player bug reports: keys, lifecycle, forwarding. | What must the bug system do? Read before you change `lib/std/bugs.lua`. |
+| [contracts/llm.md](contracts/llm.md) | The `llm_complete` efun: request, delivered results and error codes, the `valid_model` hook, limits, and the rule that a reply is untrusted. | What can the lib ask a model and what comes back? Read before you use or change `llm_complete`. |
+| [contracts/decide.md](contracts/decide.md) | The `decide` efun: typed questions, answers with probabilities, error codes, `local_only`, the `valid_model` hook, and the rule that an answer is advice. | What can the lib ask a decision model and what comes back? Read before you use or change `decide`. |
+| [contracts/mail.md](contracts/mail.md) | The outbound mail sender. It sends through `http_request`. | What can `Mail.send` do and refuse? Read before you use or change mail. |
+| **Driver (driver/): how the driver works inside** | | |
+| [driver/architecture.md](driver/architecture.md) | Threading model: one game-loop goroutine, I/O goroutines, channels, shutdown, event types. | Where does code run? Why are there no locks in the lib? Read before you add a goroutine or channel. |
+| [driver/runtime.md](driver/runtime.md) | The `vm` package: `Runtime` and `Host`, the only place driver and lib meet. | How does the driver call the lib, and the lib the driver? Read before you add an apply or efun. |
+| [driver/networking.md](driver/networking.md) | Connections, telnet negotiation, GMCP, MCCP, MSSP, NAWS, EOR, limits. | How does a client connect and what do we negotiate? Read when you debug a client or add a protocol. |
+| [driver/output.md](driver/output.md) | Markup, client profiles, the renderer, reader mode. | How does `{red}` become bytes? What is reader mode? Read when you change output. |
+| [driver/persistence.md](driver/persistence.md) | The `Store` interface, SQLite and Postgres portability rules, key rules. | How is data stored and what may a key look like? Read before you change storage code. |
+| [driver/operations.md](driver/operations.md) | Metrics, `/healthz`, error reporting to Sentry, safety flags. | How do I monitor or tune a running server? Read when you deploy or debug in production. |
+| [driver/http.md](driver/http.md) | The `http_request` efun: allow-list, secrets, SSRF guard, limits. The LLM gateway has its own efun and settings (`driver/llm.md`). | How do I let the lib call a web service safely? Read when you configure or change outbound HTTP. |
+| [driver/llm.md](driver/llm.md) | Operator guide to LLM access: the `-llm-config` file, limits, the daily budget and its table, secrets, privacy, metrics. | How do I turn on and limit the model? What does it cost and log? Read when you configure or change LLM access. |
+| [driver/idp.md](driver/idp.md) | Operator guide to external identity: the `-idp-config` file (OIDC and LDAP), host rules, limits, metrics, and the `wheal operator` command. | How do I let players sign in with a provider or directory? How do I get a locked-out admin back in? Read when you configure or change `idp_*`. |
+| [driver/decide.md](driver/decide.md) | Operator guide to `decide`: the `decide` section of the `-llm-config` file, the guessed wire format (unverified), budget, `local_only`, metrics. | How do I turn on a decision model such as Jev or Kev? What is unverified? Read when you configure or change `decide`. |
+| [driver/laws.md](driver/laws.md) | Laws (lexlegis): rules checked over random call sequences. | How do I write a law? What does a pass mean? Read when you test the loop, store or protection code. |
+| **Lib (lib/): how the standard lib is built and used** | | |
+| [lib/conventions.md](lib/conventions.md) | Lib rules: programs, inheritance, state, paths, what `std` may and may not own, output, the accessibility checklist, bug reports. | How do I write lib code? What belongs in `std`? Read before you write or review lib code. |
+| [lib/traits.md](lib/traits.md) | Traits (`uses`) versus `inherit`, and the `std/persistent` trait. | How do I share behaviour? How do I save an object's state? Read when you add a class or saved state. |
+| [lib/objects.md](lib/objects.md) | Builder guide to rooms, items and NPCs in the `room { ... }` style. | How do I make a room, item or NPC? Read when you build an area. |
+| [lib/accounts.md](lib/accounts.md) | The finished accounts system, its config and override points. | How do I set up or change accounts? Read when you operate or customise login. |
+| [lib/bugs.md](lib/bugs.md) | Operator and wizard guide to `/bug`, `/typo`, `/idea` and `/bugs`. | How do players report, and how do wizards handle reports? Read when you run the bug system. |
+| [lib/llm.md](lib/llm.md) | Builder guide to `std/llm.lua`: asking a model with player text kept apart, an escaped reply and a fixed fallback. | How do I call the model safely from lib code? Read before you add NPC dialogue or any model use. |
+| [lib/mail.md](lib/mail.md) | How to turn on the mail sender and pick a provider. | How do I enable mail? Read when you set up outbound email. |
+| [lib/editor.md](lib/editor.md) | Lua editor setup: `.luarc.json`, efun stubs, `just lua-check`. | How do I get completion and checks in VS Code? Read when you start writing lib code. |
+
+## How to regenerate this file
+
+Regenerate when a doc under `doc/` is added, renamed, removed or changes what it covers.
+
+1. List the docs: `find doc -name '*.md' | sort`. Skip nothing except files outside `doc/`.
+2. For each file, read the title and the first paragraph, and skim the headings. Read more if the
+   opening does not say what the file holds.
+3. Write one row per file, in the folder order above: top level, `adr/`, `contracts/`, `driver/`, `lib/`.
+   Keep the bold group rows.
+4. Fill the three columns:
+   - **Filename:** the path relative to `doc/`, as a link.
+   - **Summary:** what the file contains, in one sentence. Say its status when it is not built
+     or not accepted (for example "Proposed", "Superseded").
+   - **Questions it answers, and when to read it:** the questions a reader would have when this file
+     is the right place to look, then the moment to open it (for example "before you change X").
+     Write it from the reader's need, not from the file's headings.
+5. Do not copy rules or numbers into the table. Link to the file and let it hold the detail.
+6. Check that every file from step 1 has a row, and every row's file exists.
+
+Read receipt: NYB48CYL

@@ -72,6 +72,9 @@ Only the first and last steps can block.
 | Conn writer | 1 per connection | Read from the connection's `out` channel, write to the socket |
 | Game loop | 1 | Own all game state. Run all lib code. |
 | Store worker | 1 | Run the lib's saves and loads against the database, in order. Hand finished loads back to the loop on a channel. |
+| LLM pool | `concurrency` (default 2) | Run `llm_complete` calls (`Host`-side `vm.LLMHost`) against the model gateway, off the loop. Admission (rates, budget) runs on the loop and is memory only. Results go back on the same channel as finished loads. Queued calls are dropped at shutdown and running ones cancelled, as for HTTP. |
+| IdP flows | one per live sign-in, capped | Run `idp_begin`/`idp_wait`/`idp_password` (device-code polling, LDAP binds) off the loop through `driver/internal/idp`; results return on the loaded channel. Cancelled when the connection drops. `wheal operator ...` runs the lib once with no listeners. See `idp.md`. |
+| Usage flusher | 1 (only with LLM on) | Write the daily LLM token totals to `driver_llm_usage` every second and on exit. `main` closes it before the store. |
 | Work pool | 2 | Run slow jobs for the lib (`Host.Work`, for example password hashing) off the loop. Hand each result back on the same channel as finished loads. |
 
 The Go runtime multiplexes goroutines onto OS threads. We do not write an
@@ -84,6 +87,7 @@ reader(s) --events chan--> game loop --out chan--> writer(s)
 
 game loop --jobs chan--> store worker --loaded chan--> game loop
 game loop --work chan (64)--> work pool (2) --loaded chan--> game loop
+game loop --llm chan--> LLM pool (N) --loaded chan--> game loop
 ```
 
 The work pool is for CPU-heavy jobs the lib must not run on the loop. `Host.Work(run, done)`
@@ -233,3 +237,5 @@ Add new types here before adding them in code.
 
 - Buffer size of `out` and the exact policy when full (drop vs disconnect).
 - Eval-cost limit values.
+
+Read receipt: 72D5HKRW
