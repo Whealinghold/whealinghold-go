@@ -64,6 +64,7 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [lib/emoji.md](lib/emoji.md) | Builder guide to `{emoji:name}`, `Emoji.expand` for player shortcodes, the width rule and the `emoji` option. | How do I put an emoji in text? How do player `:smile:` codes stay safe? Read when you write chat or text with emoji. |
 | [lib/editor.md](lib/editor.md) | Lua editor setup: `.luarc.json`, efun stubs, `just lua-check`. | How do I get completion and checks in VS Code? Read when you start writing lib code. |
 
+| [lib/commands.md](lib/commands.md) | Built. Commands as one file each in `cmds/<role>s/`, the `command` ancestor, aliases, audit and metrics. | How do I add a command for a role? Where do I log or count every command? Read when you add or change a command. |
 ## How to regenerate this file
 
 Regenerate when a doc under `doc/` is added, renamed, removed or changes what it covers.

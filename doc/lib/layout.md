@@ -12,7 +12,8 @@ lib/
     std/               inheritables: object, room, item, npc, living, player, traits, persistent,
                        and the builder layer (prelude, schema, void)
     daemons/           services: accounts, login, settings, bugs, mail, llm, world
-    cmds/              look, go, get, drop, /brief, /prompt (cmd.lua, prompt.lua)
+    cmds/              command.lua (ancestor), cmd.lua (finds them), one file per command
+                       in players/, moderators/ ... , and prompt.lua
     util/              text, json, config, texts, help
     help/              help topics: player/ and builder/ (markdown)
     screens/           welcome and goodbye screens (text files)
@@ -22,7 +23,7 @@ lib/
     master.lua         inherits lode/master
     config/            overrides for lode/defaults (same file name)
     std/               your classes, which inherit lode/std/...
-    cmds/              your commands
+    cmds/              your commands, in <role>s/ folders (commands.md)
     help/, screens/    your help topics (markdown) and screens (text); they replace Lode's by name
     domains/           your areas, one directory each
   stubs/               editor stubs for the efuns
@@ -37,7 +38,8 @@ Start the driver with `-master game/master` (the default) and `-lib-dir lib`.
 | Change a setting | Create `game/config/<name>.lua` returning only the keys you change. It is laid over `lode/defaults/<name>.lua`, key by key, so a key you set replaces the whole shipped value (give the full list, not a patch). A file that is there but broken stops the boot. After an edit run `update("game/config/<name>")` or restart. |
 | Set where players start | `game/config/world.lua`: `return { start = "game/domains/town/square" }`. |
 | Add a slash command | In `Game:create()` on your master: `self:command("/shout", function(master, player, args) ... end)`. |
-| Add a verb | `load_object("lode/cmds/cmd").add("wave", function(player, rest) ... end)`. |
+| Add a command | A file `game/cmds/players/wave.lua` that inherits `lode/cmds/command` (`commands.md`). The folder sets the role. |
+| Add a quick verb | `load_object("lode/cmds/cmd").add("wave", function(player, rest) ... end)`. |
 | Change help or a screen | Put `game/help/player/<topic>.md` or `game/screens/welcome.txt` in place. It wins over the Lode file of the same name (`texts.md`). |
 | Add a room, item or NPC | A file under `game/domains/<area>/` in the `room { ... }` style (`objects.md`). |
 | Change behaviour of a class | A file in `game/std/` that inherits the Lode class (`inherit("lode/std/room")`) and overrides what it needs. Call the parent for the rest. |

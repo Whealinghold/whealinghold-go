@@ -40,6 +40,7 @@ doc/
     modal.md             ask the player a question: Menu.pick and Modal (next line is the answer)
     species.md           species and tags: a body and opaque tags, composed from a base (built)
     slots.md             slots, layers and `covers`: what an item covers and how wearing works (wearing built)
+    commands.md          commands by role, one file each, the ancestor class
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md

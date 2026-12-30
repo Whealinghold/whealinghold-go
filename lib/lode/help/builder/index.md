@@ -12,6 +12,7 @@ Players see the topics under `help` too. These are for builders.
 - `help saving`: what is saved, and how to save your own state.
 - `help extending`: add commands, change settings, change classes.
 - `help help`: write help topics and screens for your game.
+- `help commands`: add a command for a role, one file each.
 - `help box`: draw a bordered box around text.
 - `help markup`: colour tags, screen-reader tags and emoji tags.
 - `help efuns`, `help client`, `help limits`: what the driver gives you, how

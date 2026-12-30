@@ -147,7 +147,7 @@ func TestWearingCodeIsGenreNeutralEverywhere(t *testing.T) {
 			t.Errorf("a file of the feature moved out of the guard's directories: %v", err)
 		}
 	}
-	for _, f := range []string{"cmds/cmd.lua", "daemons/world.lua", "master.lua"} {
+	for _, f := range []string{"cmds/players/wear.lua", "cmds/players/remove.lua", "cmds/players/equipment.lua", "daemons/world.lua", "master.lua"} {
 		b, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
 			t.Fatal(err)

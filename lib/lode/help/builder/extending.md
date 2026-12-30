@@ -8,7 +8,9 @@ Your files live in `game/`. Never edit `lode/`: an upgrade replaces it.
   `return { start = "game/domains/town/square" }`.
 - **Add a slash command:** in `create()` on your master, call
   `self:command("/shout", function(master, player, args) end)`.
-- **Add a verb:** `load_object("lode/cmds/cmd").add("wave", fn)`.
+- **Add a command:** a file in `game/cmds/players/` (or another role's
+  folder). `help commands`.
+- **Add a quick verb:** `load_object("lode/cmds/cmd").add("wave", fn)`.
 - **Change a class:** put a file in `game/std/` that inherits the Lode class,
   and override what you need.
 

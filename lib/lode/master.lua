@@ -59,6 +59,7 @@ function Master:prelude(path)
 end
 
 -- Tell everyone.
+  Cmd.load() -- find the command files (lode/cmds/cmd.lua)
 function Master:say(text)
   for _, p in pairs(self.players) do
     if objectp(p) then p:tell(text) end
@@ -190,43 +191,16 @@ function Master:input(id, line)
   local p = self.players[id]
   if not p then return end
   pcall(metric_count, "commands")
-  if line == "/quit" then
-    local bye = load_object("lode/util/texts").screen("goodbye", "Goodbye.\n")
-    return kick(id, load_object("lode/util/text").wrap_for(id, bye))
-  end
+  if Cmd.run(self, p, line, true) then return end -- /quit works even with a question open
   -- A question waiting for an answer (lode/util/modal.lua) takes the line before any command.
   if load_object("lode/util/modal").input(p, line) then return end
-  -- The accounts service finds who you are from its own session table.
-  local target = line:match("^/reset%s+(%S+)%s*$")
-  if target or line == "/reset" then return self.accounts:reset(id, target) end
-  local lock, why = line:match("^/lock%s+(%S+)%s*(.*)$")
-  if lock or line == "/lock" then return self.accounts:lock(id, lock, why ~= "" and why or nil) end
-  local who, role = line:match("^/promote%s+(%S+)%s*(.*)$")
-  if who or line == "/promote" then return self.accounts:promote(id, who, role) end
-  local unlock = line:match("^/unlock%s+(%S+)%s*$")
-  if unlock or line == "/unlock" then return self.accounts:unlock(id, unlock) end
-  if self.bugs:command(id, line) then return end -- /bug /typo /idea /bugs
-  if line == "/map" then return self:map(p) end
-  if line == "/later" then -- call_out demo: ding() runs on the player in 2 seconds
-    p:tell("Something will happen in 2 seconds.\n")
-    call_out(p, "ding", 2)
-    return
-  end
-  local note = line:match("^/save%s+(.+)$") -- persistence demo; see lode/std/player.lua
-  if note then
-    p.note = note
-    p:save()
-    return p:tell("Saved.\n")
-  end
-  if line == "/recall" then return p:recall() end
-  if line == "/saved" then return p:saved() end
-  local args = line == "/set" and "" or line:match("^/set%s+(.*)$") -- not "/settle": a game command
-  if args then return self:set(p, args) end
-  local word, rest = line:match("^(/%S+)%s*(.*)$")
-  if word and self.slash[word] then return self.slash[word](self, p, rest) end -- game commands
   -- A leading ' is chat, never a command ("'get lost" says "get lost").
   local quoted = line:match("^'%s*(.+)$")
-  if quoted then line = quoted elseif Cmd.run(p, line) then return end -- look, go, get, drop, inventory (lode/cmds/cmd.lua)
+  -- Every shipped command, slash or not, is a file under lode/cmds (doc/lib/commands.md).
+  if not quoted and Cmd.run(self, p, line) then return end
+  local word, rest = line:match("^(/%S+)%s*(.*)$")
+  if word and self.slash[word] then return self.slash[word](self, p, rest) end -- game commands
+  if quoted then line = quoted end
   -- Player text is untrusted: escape it so it cannot inject markup.
   self:say(p:name() .. ": " .. load_object("lode/util/emoji").expand(line) .. "\n")
 end
