@@ -616,4 +616,4 @@ Only in operator mode (`wheal ... operator ARG...`, `applies.md`): give the resu
 `operator` apply and end the run. `text` is printed to standard output, `ok` (default `true`)
 picks exit code 0 or 1. In a normal run it raises `"not in operator mode"`.
 
-Read receipt: XPQRLP6C
+Read receipt: NPFDPM8Y

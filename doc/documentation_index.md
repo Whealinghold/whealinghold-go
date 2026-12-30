@@ -74,4 +74,4 @@ Regenerate when a doc under `doc/` is added, renamed, removed or changes what it
 5. Do not copy rules or numbers into the table. Link to the file and let it hold the detail.
 6. Check that every file from step 1 has a row, and every row's file exists.
 
-Read receipt: VMSVYKAQ
+Read receipt: V9TCDDH5

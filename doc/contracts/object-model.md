@@ -390,4 +390,4 @@ per file, whether every callback path (`hash`, `http`, `read_secret`, `accounts.
 tables to `call_out` or `bind_connection` (they will need real objects). A stray
 `driver/internal/vm/luart/luart.test` binary exists in the tree and should not be committed.
 
-Read receipt: Q3X5XVP6
+Read receipt: 7YBMXN36

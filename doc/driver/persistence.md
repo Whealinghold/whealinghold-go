@@ -206,4 +206,4 @@ of 4). On Postgres, a session advisory lock makes two drivers that start togethe
 run each migration once; SQLite has no such lock. The log line at startup shows a SQLite path. For any other scheme it
 shows only the scheme, because a Postgres URL can hold a password.
 
-Read receipt: KEBYZK6X
+Read receipt: FGP5P2XR

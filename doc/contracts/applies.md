@@ -71,4 +71,4 @@ shutdown, and `applystats.Stats.Snapshot()` returns them for the metrics endpoin
 - A `create()` / `init()` convention for objects beyond `create`.
 - `master-object.md` covers the optional `valid_*` hooks. They guard `save_object` and `restore_object`.
 
-Read receipt: MPWVWXHN
+Read receipt: AQ2K6UQC

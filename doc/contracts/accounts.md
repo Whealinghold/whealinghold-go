@@ -168,7 +168,7 @@ lib code, and secrets never reach the lib):
 
 These are rules the standard lib's `lode/daemons/accounts.lua` and `lode/daemons/login.lua`
 implement. The driver does not enforce them. Overriding one is a trait on the
-login or accounts class, not an edit to `std/`.
+login or accounts class, not an edit to `lode/std/`.
 
 **Login.** Show the choice of identity (local password, or a provider). Local:
 `read_secret` for the password, then `check_password`. Failures give the same
@@ -201,13 +201,13 @@ accounts object, not to the login class. Replace them as fields of that object i
 - The same character logs in again: `kick` the old connection, with a message to
   both, and attach the new one.
 - A different character of the same account: allowed or refused by a lib setting
-  (`multiplay = "characters" | "one" | "any"` in `lib/config/`). `"characters"`
+  (`multiplay = "characters" | "one" | "any"` in `game/config/accounts.lua`, over `lode/defaults/accounts.lua`). `"characters"`
   means one connection per character.
 
 **Admin reset.**
 
 1. The caller's *active character* must have a role that allows `account.reset`,
-   from a roles table in `lib/config/` (for example `admin = {"account.reset"}`),
+   from a roles table in `game/config/accounts.lua` (for example `admin = {"account.reset"}`),
    and that role must outrank the highest role among the target account's
    characters. So a wizard cannot reset the login of an account that holds an admin
    character. The caller is found from the lib's own session table, never from an

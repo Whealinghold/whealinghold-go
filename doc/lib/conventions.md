@@ -102,4 +102,4 @@ helpers are in `lode/util/text.lua` and `lode/cmds/prompt.lua`.
 
 Player reports (`/bug`, `/typo`, `/idea`), automatic error reports and forwarding live in `lode/daemons/bugs.lua`, which owns the `bug/` key family. Settings are in `game/config/bugs.lua` over `lode/defaults/bugs.lua`. See `doc/lib/bugs.md` (guide) and `doc/contracts/bugs.md` (contract). Rooms plug in by defining `player:location()`.
 
-Read receipt: Y5NJ9KT3
+Read receipt: VWBFVXB4
