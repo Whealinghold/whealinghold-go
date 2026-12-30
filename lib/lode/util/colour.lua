@@ -90,6 +90,7 @@ function Colour.parse(text)
     if not tag then return nil, BAD end
     spec.stops[#spec.stops + 1] = tag
   end
+  if #spec.stops > 8 then return nil, BAD end
   return spec
 end
 
