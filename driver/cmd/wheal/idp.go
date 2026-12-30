@@ -63,7 +63,7 @@ func runOperator(cfg config.Config) int {
 	saver.OnSaveFail(func(string, error) { saveFailed.Store(true) })
 	text, ok, err := loop.RunOperator(ctx, loop.Config{Heartbeat: heartbeat, Store: saver, Version: version},
 		luart.Factory(luart.Config{
-			LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20,
+			LibDir: cfg.LibDir, Master: cfg.Master, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20,
 			MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: applystats.New(0),
 		}), cfg.Operator, cfg.OperatorTimeout)
 	saver.Close() // writes what the command queued

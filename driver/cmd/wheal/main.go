@@ -200,7 +200,7 @@ func run(cfg config.Config) int {
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
 		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, IdP: idpSvc, LLM: llmSvc, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
-		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: stats, OnAbort: set.Abort, OnObject: set.ObjectEvent,
+		LibDir: cfg.LibDir, Master: cfg.Master, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: stats, OnAbort: set.Abort, OnObject: set.ObjectEvent,
 	}))
 	stop() // if the lib failed to load, stop Serve too
 	snap := stats.Snapshot()

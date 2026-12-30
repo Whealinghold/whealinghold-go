@@ -20,6 +20,7 @@ import (
 type Config struct {
 	Addr     string // telnet listen address
 	LibDir   string // where the Lua lib lives
+	Master   string // program path of the master object inside LibDir
 	Database string // sqlite:PATH or postgres://...
 	Banner   bool   // show the driver name and version on connect
 
@@ -99,6 +100,7 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 
 	l.str(&c.Addr, "addr", "LISTEN_ADDR", ":4000", "listen address")
 	l.str(&c.LibDir, "lib-dir", "LIB_DIR", "lib", "directory of the Lua lib")
+	l.str(&c.Master, "master", "MASTER", "game/master", "path of the master object inside the lib, without .lua (the game's master inherits lode/master)")
 	l.str(&c.Database, "db", "DATABASE_URL", "sqlite:whealinghold.db", "where saved data lives: sqlite:PATH or postgres://...")
 	l.flag(&c.Banner, "banner", "DRIVER_BANNER", false, "show the driver name, version and detected client features on connect")
 	l.str(&c.Reader, "reader", "READER_POLICY", "auto", "what to do when a client says it uses a screen reader: auto, hint or ignore")

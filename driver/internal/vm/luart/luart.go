@@ -24,7 +24,8 @@ import (
 
 // Config configures the runtime.
 type Config struct {
-	LibDir      string            // root of the lib; master.lua lives here
+	LibDir      string            // root of the lib
+	Master      string            // program path of the master, without .lua; default "master"
 	Timeout     time.Duration     // limit for one apply; default 1s
 	Memory      int64             // most the heap may grow during one apply, in bytes; default 256 MiB
 	Heap        int64             // most the whole heap may hold while lib code runs, in bytes; default 1 GiB
@@ -56,6 +57,7 @@ type Runtime struct {
 	blueprints              map[string]*lua.LTable // program path -> its one blueprint (held strongly)
 	bpLoading               map[string]bool        // blueprints whose create() is running
 	bpStack                 []string               // the same, in order, for the cycle message
+	masterKey               string                 // program path of the master (Config.Master)
 	depth                   int                    // nested create/remove/prelude calls in this apply
 	tomb                    *lua.LTable            // metatable of destructed objects
 	lastGC                  time.Time              // last collection forced at the object cap
@@ -83,6 +85,9 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 	root, err := os.OpenRoot(cfg.LibDir)
 	if err != nil {
 		return nil, fmt.Errorf("open lib dir: %w", err)
+	}
+	if cfg.Master == "" {
+		cfg.Master = "master"
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = time.Second
@@ -113,6 +118,7 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 		L:          lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20}),
 		host:       host,
 		root:       root,
+		masterKey:  key(cfg.Master),
 		timeout:    cfg.Timeout,
 		memory:     cfg.Memory,
 		heap:       cfg.Heap,
@@ -128,7 +134,7 @@ func New(cfg Config, host vm.Host) (*Runtime, error) {
 	r.registerEfuns()
 
 	err = r.guard(func() error {
-		m, err := r.make("master", false)
+		m, err := r.make(r.masterKey, false)
 		r.master = m
 		return err
 	})
@@ -245,7 +251,7 @@ const maxErrMsg = 1024
 var errPos = regexp.MustCompile(`(?s)^([^\s:]+):(\d+): (.*)$`)
 
 // LibError tells the master's lib_error(file, line, message, conn) that an apply
-// failed. file and line come from the Lua error ("std/player.lua:12: boom"); they are
+// failed. file and line come from the Lua error ("lode/std/player.lua:12: boom"); they are
 // "" and 0 when the error has no position, such as a timeout. A master without
 // lib_error() is not told. It runs under the usual time limit; an error here is
 // returned to the caller, which only logs it.

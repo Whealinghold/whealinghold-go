@@ -100,7 +100,7 @@ func (r *Runtime) checkCap() error {
 // make creates an object of program path: a clone, or the program's one blueprint.
 func (r *Runtime) make(path string, blueprint bool) (*lua.LTable, error) {
 	k := key(path)
-	if r.master != nil && k == "master" {
+	if r.master != nil && k == r.masterKey {
 		return nil, fmt.Errorf("the master cannot be cloned")
 	}
 	if blueprint {
@@ -133,7 +133,7 @@ func (r *Runtime) make(path string, blueprint bool) (*lua.LTable, error) {
 	} else {
 		r.objEvent("clone", true)
 	}
-	if r.master == nil && k == "master" {
+	if r.master == nil && k == r.masterKey {
 		r.master = obj // create() may save or list: the valid_* hooks need the master to exist
 	}
 	if blueprint {

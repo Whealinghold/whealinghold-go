@@ -24,7 +24,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		Addr: ":4000", LibDir: "lib", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
+		Addr: ":4000", LibDir: "lib", Master: "game/master", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
 		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024, MaxObjects: 100000, MaxContents: 1024,
 		MCCP: true, MSSP: true, MudName: "Wheal",
 		InputRate: 10, InputBurst: 30, ShutdownCountdown: 10 * time.Second,
