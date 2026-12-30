@@ -1,16 +1,16 @@
 -- Splits the text after a verb into named parts, for commands like
---   cast enchant armour at heavy belt with protection
+--   use rusty key on heavy door with care
 -- where a part may be several words and little words (at, with, from ...) mark where the next
 -- part starts. A command declares its syntax (doc/lib/commands.md, "Arguments"):
 --
---   Cast.syntax = {
---     first = "spell",                          -- the words right after the verb
---     words = { at = "target", with = "extra" }, -- a marker word -> the name of the part after it
---     need  = { "spell" },                      -- parts that must be there
+--   Use.syntax = {
+--     first = "item",                           -- the words right after the verb
+--     words = { on = "target", with = "how" },   -- a marker word -> the name of the part after it
+--     need  = { "item" },                       -- parts that must be there
 --   }
 --
--- Args.parse("enchant armour at heavy belt with protection", Cast.syntax) returns
---   { spell = "enchant armour", target = "heavy belt", extra = "protection" }
+-- Args.parse("rusty key on heavy door with care", Use.syntax) returns
+--   { item = "rusty key", target = "heavy door", how = "care" }
 -- or nil and a message for the player. Markers match whole words in any case. A marker always
 -- starts a new part, so a name that holds a marker word cannot be typed. Values keep the player's
 -- own text: escape() it before you show it, and look names up with who.find_in.
@@ -18,7 +18,7 @@ local Args = {}
 
 local MAX_WORDS = 40 -- a longer line is not a command line
 
--- "<spell> [at <target>] [with <extra>]": the syntax as a player reads it.
+-- "<item> [on <target>] [with <how>]": the syntax as a player reads it.
 function Args.usage(verb, syntax)
   local need = {}
   for _, n in ipairs(syntax.need or {}) do need[n] = true end
