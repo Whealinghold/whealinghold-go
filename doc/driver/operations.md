@@ -52,6 +52,9 @@ series (they appear after the first apply of that key) and the tracker series
 | `wheal_http_in_flight` | gauge | outbound calls being made now |
 | `wheal_http_request_duration_seconds` | histogram | outbound call time, denied and failed ones included; buckets 10 ms to 10 s |
 | `wheal_http_rejected_total{reason}` | counter | refused by the driver's own limits: `rate` (per host), `concurrency`, `queue` (wait queue full). `rate` and `concurrency` are also in `wheal_http_failures_total` |
+| `wheal_llm_calls_total{alias,outcome}`, `wheal_llm_purpose_total`, `wheal_llm_tokens_total{alias,kind}`, `wheal_llm_in_flight`, `wheal_llm_queue_depth`, `wheal_llm_budget_used_tokens`, `wheal_llm_budget_tokens`, `wheal_llm_call_duration_seconds`, `wheal_llm_upstream_errors_total{api,alias,kind}`, `wheal_llm_usage_flush_failures_total` | mixed | LLM access, only non-zero with `-llm-config`. Meaning of each is in `llm.md`. Settings: `-llm-config` / `LLM_CONFIG` (the file is described in `llm.md`) |
+| `wheal_idp_flows_total{provider,outcome}`, `wheal_idp_requests_total{provider,step,class}`, `wheal_idp_ldap_binds_total{outcome}`, `wheal_idp_rejected_total{reason}`, `wheal_idp_flows_active` | mixed | External identity, only non-zero with `-idp-config`. Flags and meaning in `idp.md` |
+| `wheal_decide_calls_total{alias,outcome}`, `wheal_decide_input_tokens_total{alias}`, `wheal_decide_in_flight`, `wheal_decide_queue_depth`, `wheal_decide_queue_capacity`, `wheal_decide_call_duration_seconds` | mixed | `decide` access, only non-zero with a `decide` section in the `-llm-config` file. Budget gauges are the LLM's. See `decide.md` |
 | `wheal_flood_disconnects_total`, `wheal_idle_disconnects_total` | counter | clients dropped for flooding, or idling |
 | `wheal_slow_client_disconnects_total` | counter | clients dropped because their output buffer was full |
 | `wheal_mccp_connections_total` | counter | MCCP2 sessions started |

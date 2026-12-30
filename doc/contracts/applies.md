@@ -49,6 +49,7 @@ A missing optional apply is skipped silently.
 | `resize(self, id, width, height)` | A client that agreed to NAWS reported a new window size (both at least 1; at most 1000 columns and 500 rows). The driver coalesces a drag into a few calls (one per 200 ms at most) and each one pays a token of the input flood bucket. The size is also in `get_option(id, "width")` and `"height"`. Never called before `connect` (the first size is already readable there) or for a connection that is gone. |
 | `mssp(self)` | The driver builds its MSSP status block (see `networking.md`) at start and then each minute, and asks for extra variables: return a table of name to string (numbers are accepted; other pairs are skipped). Read at most 256 pairs, then the driver keeps at most 32 in name order, with names cut to 64 bytes and values to 256. The driver's own names (`NAME`, `PLAYERS`, `UPTIME`, and `HOSTNAME`, `WEBSITE` when set) win over yours, and the control bytes MSSP uses are removed. It runs as an apply with the usual limits and has no connection; an error is only logged. |
 | `lib_error(self, file, line, message, conn)` | A lib apply failed (an error, a timeout, a memory limit). `file` and `line` come from the Lua error (`"std/player.lua"`, `12`); they are `""` and `0` when the error has no position, such as a timeout. `message` is cut to 1024 bytes. `conn` is the connection the apply was for, or `0` (heartbeat, call_out, store results). The lib can file a bug report or alert wizards. |
+| `operator(self, args)` | Operator mode only (`wheal [flags] operator ARG...`): the driver starts the lib with **no listeners, no metrics page and no outbound HTTP or IdP**, calls this once and exits. `args` is an array of up to 16 strings of up to 200 bytes. Return a string to print, or call `operator_result(text, ok)` later (hashing is asynchronous). A run that gives no result in `-operator-timeout` (default 30s) exits 1. The result goes to standard output only, never to the log. One command per run. See `accounts.md`. |
 
 `lib_error` runs as its own apply, after the failed one, under the same time limit. It
 is never called for its own failure: an error inside it is only logged. It is
@@ -69,3 +70,5 @@ shutdown, and `applystats.Stats.Snapshot()` returns them for the metrics endpoin
 
 - A `create()` / `init()` convention for objects beyond `create`.
 - `master-object.md` covers the optional `valid_*` hooks. They guard `save_object` and `restore_object`.
+
+Read receipt: LVJZG9KC

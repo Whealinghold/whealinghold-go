@@ -131,13 +131,16 @@ func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(strin
 // the stack, which is the code that called the efun. The driver sets that name
 // when it loads a file, and the lib has no load(), so lib code cannot forge it.
 // It looks past Go frames such as pcall. It returns "" if there is none.
-func callerFile(ls *lua.LState) string {
+func callerFile(ls *lua.LState) string { return callerFileExcept(ls, "") }
+
+// callerFileExcept is callerFile that skips frames from the file skip.
+func callerFileExcept(ls *lua.LState, skip string) string {
 	for level := 1; ; level++ {
 		dbg, ok := ls.GetStack(level)
 		if !ok {
 			return ""
 		}
-		if _, err := ls.GetInfo("S", dbg, lua.LNil); err == nil && dbg.Source != "" {
+		if _, err := ls.GetInfo("S", dbg, lua.LNil); err == nil && dbg.Source != "" && dbg.Source != skip {
 			return dbg.Source
 		}
 	}

@@ -20,7 +20,7 @@ Two owners share one database. Each owns its tables and its migrations.
 
 | Owner  | Table prefix | Holds | Example |
 |--------|--------------|-------|---------|
-| Driver | `driver_`    | Bookkeeping the lib must never touch | `driver_migrations` |
+| Driver | `driver_`    | Bookkeeping the lib must never touch | `driver_migrations`, `driver_llm_usage` |
 | Lib    | `lib_`       | Game data saved through the efuns | `lib_objects(key, version, data, updated_at)` |
 
 Rules:
@@ -179,9 +179,12 @@ Versioned, forward-only, in `driver/internal/store/migrations/`, run by our own
 small runner (ADR 0005). There are two tracks (see "Ownership"): `driver/` and
 `lib/` under that directory. A file is `NNNN_name.sql` with statements separated
 by `;`. Each file runs in one transaction with its record in
-`driver_migrations`. The runner creates `driver_migrations` itself, so the
-driver track has no files until the driver needs a table of its own. Each
-migration must run on both backends.
+`driver_migrations`. The runner creates `driver_migrations` itself. The driver track
+holds `0001_llm_usage.sql`: `driver_llm_usage(day, alias, calls, prompt_tokens,
+completion_tokens, updated_at)`, one row per UTC day and LLM alias, written by
+`(*SQL).AddUsage` (it adds to the row, so processes sharing a database sum up) and read
+by `LoadUsage` at start (`doc/driver/llm.md`). It is not part of the `Store` interface:
+the lib never sees it. Each migration must run on both backends.
 
 ## Open questions
 
@@ -202,3 +205,5 @@ directory). A `postgres://user:pass@host/db` URL selects Postgres (driver `pgx`,
 of 4). On Postgres, a session advisory lock makes two drivers that start together
 run each migration once; SQLite has no such lock. The log line at startup shows a SQLite path. For any other scheme it
 shows only the scheme, because a Postgres URL can hold a password.
+
+Read receipt: TLL65A89

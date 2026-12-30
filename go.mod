@@ -3,6 +3,8 @@ module github.com/Whealinghold/whealinghold-go
 go 1.27.5
 
 require (
+	github.com/go-asn1-ber/asn1-ber v1.5.8
+	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/quodlex/lexlegis-go v0.0.2-0.20261224162758-b320232df569
 	github.com/yuin/gopher-lua v1.1.2
@@ -11,6 +13,7 @@ require (
 )
 
 require (
+	github.com/Azure/go-ntlmssp v0.1.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

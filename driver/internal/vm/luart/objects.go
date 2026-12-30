@@ -171,6 +171,9 @@ func (r *Runtime) registerEfuns() {
 	r.registerObjectEfuns(efuns)
 	r.registerAccountEfuns(efuns)
 	r.registerHTTPEfuns(efuns)
+	r.registerLLMEfuns(efuns)
+	r.registerDecideEfuns(efuns)
+	r.registerIdPEfuns(efuns)
 	r.registerMetricEfuns(efuns)
 	for name, fn := range efuns {
 		r.L.SetGlobal(name, r.L.NewFunction(fn))

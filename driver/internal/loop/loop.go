@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/httpx"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/idp"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/llm"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/render"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/sched"
@@ -72,6 +74,10 @@ type Config struct {
 	Metrics *metrics.Set
 	// HTTP sends the lib's http_request calls. Nil means the efun fails: not configured.
 	HTTP *httpx.Client
+	// LLM serves the lib's llm_complete calls. Nil means every call is delivered as "disabled".
+	LLM *llm.Service
+	// IdP serves the idp_* efuns (doc/driver/idp.md). Nil means they fail: not configured.
+	IdP *idp.Service
 	// MSSP receives the server status snapshot (see mssp.go). Nil means MSSP is off.
 	MSSP *server.MSSP
 	// MSSPVars are the fixed MSSP variables (NAME, and HOSTNAME, WEBSITE if set). The
@@ -126,10 +132,14 @@ type game struct {
 	cdTick *time.Ticker // one tick a second while counting down
 	cdDue  bool         // a shutdown apply is due
 
-	ctx    context.Context
-	loaded chan func() error // finished loads and Work results, to run as applies
-	work   chan workItem     // queued Work, taken by the pool
-	httpq  chan httpJob      // queued http_request calls (http.go)
+	ctx     context.Context
+	loaded  chan func() error // finished loads and Work results, to run as applies
+	work    chan workItem     // queued Work, taken by the pool
+	httpq   chan httpJob      // queued http_request calls (http.go)
+	llmq    chan llmJob       // admitted llm_complete calls (llm.go)
+	decq    chan decideJob    // admitted decide calls (decide.go)
+	idpPool *sync.WaitGroup   // runs the idp_* goroutines; nil before Run starts them (idp.go)
+	op      *operatorState    // set only in operator mode (operator.go)
 
 	started   time.Time        // for MSSP UPTIME
 	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
@@ -341,6 +351,7 @@ func (g *game) ended(cl *client, reason string) {
 func (g *game) drop(id vm.ConnID, cl *client, reason string) {
 	g.ended(cl, reason)
 	delete(g.conns, id)
+	g.cancelIdP(id)
 	cl.conn.Close()
 	g.drops = append(g.drops, id)
 }
@@ -384,6 +395,8 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	}
 	g := &game{cfg: cfg, sched: sched.New(maxCallOuts), conns: make(map[vm.ConnID]*client),
 		ctx: ctx, loaded: make(chan func() error, maxLoaded), work: make(chan workItem, workQueue)}
+	g.initLLM()
+	g.initDecide()
 	g.initHTTP() // before the runtime exists: its efuns may queue calls at once
 	rt, err := newRuntime(g)
 	cfg.Metrics.Beat.Store(time.Now().UnixNano()) // a slow load must not look like a stall
@@ -414,6 +427,9 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		pool.Go(g.workLoop)
 	}
 	g.startHTTP(&pool)
+	g.startLLM(&pool)
+	g.startIdP(&pool)
+	g.startDecide(&pool)
 	if c, ok := rt.(io.Closer); ok {
 		defer c.Close()
 	}
@@ -473,6 +489,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 			t0 = time.Now()
 			g.cfg.Metrics.Beat.Store(t0.UnixNano())
 			g.sampleOutput()
+			g.refreshLLMGauges() // the budget resets at the UTC day, with no call to notice it
 			g.finish("heartbeat", 0, g.rt.Heartbeat())
 			g.sweepIdle(time.Now())
 			g.refreshMSSP(false)
@@ -589,6 +606,7 @@ func (g *game) handle(ev server.Event) {
 			g.ended(g.conns[id], reason)
 			g.conns[id].endSecret()
 			delete(g.conns, id)
+			g.cancelIdP(id)
 			g.sched.RemoveOwner(id)
 			ev.Conn.Close()
 			g.finish("disconnect", id, g.rt.Disconnect(id))

@@ -279,7 +279,7 @@ The wipe is immediate: after `destruct(self)` a method must not touch `self`.
 Reading or writing a field of a tombstone raises `destructed object std/item#41`,
 `tostring` gives `<destructed std/item#41>`, and `setmetatable` on it fails.
 Callbacks that arrive for a destructed object (`restore_object`, `list_objects`,
-`hash_password`, `http_request`, `read_secret`, `call_out`) are dropped with a debug
+`hash_password`, `http_request`, `llm_complete`, `decide`, `read_secret`, `call_out`) are dropped with a debug
 log.
 
 ## `environment(obj)`
@@ -517,6 +517,103 @@ http_request({
 function Reporter:posted(res) if res.err then log("webhook: " .. res.err) end end
 ```
 
-## Planned
+## `llm_complete(request, obj, "method")`
 
-The `idp_*` family is specified in `accounts.md` (phase 2). It is not built yet.
+Ask a language model, off the game loop. Later, as its own apply, the driver calls
+`obj:method(result, err)`. **Off unless the operator set `-llm-config`**: then `err` is
+`"disabled"`. `request` has `model` (an alias), `messages`, `max_tokens`, `purpose`
+(required) and `user`. `result` is `{text, finish, usage = {prompt, completion}}`; `err` is
+`nil` or `"disabled"`, `"busy"`, `"budget"`, `"rate"`, `"timeout"`, `"too_large"`,
+`"bad_request"`, `"refused"` or `"unavailable"`. Full rules are in `llm.md`.
+
+- Errors raised at once: bad arguments (unknown field, no `purpose`, bad role), `obj` has
+  no `method`, or the call is made from inside a `valid_*` hook. Every policy refusal is
+  delivered through the callback instead.
+- **`result.text` is untrusted.** Pass it through `escape()` before `send`, and never use
+  it to decide a rule or a permission.
+
+```lua
+llm_complete({model = "chat", purpose = "npc-dialogue", user = name,
+  messages = {{role = "system", content = "You are a gruff innkeeper."},
+              {role = "user", content = line}}}, self, "answered")
+function Innkeeper:answered(res, err)
+  send(self.id, err and "He grunts.\n" or escape(res.text) .. "\n")
+end
+```
+
+## `decide(request, obj, "method")`
+
+Ask a fast decision model typed questions, off the game loop. Later, as its own apply, the
+driver calls `obj:method(result, err)`. **Off unless the operator added a `decide` section to
+the `-llm-config` file**: then `err` is `"disabled"`. `request` has `model` (an alias),
+`state`, `questions`, `purpose` (required), `user` and `local_only`. `result` is
+`{answers = {id = {value, probs | p | confidence}}, usage = {input}}`; `err` is `nil` or one
+of the codes of `llm_complete`, or `"not_local"`. Full rules are in `decide.md`.
+
+- Errors raised at once: bad arguments (unknown field, a bad question, no `purpose`), `obj`
+  has no `method`, or the call is made from inside a `valid_*` hook. Every policy refusal is
+  delivered through the callback instead.
+- **An answer is advice.** Never use it to decide a permission or a ban.
+
+```lua
+decide({model = "judge", purpose = "chat-check", state = line,
+  questions = {abuse = {type = "boolean"}}}, self, "checked")
+function Chat:checked(res, err)
+  if not err and res.answers.abuse.value then flag_for_a_human(self) end
+end
+```
+
+## `idp_providers()`
+
+Returns the identity providers the operator configured, as an array of `{name, kind}`
+with `kind` `"oidc"` or `"ldap"`. It holds no URL, client id or secret. **Empty unless the
+operator set `-idp-config`** (`driver/idp.md`). `local` is never listed: it is the lib's own.
+
+## `idp_begin(provider, id, obj, "method")`
+
+Start a device-code sign-in with the OIDC provider `provider` for connection `id`. Later,
+as its own apply, the driver calls `obj:method(info, err)`. `info` is
+`{url, code, expires_in, ticket}`: show the player `url` and `code`. `ticket` is an opaque
+string for `idp_wait`. On failure `info` is `nil` and `err` is `"denied"`, `"expired"`,
+`"timeout"` or `"unavailable"`. `id` ties the flow to a connection: the driver counts flows
+per address, and cancels the flow when the connection closes, so the method is then never
+called.
+
+- Needs the master's `valid_idp(caller, provider)` to return `true`. **No hook means no.**
+- Errors raised at once: bad arguments, `obj` has no `method`, no providers are configured,
+  unknown provider, a provider that is not OIDC, a connection that is gone, the call is made
+  from inside a `valid_*` hook, permission denied, or `"busy"` when a cap or queue is full
+  (all flows, flows per address, the job queue).
+- `url` and `code` are cleaned by the driver: `https` only, on a host of that provider,
+  no control characters.
+
+## `idp_wait(ticket, obj, "method")`
+
+Wait until the player finishes the sign-in that `ticket` names. Later `obj:method(claims, err)`
+runs. `claims` is `{issuer, subject, name}` after the driver checked signature, issuer,
+audience and expiry. `issuer` is the configured provider issuer, `subject` is at most 255
+printable bytes, `name` has control characters removed and is at most 64 bytes (still pass it
+through `escape()`). `err` is `"denied"` (the player refused, or the token did not verify),
+`"expired"`, `"timeout"` or `"unavailable"`. A ticket works once, only for the lib file that
+began the flow, and only until it expires. Errors raised at once: bad arguments, a ticket that
+is unknown, used, expired or owned by another file, `obj` has no `method`, or the call is made
+from inside a `valid_*` hook.
+
+## `idp_password(provider, id, username, password, obj, "method")`
+
+Check a username and password against the LDAP provider `provider` (a search, then a bind
+as the DN found; the driver never builds a DN from the username). Later
+`obj:method(claims, err)` runs, `claims` as for `idp_wait`. `username` is 1 to 64 bytes with no
+control characters; `password` is 1 to 1024 bytes with no NUL byte. An empty password is refused
+at once, because many directories treat it as an anonymous bind that succeeds. A wrong
+password and an unknown user are both `err = "denied"`; a directory that cannot be reached is
+`"unavailable"` and a slow one `"timeout"`. Same hook, caps and raised errors as `idp_begin`,
+and the provider must be LDAP. The password is not logged and not kept after the call.
+
+## `operator_result(text, ok)`
+
+Only in operator mode (`wheal ... operator ARG...`, `applies.md`): give the result of the
+`operator` apply and end the run. `text` is printed to standard output, `ok` (default `true`)
+picks exit code 0 or 1. In a normal run it raises `"not in operator mode"`.
+
+Read receipt: BWQ9GMBE

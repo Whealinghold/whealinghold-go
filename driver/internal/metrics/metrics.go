@@ -94,10 +94,31 @@ type Set struct {
 	OutQueueMax, OutQueueCap                                            atomic.Int64 // gauges, sampled each heartbeat
 
 	// Object model.
-	Objects     atomic.Int64 // gauge: live objects
-	ObjectsCap  atomic.Int64
-	ObjEvents   *Vec
-	HTTPByHost  *Vec // outbound calls by host and outcome class
+	Objects    atomic.Int64 // gauge: live objects
+	ObjectsCap atomic.Int64
+	ObjEvents  *Vec
+	HTTPByHost *Vec // outbound calls by host and outcome class
+
+	// LLM access (llm_complete).
+	LLMCalls                                                        *Vec         // by alias and outcome
+	LLMTokens                                                       *Vec         // by alias and kind (prompt, completion)
+	LLMPurpose                                                      *Vec         // by purpose and outcome
+	LLMDur                                                          *hist.H      // seconds per call that reached the gateway
+	LLMInFlight, LLMQueue, LLMQueueCap, LLMBudgetUsed, LLMBudgetCap atomic.Int64 // gauges
+	LLMUpstream                                                     *Vec         // gateway or provider failures by api (llm, decide), alias and kind
+	LLMFlushFails                                                   atomic.Int64 // failed writes of the daily usage totals
+	// System One decisions (decide).
+	DecideCalls, DecideInput                    *Vec         // by alias and outcome; by alias
+	DecideDur                                   *hist.H      // seconds per call that reached the provider
+	DecideInFlight, DecideQueue, DecideQueueCap atomic.Int64 // gauges
+
+	// External identity (idp_*).
+	IdPFlows    *Vec         // by provider and outcome (ok, denied, expired, timeout, unavailable)
+	IdPLDAP     *Vec         // LDAP binds by outcome
+	IdPRequests *Vec         // outbound provider requests by provider, step and class
+	IdPRejected *Vec         // calls refused by our own limits, by reason (cap, ip_cap, rate)
+	IdPActive   atomic.Int64 // gauge: flows and binds in progress
+
 	LibLoadedAt atomic.Int64
 	LibName     string
 	Lib         *LibMetrics
@@ -117,7 +138,11 @@ func NewSet() *Set {
 		SessionDur:  hist.New(1, 10, 60, 300, 900, 3600, 14400, 86400),
 		ApplyKinds:  NewVec("apply"), ApplyKindErrs: NewVec("apply"), Disconnects: NewVec("reason"),
 		Clients: NewVec("colour", "utf8", "reader", "gmcp", "eor"), Transports: NewVec("transport"),
-		Limits: NewVec("limit"), ObjEvents: NewVec("event"), HTTPByHost: NewVec("host", "class"), Lib: &LibMetrics{}}
+		Limits: NewVec("limit"), ObjEvents: NewVec("event"), HTTPByHost: NewVec("host", "class"),
+		LLMCalls: NewVec("alias", "outcome"), LLMTokens: NewVec("alias", "kind"), LLMPurpose: NewVec("purpose", "outcome"),
+		LLMUpstream: NewVec("api", "alias", "kind"), LLMDur: hist.New(0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60),
+		DecideCalls: NewVec("alias", "outcome"), DecideInput: NewVec("alias"), DecideDur: hist.New(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5),
+		IdPFlows: NewVec("provider", "outcome"), IdPLDAP: NewVec("outcome"), IdPRequests: NewVec("provider", "step", "class"), IdPRejected: NewVec("reason"), Lib: &LibMetrics{}}
 	s.Beat.Store(time.Now().UnixNano())
 	s.LibLoadedAt.Store(time.Now().Unix())
 	return s
@@ -301,6 +326,40 @@ func (s Sources) Write(w io.Writer) {
 	set.ObjEvents.write(w, "wheal_object_events_total")
 	head("wheal_http_calls_total", c, "Outbound http_request calls by host and outcome class (2xx, 3xx, 4xx, 5xx, error, denied; denied calls have host \"-\").")
 	set.HTTPByHost.write(w, "wheal_http_calls_total")
+	head("wheal_llm_calls_total", c, "llm_complete calls by alias and outcome (ok, or a code from contracts/llm.md; alias \"-\" for calls refused before an alias was known).")
+	set.LLMCalls.write(w, "wheal_llm_calls_total")
+	head("wheal_llm_purpose_total", c, "llm_complete calls by the lib's purpose label and outcome.")
+	set.LLMPurpose.write(w, "wheal_llm_purpose_total")
+	head("wheal_llm_tokens_total", c, "Tokens the gateway reported, by alias and kind (prompt, completion).")
+	set.LLMTokens.write(w, "wheal_llm_tokens_total")
+	m("wheal_llm_in_flight", g, "llm_complete calls being made now.", set.LLMInFlight.Load())
+	m("wheal_llm_queue_depth", g, "Admitted llm_complete calls waiting for a worker.", set.LLMQueue.Load())
+	m("wheal_llm_queue_capacity", g, "How many may wait.", set.LLMQueueCap.Load())
+	m("wheal_llm_budget_used_tokens", g, "Tokens spent or reserved today (UTC), all aliases, llm_complete and decide together.", set.LLMBudgetUsed.Load())
+	m("wheal_llm_budget_tokens", g, "The daily token budget.", set.LLMBudgetCap.Load())
+	head("wheal_llm_call_duration_seconds", "histogram", "How long llm_complete calls took at the gateway.")
+	set.LLMDur.Write(w, "wheal_llm_call_duration_seconds", "")
+	head("wheal_llm_upstream_errors_total", c, "Gateway or provider failures below the outcome code, by api (llm, decide), alias and kind (transport, status_4xx, status_5xx, bad_reply). A 4xx is usually a bad key or model; 5xx is the provider.")
+	set.LLMUpstream.write(w, "wheal_llm_upstream_errors_total")
+	m("wheal_llm_usage_flush_failures_total", c, "Failed writes of the daily token totals to the database. They are retried every second; a rising count means the budget is not being persisted.", set.LLMFlushFails.Load())
+	head("wheal_decide_calls_total", c, "decide calls by alias and outcome (ok, or a code from contracts/decide.md; alias \"-\" for calls refused before an alias was known).")
+	set.DecideCalls.write(w, "wheal_decide_calls_total")
+	head("wheal_decide_input_tokens_total", c, "Input tokens the decide provider reported, by alias.")
+	set.DecideInput.write(w, "wheal_decide_input_tokens_total")
+	m("wheal_decide_in_flight", g, "decide calls being made now.", set.DecideInFlight.Load())
+	m("wheal_decide_queue_depth", g, "Admitted decide calls waiting for a worker.", set.DecideQueue.Load())
+	m("wheal_decide_queue_capacity", g, "How many may wait.", set.DecideQueueCap.Load())
+	head("wheal_decide_call_duration_seconds", "histogram", "How long decide calls took at the provider.")
+	set.DecideDur.Write(w, "wheal_decide_call_duration_seconds", "")
+	head("wheal_idp_flows_total", c, "External identity sign-ins by provider and outcome (ok, denied, expired, timeout, unavailable).")
+	set.IdPFlows.write(w, "wheal_idp_flows_total")
+	head("wheal_idp_requests_total", c, "Outbound requests to identity providers by provider, step (discovery, device, token, jwks) and class (2xx, 3xx, 4xx, 5xx, error, blocked).")
+	set.IdPRequests.write(w, "wheal_idp_requests_total")
+	head("wheal_idp_ldap_binds_total", c, "LDAP password checks by outcome.")
+	set.IdPLDAP.write(w, "wheal_idp_ldap_binds_total")
+	head("wheal_idp_rejected_total", c, "idp_* calls refused by the driver's own limits, by reason (cap, ip_cap, rate).")
+	set.IdPRejected.write(w, "wheal_idp_rejected_total")
+	m("wheal_idp_flows_active", g, "Sign-ins and LDAP checks in progress.", set.IdPActive.Load())
 	head("wheal_lib_info", g, "The lib that is loaded; the value is always 1.")
 	fmt.Fprintf(w, "wheal_lib_info{lib=\"%s\"} 1\n", esc(set.LibName))
 	m("wheal_lib_loaded_timestamp_seconds", g, "Unix time the lib finished loading; mark deploys with it.", set.LibLoadedAt.Load())

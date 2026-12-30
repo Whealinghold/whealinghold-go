@@ -56,6 +56,9 @@ func main() {
 // run starts the driver and returns the process exit code. Deferred cleanups (the error
 // reporter's flush, signal handling) run before it returns.
 func run(cfg config.Config) int {
+	if len(cfg.Operator) > 0 {
+		return runOperator(cfg)
+	}
 	logger := newLogger(cfg.LogFormat)
 	var tracker *errreport.Reporter
 	if cfg.TrackerDSN != "" {
@@ -93,6 +96,14 @@ func run(cfg config.Config) int {
 		slog.Error("bad outbound http settings", "err", err)
 		return 2
 	}
+	idpSvc, err := newIdP(cfg, set)
+	if err != nil {
+		slog.Error("bad identity provider settings", "err", err)
+		return 2
+	}
+	if idpSvc != nil {
+		defer idpSvc.Close()
+	}
 	var flood *server.Flood
 	if cfg.InputRate > 0 {
 		flood = &server.Flood{Rate: cfg.InputRate, Burst: cfg.InputBurst, Kicks: &set.FloodDrops}
@@ -127,6 +138,14 @@ func run(cfg config.Config) int {
 		return 1
 	}
 	saver := store.NewWorker(st, storeQueue, storeTimeout)
+	llmSvc, err := newLLM(cfg, st, set)
+	if err != nil {
+		slog.Error("bad llm settings", "err", err)
+		saver.Close()
+		_ = st.Close()
+		return 2
+	}
+	defer llmSvc.Close() // early returns; the normal path closes it before the store below
 
 	lns, err := listen(ctx, cfg, cert)
 	if err != nil {
@@ -179,7 +198,7 @@ func run(cfg config.Config) int {
 	// The game loop runs on this goroutine.
 	runErr := loop.Run(ctx, events, loop.Config{
 		Heartbeat: heartbeat, Reader: reader, Store: saver, Banner: cfg.Banner, Version: version,
-		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, MSSP: opts.MSSP, MSSPVars: mssp,
+		IdleTimeout: cfg.IdleTimeout, Stop: stopReq, Countdown: cfg.ShutdownCountdown, Metrics: set, HTTP: web, IdP: idpSvc, LLM: llmSvc, MSSP: opts.MSSP, MSSPVars: mssp,
 	}, luart.Factory(luart.Config{
 		LibDir: cfg.LibDir, Timeout: cfg.ApplyTimeout, Memory: cfg.ApplyMemoryMiB << 20, Heap: cfg.HeapMiB << 20, MaxObjects: cfg.MaxObjects, MaxContents: cfg.MaxContents, Stats: stats, OnAbort: set.Abort, OnObject: set.ObjectEvent,
 	}))
@@ -192,7 +211,8 @@ func run(cfg config.Config) int {
 	for range lns {
 		serveErr = errors.Join(serveErr, <-serveErrCh)
 	}
-	saver.Close() // finish the queued saves, then close the database
+	llmSvc.Close() // flush the LLM usage totals while the database is open
+	saver.Close()  // finish the queued saves, then close the database
 	if err := st.Close(); err != nil {
 		slog.Error("closing the database", "err", err)
 	}

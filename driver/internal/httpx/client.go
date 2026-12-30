@@ -133,7 +133,7 @@ func New(cfg Config) (*Client, error) {
 		}
 	}
 	c := &Client{cfg: cfg, sem: make(chan struct{}, cfg.Concurrency), rate: map[string]*bucket{}}
-	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: c.control}
+	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: SafeControl(cfg.Policy)}
 	c.tr = &http.Transport{
 		Proxy:                  nil, // never HTTP_PROXY from the environment
 		DialContext:            c.dial(dialer),
@@ -166,20 +166,37 @@ func validSecretName(s string) bool {
 
 // control runs on the address the socket is really about to connect to, so a name
 // that resolves differently a second time cannot get around the check.
-func (c *Client) control(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return errBlockedIP
-	}
-	if c.cfg.Policy.CheckIP(ap.Addr()) != nil {
-		return errBlockedIP
-	}
-	return nil
+func (c *Client) control(network, address string, rc syscall.RawConn) error {
+	return SafeControl(c.cfg.Policy)(network, address, rc)
 }
 
-// dial resolves once, refuses the whole call if any answer is blocked, and dials the
-// addresses as literals (control checks each again).
+// SafeControl is a net.Dialer Control function that refuses an address the policy blocks.
+func SafeControl(p *Policy) func(string, string, syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || p.CheckIP(ap.Addr()) != nil {
+			return errBlockedIP
+		}
+		return nil
+	}
+}
+
+// IsBlocked reports whether err came from SafeDial or SafeControl refusing an address.
+func IsBlocked(err error) bool { return errors.Is(err, errBlockedIP) }
+
 func (c *Client) dial(d *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
+	return SafeDial(c.cfg.Policy, c.cfg.Resolver, d, func(t string) string {
+		if c.dialHook != nil {
+			return c.dialHook(t)
+		}
+		return t
+	})
+}
+
+// SafeDial returns a dial function that resolves once, refuses the whole call if any
+// answer is blocked, and dials the addresses as literals. d should have SafeControl as
+// its Control, which checks each address again. hook may be nil (tests only).
+func SafeDial(p *Policy, r Resolver, d *net.Dialer, hook func(string) string) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
@@ -188,19 +205,19 @@ func (c *Client) dial(d *net.Dialer) func(context.Context, string, string) (net.
 		var ips []netip.Addr
 		if a, err := netip.ParseAddr(host); err == nil {
 			ips = []netip.Addr{a}
-		} else if ips, err = c.cfg.Resolver.LookupNetIP(ctx, "ip", host); err != nil || len(ips) == 0 {
+		} else if ips, err = r.LookupNetIP(ctx, "ip", host); err != nil || len(ips) == 0 {
 			return nil, errors.New("lookup failed")
 		}
 		for _, a := range ips {
-			if c.cfg.Policy.CheckIP(a) != nil {
+			if p.CheckIP(a) != nil {
 				return nil, errBlockedIP
 			}
 		}
 		var last error
 		for _, a := range ips {
 			target := net.JoinHostPort(a.String(), port)
-			if c.dialHook != nil {
-				target = c.dialHook(target)
+			if hook != nil {
+				target = hook(target)
 			}
 			conn, err := d.DialContext(ctx, network, target)
 			if err == nil {
@@ -257,6 +274,13 @@ func (c *Client) reject(reason string) {
 	if c.cfg.OnReject != nil {
 		c.cfg.OnReject(reason)
 	}
+}
+
+// IsLocalRefusal says whether err is this client's own rate or concurrency limit, not a
+// failure of the remote host.
+func IsLocalRefusal(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && (e.Msg == "rate limited" || e.Msg == "busy")
 }
 
 // Do sends r. It returns a *Error for anything the lib may be told about.

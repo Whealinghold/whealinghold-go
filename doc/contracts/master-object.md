@@ -31,6 +31,8 @@ Rules:
 | `valid_list(self, caller, prefix)` | `list_objects` | May `caller` list the keys under `prefix`? |
 | `valid_shutdown(self, caller)` | `shutdown` efun | May `caller` stop the driver? Unlike the other hooks, **no hook means no**: stopping the game is closed until the lib allows it. |
 | `valid_connect(self, ip)` | A client connects | May a client at address `ip` (no port, as `peer_address` shows it) connect? |
+| `valid_model(self, caller, kind, request)` | `llm_complete`, `decide` | May `caller` make this model call? `kind` is `"llm"` or `"decide"`. A denial is delivered as `err = "refused"`, not raised. See `llm.md` and `decide.md`. |
+| `valid_idp(self, caller, provider)` | `idp_begin`, `idp_password` | May `caller` start a sign-in with `provider`? Like `valid_shutdown`, **no hook means no**: external identity is closed until the lib allows it. The standard master allows only `std/login.lua`. |
 
 `valid_connect` has no `caller`: it is asked by the driver, not by an efun. It runs as its
 own apply, before `connect`, so it is under the usual time limit, and efuns that save or

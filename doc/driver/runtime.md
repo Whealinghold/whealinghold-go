@@ -16,7 +16,7 @@ gopher-lua (ADR 0003). The rest of the driver does not change when that happens.
 | `Heartbeat()` | Every heartbeat interval |
 
 **`vm.Host`: efuns (lib calls driver).** See `vm/vm.go` for the full list. New efuns
-are added to `Host` and documented in `contracts/efuns.md`.
+are added to `Host` and documented in `contracts/efuns.md`. Some efuns need an optional interface the Host may also implement: `vm.HTTPHost` for `http_request`, `vm.LLMHost` for `llm_complete` and `vm.DecideHost` for `decide` (a Host without them makes the call deliver `"disabled"`).
 
 `vm.Factory` builds a `Runtime` given a `Host`. `main` passes the factory to
 `loop.Run`, so `main` is the only place that picks the implementation.

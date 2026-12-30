@@ -241,3 +241,109 @@ function bind_connection(id, obj) end
 ---@param obj Obj
 ---@param method string
 function http_request(request, obj, method) end
+
+---@class LLMMessage
+---@field role "system"|"user"|"assistant"
+---@field content string
+
+---@class LLMRequest
+---@field model string an alias the operator configured
+---@field messages LLMMessage[] player text belongs in `user` messages only
+---@field max_tokens integer?
+---@field purpose string required, [a-z0-9_-]{1,32}
+---@field user string? who it is for; used for rate limits
+
+---@class LLMResult
+---@field text string UNTRUSTED: pass it through escape() before send
+---@field finish string
+---@field usage {prompt: integer, completion: integer}
+
+---@alias LLMError "disabled"|"busy"|"budget"|"rate"|"timeout"|"too_large"|"bad_request"|"refused"|"unavailable"
+
+---Ask a language model; calls `obj:method(result, err)` later. Off unless the operator allows it.
+---`result` is nil when `err` is set. See doc/contracts/llm.md.
+---@param request LLMRequest
+---@param obj Obj
+---@param method string
+function llm_complete(request, obj, method) end
+
+---@class DecideQuestion
+---@field type "boolean"|"choice"|"score"
+---@field options? string[] for a choice: 1 to 256 unique strings
+---@field min? number for a score
+---@field max? number for a score
+
+---@class DecideRequest
+---@field model string alias the operator defined in the `decide` section
+---@field state string the situation as text
+---@field questions table<string, DecideQuestion> id -> question
+---@field purpose string
+---@field user? string
+---@field local_only? boolean refuse an alias the operator did not mark local
+
+---@class DecideAnswer
+---@field value boolean|string|number
+---@field probs? table<string, number> choice: probability per option
+---@field p? number boolean: probability of true
+---@field confidence? number score
+
+---@class DecideResult
+---@field answers table<string, DecideAnswer> ADVICE ONLY: never decide a permission or a ban with it
+---@field usage {input: integer}
+
+---@alias DecideError LLMError|"not_local"
+
+---Ask a decision model typed questions; calls `obj:method(result, err)` later. Off unless the
+---operator allows it. `result` is nil when `err` is set. See doc/contracts/decide.md.
+---@param request DecideRequest
+---@param obj Obj
+---@param method string
+function decide(request, obj, method) end
+
+---@class IdPProvider
+---@field name string
+---@field kind "oidc"|"ldap"
+
+---@class IdPInfo
+---@field url string where the player signs in (https, on the provider's own host)
+---@field code string the short code to type there
+---@field expires_in integer seconds
+---@field ticket string for idp_wait
+
+---@class IdPClaims
+---@field issuer string the provider's issuer, or "ldap:<name>"
+---@field subject string stable id of the person, at most 255 printable bytes
+---@field name string display name, control characters removed; still escape() it
+
+---@alias IdPError "denied"|"expired"|"timeout"|"unavailable"
+
+---The identity providers the operator set up with -idp-config. Empty when none. No URL or secret.
+---@return IdPProvider[]
+function idp_providers() end
+
+---Start a device-code sign-in; calls `obj:method(info, err)` later. Needs `valid_idp`. See doc/contracts/efuns.md.
+---@param provider string
+---@param id integer connection id
+---@param obj Obj
+---@param method string
+function idp_begin(provider, id, obj, method) end
+
+---Wait for the sign-in a ticket names; calls `obj:method(claims, err)` later. A ticket works once, for the file that began it.
+---@param ticket string
+---@param obj Obj
+---@param method string
+function idp_wait(ticket, obj, method) end
+
+---Check a user name and password against an LDAP provider; calls `obj:method(claims, err)` later. Needs `valid_idp`.
+---@param provider string
+---@param id integer connection id
+---@param username string
+---@param password string
+---@param obj Obj
+---@param method string
+function idp_password(provider, id, username, password, obj, method) end
+
+---Operator mode only: give the result of the `operator` apply and end the run.
+---@param text string printed to standard output
+---@param ok? boolean exit code 0 when true (the default)
+function operator_result(text, ok) end
