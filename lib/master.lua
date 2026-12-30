@@ -49,11 +49,20 @@ local function elsewhere(self, id, name)
   return false
 end
 
+-- Lib metrics (/metrics, wheal_lib_*). Metrics must never break gameplay, so errors are dropped.
+local function online(self)
+  local n = 0
+  for _ in pairs(self.players) do n = n + 1 end
+  pcall(metric_gauge, "players_online", n)
+end
+
 function Master:enter(id, name, role)
   local took = elsewhere(self, id, name)
   local p = clone_object("std/player")
   p:setup(id, name, role)
   self.players[id] = p
+  pcall(metric_count, "logins")
+  online(self)
   p:tell("{green}Welcome{/}, you are " .. p:name() .. ".\n")
   if not took then self:say("* " .. p:name() .. " joined\n") end -- a takeover is not a join
   self.bugs:greet(id, name) -- reports closed while the player was away
@@ -146,6 +155,7 @@ end
 function Master:input(id, line)
   local p = self.players[id]
   if not p then return end
+  pcall(metric_count, "commands")
   if line == "/quit" then return kick(id, "Goodbye.\n") end
   -- The accounts service finds who you are from its own session table.
   local target = line:match("^/reset%s+(%S+)%s*$")
@@ -185,6 +195,7 @@ function Master:disconnect(id)
   p:save() -- before remove(): the carried items are destroyed with the player
   self.accounts:left(id)
   self.players[id] = nil
+  online(self)
   destruct(p) -- cancels its call_outs and gives its connection back
   if not elsewhere(self, id, name) then self:say("* " .. name .. " left\n") end
 end

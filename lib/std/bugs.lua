@@ -442,6 +442,7 @@ function Bugs:create_report(fields)
   self.live[id] = rec
   self.meta.open[#self.meta.open + 1] = id
   self.meta.next = self.next
+  pcall(metric_count, "bug_reports", 1, (tostring(rec.kind):gsub("[^%w_]", "_"):sub(1, 32)))
   self:queue_forward(rec)
   put(self, rkey(id), rec)
   self:save_meta()
