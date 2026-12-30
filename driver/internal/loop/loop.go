@@ -393,6 +393,10 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	if cfg.Metrics == nil {
 		cfg.Metrics = metrics.NewSet()
 	}
+	// Made before the runtime: the lib may start a load while it boots, and the store
+	// worker reads g.ctx when it answers. It is cancelled when Run returns, so the
+	// workers started below end even on a finished countdown.
+	ctx, cancel := context.WithCancel(ctx)
 	g := &game{cfg: cfg, sched: sched.New(maxCallOuts), conns: make(map[vm.ConnID]*client),
 		ctx: ctx, loaded: make(chan func() error, maxLoaded), work: make(chan workItem, workQueue)}
 	g.initLLM()
@@ -403,6 +407,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	cfg.Metrics.LibLoadedAt.Store(time.Now().Unix())
 	cfg.Metrics.Loading.Store(false) // loaded or failed, the lib is no longer loading
 	if err != nil {
+		cancel()
 		return err
 	}
 	g.rt = rt
@@ -418,11 +423,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	g.refreshMSSP(true)
 	var pool sync.WaitGroup
 	defer pool.Wait() // deferred first, runs last: no worker outlives Run
-	// Workers watch g.ctx. Cancel it when Run returns on its own (a finished countdown), so they end.
-	var cancel context.CancelFunc
-	ctx, cancel = context.WithCancel(ctx)
-	g.ctx = ctx
-	defer cancel()
+	defer cancel()    // workers watch g.ctx: this ends them
 	for range workers {
 		pool.Go(g.workLoop)
 	}
