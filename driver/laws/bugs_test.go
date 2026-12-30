@@ -315,6 +315,19 @@ var bugCtl = regexp.MustCompile("[\x00-\x09\x0b-\x1f\x7f]")
 // Tags a player could type. The lib never writes them itself, so one that is not doubled is a leak.
 var bugHostileTags = []string{"{red}", "{evil}", "{visual}", "{reader}", "{/visual}", "{x}"}
 
+// boxTag matches the decoration lode/util/box.lua writes: a {visual} block that holds only border
+// glyphs, spaces, newlines and colour tags, and a titled top line (corner, border, a plain-text title,
+// border, corner) followed by its {reader} twin. A player's {visual}text{/visual} has no corners round
+// its text, so it still does not match.
+var boxTag = func() *regexp.Regexp {
+	const glyph = `[ \n\x{250c}\x{2510}\x{2514}\x{2518}\x{2500}\x{2502}\x{2554}\x{2557}\x{255a}\x{255d}\x{2550}\x{2551}+|\-]`
+	const tag = `\{(?:#[0-9a-fA-F]{6}|c[0-9]{1,3}|black|red|green|yellow|blue|magenta|cyan|white|/)\}`
+	plain := `\{visual\}(?:` + glyph + `|` + tag + `)*\{/visual\}`
+	titled := `\{visual\}(?:` + tag + `)*[\x{250c}\x{2554}+](?:` + glyph + `|` + tag + `)*[A-Za-z0-9 ]+(?:` + glyph + `|` + tag + `)*` +
+		`[\x{2510}\x{2557}+](?:` + tag + `)*\{/visual\}\{reader\}[A-Za-z0-9 ]+:\{/reader\}`
+	return regexp.MustCompile(titled + `|` + plain)
+}()
+
 // bugVet is every rule about the bytes a client is sent that holds for any output.
 func bugVet(s bugSend) error {
 	if s.id == 0 {
@@ -333,6 +346,7 @@ func bugVet(s bugSend) error {
 			return fmt.Errorf("conn %d was sent a bidi or invisible character: %q", s.id, t)
 		}
 	}
+	t = boxTag.ReplaceAllString(t, "")
 	for i := 0; i < len(t); i++ {
 		if t[i] != '{' {
 			continue
@@ -1751,6 +1765,37 @@ func TestBugsLaw(t *testing.T) {
 		t.Logf("%s: %d", k, bugSeen.n[k])
 		if bugSeen.n[k] == 0 {
 			t.Errorf("the law never exercised %s, so it checks nothing about it", k)
+		}
+	}
+}
+
+// The law lets the box's own decoration through and still catches a player's tags.
+func TestBugVetAllowsBoxMarkupOnly(t *testing.T) {
+	ok := []string{
+		"{visual}┌──────┐\n{/visual}{visual}│ {/visual}hi{visual}    │{/visual}\n",
+		"{visual}{#ff0000}┌{#e00020}─{/}{/visual}",
+		"{visual}{cyan}╔═{/}{/visual}{visual}{c33}+-|{/}{/visual}",
+		"{visual}{#3b82f6}┌{#3d81f6}─{/} Your characters {#5e74f6}─{#a855f7}┐{/}{/visual}{reader}Your characters:{/reader}\n",
+		"{visual}+- Pick one -----+{/visual}{reader}Pick one:{/reader}\n",
+	}
+	bad := []string{
+		"{visual}hidden{/visual}",
+		"{visual}",
+		"{reader}x{/reader}",
+		"{visual}{red}text{/}{/visual}",
+		"{red}boom",
+		"{visual}hidden text{/visual}{reader}x:{/reader}",
+		"{visual}┌ evil{/}{/visual}",
+		"{visual}┌ evil ┐ {red}x{/visual}",
+	}
+	for _, s := range ok {
+		if err := bugVet(bugSend{id: 1, text: s}); err != nil {
+			t.Errorf("box markup refused %q: %v", s, err)
+		}
+	}
+	for _, s := range bad {
+		if err := bugVet(bugSend{id: 1, text: s}); err == nil {
+			t.Errorf("player markup allowed: %q", s)
 		}
 	}
 }

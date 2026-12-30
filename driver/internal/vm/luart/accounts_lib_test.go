@@ -626,7 +626,7 @@ func TestMaxCharacters(t *testing.T) {
 	w.line(3, "carol")
 	w.pass(3, pw)
 	w.line(3, "new")
-	w.expect(3, "most characters allowed")
+	w.expect(3, "No such choice") // "new" is not offered at the limit
 	w.line(3, "carol3")
 	if _, a := w.account("carol"); len(a.Characters) != 2 {
 		t.Errorf("characters: %+v", a.Characters)

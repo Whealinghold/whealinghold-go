@@ -11,6 +11,8 @@
 -- State is in fields of self. Reading and writing account records goes through
 -- the accounts service (lode/daemons/accounts.lua), the only file that may.
 local Login = {}
+local Modal = load_object("lode/util/modal")
+local Menu = load_object("lode/util/menu")
 
 -- Wrap a callback: ignore it if the connection is gone, and mark us not busy.
 local function cb(fn)
@@ -59,7 +61,9 @@ end
 function Login:input(line)
   if self.dead or self.busy then return end
   self:arm()
-  self[self.handler](self, line:sub(1, 200))
+  line = line:sub(1, 200)
+  if Modal.input(self, line) then return end -- a question (the character menu) takes the line
+  self[self.handler](self, line)
 end
 
 function Login:disconnect()
@@ -94,9 +98,9 @@ function Login:prompt_account()
   local svc, extra = self.svc, ""
   for _, n in ipairs(svc:idp_list()) do extra = extra .. ", '@" .. n .. "' to sign in with " .. escape(n) end
   if svc:local_enabled() then
-    self:say("Account name, 'new' to register" .. extra .. ", or 'quit': ")
+    self:say(load_object("lode/util/box").draw_for(self.id, "Account name, 'new' to register" .. extra .. ", or 'quit':"))
   else
-    self:say("Sign-in method" .. extra .. ", or 'quit': ")
+    self:say(load_object("lode/util/box").draw_for(self.id, "Sign-in method" .. extra .. ", or 'quit':"))
   end
   self.handler = "in_account"
 end
@@ -397,40 +401,40 @@ end)
 ------------------------------------------------------------------------------
 -- Characters
 
+-- The character list is a Menu.pick (lode/util/menu.lua, doc/lib/modal.md): the player answers with
+-- a number, a name or the start of a name. Besides the characters it offers "new" (until the
+-- account has max_characters), "link @provider" for each sign-in method, and "quit".
 function Login:menu()
   local acc, cfg = self.account, self.svc:cfg()
   self.mode, self.linking = nil, nil
+  Modal.clear(self)
   if #acc.characters == 0 then return self:ask_charname() end
-  self:say("Your characters:\n")
-  for i, ch in ipairs(acc.characters) do
-    self:say("  " .. i .. ". " .. ch.name .. " (" .. escape(ch.role) .. ")\n")
+  local options = {}
+  for _, ch in ipairs(acc.characters) do
+    options[#options + 1] = { key = ch.name, label = ch.name .. " (" .. ch.role .. ")", char = ch }
   end
-  local more = #acc.characters < cfg.max_characters and "'new' for a new character, " or ""
-  self:say("Type a number or name to play, " .. more .. "or 'quit': ")
+  if #acc.characters < cfg.max_characters then
+    options[#options + 1] = { key = "new", label = "Create a new character", new = true }
+  end
+  for _, name in ipairs(self.svc:idp_list()) do
+    options[#options + 1] = { key = "link @" .. name, label = "Link your " .. name .. " sign-in", link = name }
+  end
+  options[#options + 1] = { key = "quit", label = "Quit", quit = true }
   self.handler = "in_menu"
+  Menu.pick(self, { title = "Your characters", options = options,
+    prompt = "Type a number or name to play, or 'q' to quit:" }, self, "chosen")
 end
 
-function Login:in_menu(line)
-  local want = line:lower():match("^%s*(.-)%s*$")
-  local acc = self.account
-  if want == "quit" then return kick(self.id, "Goodbye.\n") end
-  local link = want:match("^link%s+@(%S+)$")
-  if link then return self:start_idp(link, true) end
-  if want == "new" then
-    if #acc.characters >= self.svc:cfg().max_characters then
-      self:say("You already have the most characters allowed.\n")
-      return self:menu()
-    end
-    return self:ask_charname()
-  end
-  local ch = acc.characters[tonumber(want) or 0]
-  for _, c in ipairs(acc.characters) do
-    if c.name == want then ch = c end
-  end
-  if not ch then
-    self:say("No such character.\n")
-    return self:menu()
-  end
+-- Reached only if the question vanished (the modal file was updated): ask again.
+function Login:in_menu() self:menu() end
+
+-- The answer to the menu. option is nil when the player typed q.
+function Login:chosen(_, option)
+  if self.dead then return end
+  if not option or option.quit then return kick(self.id, "Goodbye.\n") end
+  if option.link then return self:start_idp(option.link, true) end
+  if option.new then return self:ask_charname() end
+  local ch = option.char
   -- A character with an elevated role needs the password again.
   for _, r in ipairs(self.svc:cfg().elevated_roles) do
     if r == ch.role then

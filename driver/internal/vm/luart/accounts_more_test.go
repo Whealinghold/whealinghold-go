@@ -245,7 +245,7 @@ func TestMoreBusyPoolOnLoginAndRegistration(t *testing.T) {
 	w.workErr = errBusy
 	for range 8 { // busy never counts as a failed password
 		w.pass(2, pw)
-		if got := w.take(2); !strings.Contains(got, "The server is busy. Try again in a moment.") || !strings.HasSuffix(got, "'quit': ") {
+		if got := w.take(2); !strings.Contains(got, "The server is busy. Try again in a moment.") || !strings.Contains(got, "'quit':") {
 			t.Fatalf("busy reply: %q", got)
 		}
 		w.line(2, "alice")

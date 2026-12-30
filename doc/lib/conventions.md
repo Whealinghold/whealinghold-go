@@ -72,6 +72,9 @@ Full rules in `driver/output.md` (ADR 0004).
   `Box.draw_for(id, text, opts)` (sized to the client's window). Styles are
   `single`, `double` and `ascii`. The border is `{visual}` and the title has a
   spoken twin, so do not draw boxes by hand. Escape player text first.
+- **Questions:** to ask the player to pick something, use `lode/util/menu.lua`
+  (`Menu.pick`), and for any other question `lode/util/modal.lua`. Do not read
+  the next line of input yourself. See `doc/lib/modal.md`.
 - **Colour a player may want to change** goes through a role:
   `Theme.paint(player, "exits", text)` (`lode/util/theme.lua`,
   `doc/lib/theme.md`), not a hardcoded tag.

@@ -36,6 +36,7 @@ doc/
     box.md               bordered boxes with a title (lode/util/box.lua)
     prefs.md             player preferences: Prefs, /pref, the prompt template
     theme.md             colour roles, presets and /colour
+    modal.md             ask the player a question: Menu.pick and Modal (next line is the answer)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md

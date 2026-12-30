@@ -771,7 +771,7 @@ func (l *AccountsLaw) menu(f *flow, a *accRec, pick int, elevWrong bool, charNam
 	}
 	lines := []string{"Your characters:"}
 	for i, ch := range a.chars {
-		lines = append(lines, fmt.Sprintf("  %d. %s (%s)\n", i+1, ch.name, ch.role))
+		lines = append(lines, fmt.Sprintf("%d. %s (%s)", i+1, ch.name, ch.role))
 	}
 	f.want(lines...)
 	n := len(a.chars)
@@ -779,11 +779,11 @@ func (l *AccountsLaw) menu(f *flow, a *accRec, pick int, elevWrong bool, charNam
 	switch sel {
 	case n + 1:
 		f.line("nosuchcharacter")
-		f.want("No such character.")
+		f.want("No such choice.")
 	case n:
 		f.line("new")
-		if n >= l.cfg.maxChars {
-			f.want("You already have the most characters allowed.")
+		if n >= l.cfg.maxChars { // "new" is not offered at the limit
+			f.want("No such choice.")
 			break
 		}
 		f.want("Name for your new character")

@@ -112,7 +112,7 @@ func TestIdPSignInCreatesAndFindsAccount(t *testing.T) {
 	h := corpHost()
 	w := newIdPWorld(t, idpCfg, h)
 	w.connect(1)
-	w.expect(1, "'@corp' to sign in with corp")
+	w.expect(1, "'@corp' to sign in with") // the box wraps the rest
 	w.line(1, "@corp")
 	got := w.take(1)
 	if !strings.Contains(got, "https://id.example/activate") || !strings.Contains(got, "ABCD-EFGH") || !strings.Contains(got, "Account created") {

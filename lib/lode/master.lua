@@ -189,6 +189,8 @@ function Master:input(id, line)
   if not p then return end
   pcall(metric_count, "commands")
   if line == "/quit" then return kick(id, "Goodbye.\n") end
+  -- A question waiting for an answer (lode/util/modal.lua) takes the line before any command.
+  if load_object("lode/util/modal").input(p, line) then return end
   -- The accounts service finds who you are from its own session table.
   local target = line:match("^/reset%s+(%S+)%s*$")
   if target or line == "/reset" then return self.accounts:reset(id, target) end
