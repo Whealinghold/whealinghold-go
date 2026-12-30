@@ -95,7 +95,7 @@ Unknown fields are an error. The driver sends only `model`, `messages`, `max_tok
   the gateway keep it on your side.
 - The reply is data. The driver strips control characters, C1, invalid UTF-8 and bidi and
   zero-width characters, and rejects a reply over `max(1024, max_tokens * 8)` bytes. The
-  lib must still `escape()` it (`lib/std/llm.lua` does).
+  lib must still `escape()` it (`lib/lode/daemons/llm.lua` does).
 
 ## Metrics
 

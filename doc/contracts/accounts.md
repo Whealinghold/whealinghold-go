@@ -6,14 +6,15 @@ operator sets `-idp-config` (`doc/driver/idp.md`). The decision and its reasons 
 `doc/adr/0006-accounts-and-login.md`.
 
 **A MUD author does not write any of this.** The driver supplies the efuns, and the
-repo ships the rules below as `lib/std/accounts.lua` and `lib/std/login.lua`. The
-author edits `lib/config/accounts.lua` and, for anything the settings cannot
+repo ships the rules below as `lib/lode/daemons/accounts.lua` and `lib/lode/daemons/login.lua`. The
+author puts overrides in `lib/game/config/accounts.lua` (laid over the shipped `lib/lode/defaults/accounts.lua`) and, for anything the settings cannot
 express, overrides a method with a trait. "The lib's side" below describes what the
 standard lib does, so a different lib can replace it.
 
 ## Settings an author edits
 
-`lib/config/accounts.lua` returns one table. Every key has a default, so an empty
+`lib/lode/defaults/accounts.lua` returns one table, and a game's `lib/game/config/accounts.lua`
+is laid over it key by key (`lode/util/config.lua`). Every key has a default, so an empty
 table works.
 
 ```lua
@@ -45,7 +46,7 @@ return {
 }
 ```
 
-This block equals `lib/config/accounts.lua`. The standard lib reads one table and
+This block equals `lib/lode/defaults/accounts.lua`. The standard lib reads one table and
 each key has a default. `role_order` exists because Lua tables have no key order.
 The first character created on an empty database gets `first_account_role`; this is
 how the first admin exists. The operator command (`grant`) can also name one.
@@ -76,7 +77,7 @@ old connection); `login_timeout` is an idle timeout; `/reset` writes
 ## Records (lib-owned)
 
 All are `save_object` documents under protected key families. Only
-`std/accounts.lua` may use `account/`, `identity/`, `name/` and `audit/`; the
+`lode/daemons/accounts.lua` may use `account/`, `identity/`, `name/` and `audit/`; the
 master's `valid_*` hooks enforce it, as they do for `player/` and `state/`.
 
 | Key | Holds |
@@ -165,7 +166,7 @@ lib code, and secrets never reach the lib):
 
 ## The lib's side (not the driver's)
 
-These are rules the standard lib's `std/accounts.lua` and `std/login.lua`
+These are rules the standard lib's `lode/daemons/accounts.lua` and `lode/daemons/login.lua`
 implement. The driver does not enforce them. Overriding one is a trait on the
 login or accounts class, not an edit to `std/`.
 
@@ -233,7 +234,7 @@ same text as an unknown user, and counts against the throttle like a wrong passw
 sign-in never gets `first_account_role`: use the operator `grant` for the first admin. Elevated
 characters still use the password.
 
-**Operator commands** (`std/accounts.lua`, `Accounts:operator`): `grant <login> <character>
+**Operator commands** (`lode/daemons/accounts.lua`, `Accounts:operator`): `grant <login> <character>
 <role>` (creates the first admin), `reset <login>` (a temporary password, shown once, with
 `must_change` and an expiry), `unlock <login>`, `unlink <login|provider:subject> <provider>` and
 `list-admins`. Each writes an `audit/` entry with `by = "operator"`. A running server keeps

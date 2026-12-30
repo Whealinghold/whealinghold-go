@@ -65,7 +65,7 @@ allows the call. Anything but `true` (or an error) denies it, and the callback g
 Calls in flight, queue length, prompt size, `max_tokens`, timeout, reply size, a daily
 token budget (global and per alias), and rates per `user`, per calling lib file and
 overall. The lib supplies `user`, so it is not trusted: the file and global rates hold
-whatever `user` says. The file is the first lib file on the stack other than `std/llm.lua`, so a feature that calls through the wrapper gets its own file bucket and its own `caller`. The budget is reserved before the call (prompt estimate plus
+whatever `user` says. The file is the first lib file on the stack other than `lode/daemons/llm.lua`, so a feature that calls through the wrapper gets its own file bucket and its own `caller`. The budget is reserved before the call (prompt estimate plus
 `max_tokens`) and corrected with the provider's usage when the reply arrives. Daily
 totals are saved in `driver_llm_usage` (UTC day), so a restart keeps them. A crash can
 lose the last second of usage. With several driver processes on one database each keeps
@@ -81,7 +81,7 @@ its own in-memory budget, so the total can pass the cap by the number of process
   can contain `{red}` or `{reader}`.
 - The lib must never use a reply to decide a game rule or a permission, and must not save
   it where other code trusts it.
-- Put player text in `user` messages only. `std/llm.lua` does this for the builder.
+- Put player text in `user` messages only. `lode/daemons/llm.lua` does this for the builder.
 - Version 1 has no tool calling and no streaming. A reply with tool calls is
   `"unavailable"`.
 

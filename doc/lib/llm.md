@@ -1,11 +1,11 @@
 # Using the LLM from lib code
 
-`std/llm.lua` is the safe way to call a model (contract: `contracts/llm.md`). It puts player
+`lode/daemons/llm.lua` is the safe way to call a model (contract: `contracts/llm.md`). It puts player
 text in a `user` message, escapes the reply, and returns fixed text when anything fails, so
 a builder cannot forget the rules.
 
 ```lua
-local LLM = load_object("std/llm")
+local LLM = load_object("lode/daemons/llm")
 LLM.ask({
   model = "chat", purpose = "npc-dialogue", user = player_name,
   system = "You are a gruff innkeeper. Answer in one sentence.",

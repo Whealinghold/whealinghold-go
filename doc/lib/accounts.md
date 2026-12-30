@@ -1,8 +1,8 @@
 # Accounts in the standard lib
 
-A MUD author writes no account code. `lib/std/accounts.lua`, `lib/std/login.lua`
-and `lib/std/settings.lua` ship a finished system. You edit
-`lib/config/accounts.lua`. The decision is in `doc/adr/0006-accounts-and-login.md`
+A MUD author writes no account code. `lib/lode/daemons/accounts.lua`, `lib/lode/daemons/login.lua`
+and `lib/lode/daemons/settings.lua` ship a finished system. You override settings in
+`lib/game/config/accounts.lua` (the shipped values are in `lib/lode/defaults/accounts.lua`; see `doc/lib/layout.md`). The decision is in `doc/adr/0006-accounts-and-login.md`
 and the driver side is in `doc/contracts/accounts.md`.
 
 ## What a player sees
@@ -21,10 +21,10 @@ The first account created on an empty database gets `first_account_role`
 the lib has checked whether any account exists (a moment after start), `new` says
 to try again.
 
-## Settings (`lib/config/accounts.lua`)
+## Settings (`lib/game/config/accounts.lua` over `lib/lode/defaults/accounts.lua`)
 
 Every key is optional. A missing key, or one of the wrong type, uses the default.
-After an edit run `update("config/accounts")` or restart.
+A game key replaces the whole shipped value (give a full list for `providers`, not a patch). After an edit run `update("game/config/accounts")` or restart.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -120,7 +120,7 @@ until `/unlock`. Both commands write an `audit/` entry (`lock`, `unlock`).
 
 ## External identity and the operator command
 
-List provider names in `providers` in `lib/config/accounts.lua` (the driver side is in
+List provider names in `providers` in `lib/game/config/accounts.lua` (the driver side is in
 `driver/idp.md`). A player types `@name` at the first prompt to sign in with that provider, and
 `link @name` at the character menu to add it to an account. A first sign-in makes a new account
 (unless `external_signup = false`) with no staff role. Identities link by `(provider, subject)`
@@ -130,11 +130,11 @@ see `driver/idp.md` for its flags and cautions.
 ## Where data lives
 
 All of `account/`, `identity/`, `name/` and `audit/` belong to
-`std/accounts.lua`; `master.lua` refuses save, restore and list on those prefixes
+`lode/daemons/accounts.lua`; `lode/master.lua` refuses save, restore and list on those prefixes
 from any other file. A character's role is stored in its account record (not under
-`player/`); `player/<name>` holds only game data and belongs to `std/player.lua`.
+`player/`); `player/<name>` holds only game data and belongs to `lode/std/player.lua`.
 Only the accounts service the master made serves records (checked with
-`object_maker`), so a builder cannot clone `std/accounts` to read hashes or forge
+`object_maker`), so a builder cannot clone `lode/daemons/accounts` to read hashes or forge
 roles. The driver does not yet isolate builder code from the lib's tables, and
 `kick`, `bind_connection` and `read_secret` are still open to any lib code.
 
@@ -146,24 +146,24 @@ Accounts need persistence. Without a database nobody can register.
 
 ## Changing behaviour with a trait
 
-Override one method on the login class instead of editing `std/`:
+Override one method on the login class instead of editing `lode/`:
 
 ```lua
-local traits = load_object("std/traits")
+local traits = load_object("lode/std/traits")
 local Mine = {}   -- lib/mud/login.lua
 function Mine:greeting() self:say("Welcome to {green}My MUD{/}.\n") end
 function Mine:check_password_text(pw)       -- return a message to refuse a password
   if pw:lower():find("password") then return "Pick something less obvious." end
 end
-traits.uses(Mine, load_object("std/login"))
+traits.uses(Mine, load_object("lode/daemons/login"))
 return Mine
 ```
 
 Then in `Master:create`, after the accounts object is made, add
 `self.accounts.login_path = "mud/login"`.
 
-Supported override points on `std/login.lua`: `greeting`, `say`,
-`check_password_text`. On `std/accounts.lua`: `check_login_name` and
+Supported override points on `lode/daemons/login.lua`: `greeting`, `say`,
+`check_password_text`. On `lode/daemons/accounts.lua`: `check_login_name` and
 `check_char_name` (return a message to refuse a name). The prompts are plain
 strings in the login methods.
 
@@ -174,12 +174,12 @@ of that one object in `Master:create`, after it is made:
 ```lua
 function Master:create()
   ...
-  self.accounts = clone_object("std/accounts")
+  self.accounts = clone_object("lode/daemons/accounts")
   self.accounts.check_char_name = function(_, name)
     if name:find("orc") then return "No orcs." end
   end
 ```
 
 The function replaces the whole check (including the length and reserved-name
-rules), so repeat the ones you want to keep. A reload of `std/accounts` keeps the
+rules), so repeat the ones you want to keep. A reload of `lode/daemons/accounts` keeps the
 field.

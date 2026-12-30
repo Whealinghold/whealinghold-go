@@ -196,14 +196,14 @@ Load the program at `path` and return its class table. The file runs the first
 time only. Later calls return the same table. `inherit` is the same function,
 named for how it is used.
 
-- `path` is relative to the lib root: `"std/room"`, `"/std/room"` and
-  `"std/room.lua"` are the same program.
+- `path` is relative to the lib root: `"lode/std/room"`, `"/lode/std/room"` and
+  `"lode/std/room.lua"` are the same program.
 - Errors: bad path (`..`, absolute, symlink out of the lib), file not found,
   syntax or runtime error in the file, the file does not return a table, an
   inherit cycle.
 
 ```lua
-local Living = inherit("std/living")
+local Living = inherit("lode/std/living")
 local Player = setmetatable({}, {__index = Living})
 ```
 
@@ -221,11 +221,11 @@ the program path and the calling file (`object_path`, `object_maker`).
   no half-built object survives. `create` and `remove` may nest 16 deep
   (`apply nesting too deep`).
 - At most `-max-objects` live objects (a soft cap: dropped clones leave the count
-  after a garbage collection): `too many objects (100000); most are std/item`.
+  after a garbage collection): `too many objects (100000); most are lode/std/item`.
 - The master cannot be cloned after boot. Other errors are those of `load_object`.
 
 ```lua
-local p = clone_object("std/player")
+local p = clone_object("lode/std/player")
 ```
 
 ## `get_object(path)`
@@ -276,8 +276,8 @@ already being destructed. Raises for the master, and when the master's
    are cleared and it becomes a tombstone.
 
 The wipe is immediate: after `destruct(self)` a method must not touch `self`.
-Reading or writing a field of a tombstone raises `destructed object std/item#41`,
-`tostring` gives `<destructed std/item#41>`, and `setmetatable` on it fails.
+Reading or writing a field of a tombstone raises `destructed object lode/std/item#41`,
+`tostring` gives `<destructed lode/std/item#41>`, and `setmetatable` on it fails.
 Callbacks that arrive for a destructed object (`restore_object`, `list_objects`,
 `hash_password`, `http_request`, `llm_complete`, `decide`, `read_secret`, `call_out`) are dropped with a debug
 log.
@@ -307,16 +307,16 @@ Nothing changes on failure; no applies run (the lib does vetoes and notices, see
 
 ## `object_path(obj)`
 
-Returns the program path the driver made `obj` from (`"std/player"`), or `nil` if
+Returns the program path the driver made `obj` from (`"lode/std/player"`), or `nil` if
 `obj` is not an object. It also works on a destructed object, for logs. The driver
-records it, so lib code cannot fake it. `std/persistent.lua` uses it to keep each
+records it, so lib code cannot fake it. `lode/std/persistent.lua` uses it to keep each
 program's saved state in its own key namespace.
 
 ## `object_maker(obj)`
 
-Returns the lib file (`"master.lua"`) whose code called `clone_object` or
+Returns the lib file (`"lode/master.lua"`) whose code called `clone_object` or
 `get_object` for `obj`, or `nil`. The driver records it, so lib code cannot fake it.
-`std/accounts.lua` serves records only when it was cloned by `master.lua`, so a
+`lode/daemons/accounts.lua` serves records only when it was cloned by `lode/master.lua`, so a
 builder who clones it gets nothing.
 
 ## `update(path)`
@@ -327,7 +327,7 @@ the new code at once. If the new file fails, the old code stays and the error is
 raised. Object fields survive. File-level locals do not.
 
 ```lua
-update("std/player")
+update("lode/std/player")
 ```
 
 ## `log(text)`
@@ -616,4 +616,4 @@ Only in operator mode (`wheal ... operator ARG...`, `applies.md`): give the resu
 `operator` apply and end the run. `text` is printed to standard output, `ok` (default `true`)
 picks exit code 0 or 1. In a normal run it raises `"not in operator mode"`.
 
-Read receipt: BWQ9GMBE
+Read receipt: XPQRLP6C

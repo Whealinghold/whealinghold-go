@@ -82,7 +82,7 @@ higher role. So the driver asks the master object first:
 - `restore_object` calls `valid_restore(caller, key)`.
 
 `caller` is the lib file of the code that called the efun, for example
-`"std/player.lua"`. The driver knows it because it names each file when it
+`"lode/std/player.lua"`. The driver knows it because it names each file when it
 loads it, and the lib has no `load()` to forge one. It looks past Go frames, so
 `pcall(save_object, ...)` is still attributed to the code that wrote the
 `pcall`. The key is checked with `store.CheckKey` before the hook runs, so the
@@ -206,4 +206,4 @@ of 4). On Postgres, a session advisory lock makes two drivers that start togethe
 run each migration once; SQLite has no such lock. The log line at startup shows a SQLite path. For any other scheme it
 shows only the scheme, because a Postgres URL can hold a password.
 
-Read receipt: TLL65A89
+Read receipt: KEBYZK6X

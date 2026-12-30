@@ -26,6 +26,7 @@ doc/
     idp.md               external identity (OIDC, LDAP) and the operator command: config, limits, flags
     http.md              the outbound http_request efun: policy, secrets, limits, flags
   lib/                   how the mudlib is organised
+    layout.md            lode/ (shipped) and game/ (yours): where code goes, how to extend, how to upgrade
     conventions.md       naming, directory structure, coding style
     domains.md           domain and wizard structure
     accounts.md          the standard accounts lib: settings, /quit, /reset, override points
@@ -44,6 +45,7 @@ doc/
     0008-llm-access.md
     0009-system-one-decision-models.md
     0010-object-model.md        driver owns identity and containment, lib owns policy
+    0011-lode-and-game-split.md Lode ships, the game owns lib/game/
 ```
 
 ## Rules

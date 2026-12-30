@@ -14,7 +14,7 @@ configured`. Plain OAuth2 providers with no ID token (a `userinfo` endpoint) are
 `-idp-config PATH` (env `IDP_CONFIG`) names a JSON file. It is read once at start; a change needs
 a restart. Secrets in it are **references**, `env:VAR` or `file:PATH`. A plain value is refused,
 so a secret cannot be committed by mistake. Then name the providers in
-`lib/config/accounts.lua` (`providers = { "local", "corp" }`); a name the driver does not have is
+`lib/game/config/accounts.lua` (`providers = { "local", "corp" }`); a name the driver does not have is
 logged at boot and not offered.
 
 ```json

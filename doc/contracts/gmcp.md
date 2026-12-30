@@ -94,4 +94,4 @@ no text meaning (map coordinates). Use `gmcp()`'s result only to skip work, neve
 | `Comm.Channel.List` | The `channels` command lists them as text. |
 
 Status: this is the rule the std lib will follow when it sends these packages. The `/map` demo
-in `master.lua` is the only sender today and follows it for coordinates only.
+in `lode/master.lua` is the only sender today and follows it for coordinates only.

@@ -1,0 +1,66 @@
+# Lib layout: Lode and your game
+
+`lib/` has two halves. **`lib/lode/`** is shipped and is replaced as a whole when you upgrade.
+**`lib/game/`** is yours and an upgrade never touches it. The decision is in
+`doc/adr/0011-lode-and-game-split.md`.
+
+```
+lib/
+  lode/                shipped. Never edit.
+    master.lua         the base master: the driver contract, login, commands
+    version.lua        the Lode version
+    std/               inheritables: object, room, item, npc, living, player, traits, persistent,
+                       and the builder layer (prelude, schema, void)
+    daemons/           services: accounts, login, settings, bugs, mail, llm, world
+    cmds/              look, go, get, drop, /brief, /prompt (cmd.lua, prompt.lua)
+    util/              text, json, config
+    defaults/          shipped settings: accounts, bugs, mail, world
+    examples/start/    a demo area (the default start room, until you set your own)
+  game/                yours.
+    master.lua         inherits lode/master
+    config/            overrides for lode/defaults (same file name)
+    std/               your classes, which inherit lode/std/...
+    cmds/              your commands
+    domains/           your areas, one directory each
+  stubs/               editor stubs for the efuns
+```
+
+Start the driver with `-master game/master` (the default) and `-lib-dir lib`.
+
+## How a game extends Lode
+
+| You want to | Do this |
+|---|---|
+| Change a setting | Create `game/config/<name>.lua` returning only the keys you change. It is laid over `lode/defaults/<name>.lua`, key by key, so a key you set replaces the whole shipped value (give the full list, not a patch). A file that is there but broken stops the boot. After an edit run `update("game/config/<name>")` or restart. |
+| Set where players start | `game/config/world.lua`: `return { start = "game/domains/town/square" }`. |
+| Add a slash command | In `Game:create()` on your master: `self:command("/shout", function(master, player, args) ... end)`. |
+| Add a verb | `load_object("lode/cmds/cmd").add("wave", function(player, rest) ... end)`. |
+| Add a room, item or NPC | A file under `game/domains/<area>/` in the `room { ... }` style (`objects.md`). |
+| Change behaviour of a class | A file in `game/std/` that inherits the Lode class (`inherit("lode/std/room")`) and overrides what it needs. Call the parent for the rest. |
+| Hook the master | Define the method on `Game` and call `Base.method(self, ...)` when you still want the shipped one. |
+
+A file under `game/` never replaces a file under `lode/`, and you cannot add a verb or slash
+command with the name of a shipped one. That is deliberate: it keeps an upgrade from changing
+what your game does without anyone noticing.
+
+## What you must not do
+
+- Do not edit anything under `lib/lode/`. The next upgrade would overwrite it.
+- Do not clone or save the protected programs yourself (`lode/std/player`, `lode/daemons/...`) or
+  use the key families Lode owns (`player/`, `account/`, `identity/`, `name/`, `audit/`, `bug/`,
+  `world/`, `state/`). The master refuses it. Use your own key prefix, such as `game/`.
+
+## Upgrading
+
+1. Replace `lib/lode/` with the new release. Do not touch `lib/game/`.
+2. Read the release notes for anything under "breaking".
+3. Start the server. If `game/master.lua` sets `requires_lode`, the boot fails with a message
+   when the new Lode is older than you need, or has a different major number.
+
+`requires_lode = "0.1"` means: major number 0, and minor 1 or more. While Lode is below 1.0 a
+minor release may change a public function, so read the notes.
+
+## Not done yet
+
+- A list of which `lode` functions are public and which are internal.
+- A migration runner for changes to the data Lode saves.

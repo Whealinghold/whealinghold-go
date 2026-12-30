@@ -1,7 +1,7 @@
 # Player bug reports: operator and wizard guide
 
 Status: **built**, including forwarding and automatic error reports. The contract is `doc/contracts/bugs.md`. This guide
-says how to use it. It lives in the lib (`lib/std/bugs.lua`).
+says how to use it. It lives in the lib (`lib/lode/daemons/bugs.lua`).
 
 ## For players
 
@@ -95,7 +95,7 @@ Notes:
 
 ## Operator: settings
 
-Edit `lib/config/bugs.lua`. Every key is optional. Run `update("config/bugs")` or restart.
+Put overrides in `lib/game/config/bugs.lua` (laid over the shipped `lib/lode/defaults/bugs.lua`). Every key is optional. Run `update("game/config/bugs")` or restart.
 
 ```lua
 return {
@@ -134,7 +134,7 @@ return {
 | `auto_reopen_after` | Seconds before a closed error files again. |
 | `forward.*` | See below. |
 
-Give roles the permissions in `lib/config/accounts.lua`:
+Give roles the permissions in `lib/game/config/accounts.lua`:
 
 ```lua
 roles = {
@@ -144,7 +144,7 @@ roles = {
 },
 ```
 
-Reports are saved under the protected prefix `bug/`. Only `std/bugs.lua` can read or
+Reports are saved under the protected prefix `bug/`. Only `lode/daemons/bugs.lua` can read or
 write it. Builder code cannot.
 
 ## Operator: forwarding
@@ -160,7 +160,7 @@ names secrets. See `doc/driver/http.md` for every flag.
    ```
    Or `bug_webhook=file:/run/secrets/bug_webhook`. Keep the allow list tight: any
    allowed host can receive any secret the lib names.
-2. In `config/bugs.lua`: `forward = { kind = "discord", url_secret = "bug_webhook" }`.
+2. In `game/config/bugs.lua`: `forward = { kind = "discord", url_secret = "bug_webhook" }`.
 3. Restart. File a test `/bug`. Check `/bugs forward`.
 
 ### Discord

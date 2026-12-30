@@ -1,7 +1,8 @@
 # Lib conventions
 
 The lib is Lua, run by gopher-lua (ADR 0003). It lives in `lib/`. The driver
-reads `lib/master.lua` at startup (`LIB_DIR` overrides the directory).
+reads `lib/game/master.lua` at startup (`-master` and `LIB_DIR` override it). Shipped code is in
+`lib/lode/`; your game is in `lib/game/`. Read `layout.md` first.
 
 - **A file is a program.** It returns one class table:
   ```lua
@@ -11,13 +12,13 @@ reads `lib/master.lua` at startup (`LIB_DIR` overrides the directory).
   ```
   The driver sets `Room.__index = Room` if you did not. Objects are made with
   `clone_object(path)`. Methods use `:` and `self`.
-- **Inheritance:** `local Base = inherit("std/base")` then
+- **Inheritance:** `local Base = inherit("lode/std/room")` then
   `setmetatable(Class, {__index = Base})`. Call the parent with
   `Base.method(self, ...)`.
 - **State goes in fields of `self`, not in file-level locals.** `update(path)`
   replaces the code but keeps objects. Fields survive. File-level locals are
   re-created and the old copies stay with the old functions.
-- **Paths** are relative to `lib/`, without `.lua`: `"std/player"`.
+- **Paths** are relative to `lib/`, without `.lua`: `"lode/std/player"`.
 - **Available:** `string`, `table`, `math` and the base functions, plus the
   efuns in `contracts/efuns.md`. Not available: `os`, `io`, `debug`, `print`
   (use `log`), `load`, `dofile`.
@@ -39,7 +40,7 @@ of a game. The rule: **`std` owns relationships and events. The game lib owns qu
 - **Policy functions with a dull default** that a game lib replaces, such as `can_join` or
   `max_size`. Std calls them and never reads a stat to decide.
 - **One opaque slot** for plain data (for example `self.game`) that the game lib fills in. Std
-  saves it through `std/persistent` and never looks inside.
+  saves it through `lode/std/persistent` and never looks inside.
 
 `std` must not hold:
 - **Quantities:** `hp`, `level`, `xp`, `mana`, damage, armour, skills, classes, or any number
@@ -66,14 +67,14 @@ Full rules in `driver/output.md` (ADR 0004).
 - **Tag decoration for screen readers.** Wrap maps, banners and rulers in
   `{visual}...{/visual}`. If the content carries information, add a spoken
   version in `{reader}...{/reader}`.
-- **Model replies are untrusted.** Ask a model through `std/llm.lua` (`doc/lib/llm.md`): it escapes the reply and falls back to fixed text. A reply never decides a rule or a permission.
+- **Model replies are untrusted.** Ask a model through `lode/daemons/llm.lua` (`doc/lib/llm.md`): it escapes the reply and falls back to fixed text. A reply never decides a rule or a permission.
 - Never use colour as the only carrier of meaning, and do not redraw output in
   place. Output only appends.
 
 ## Accessibility checklist
 
 Check these before you merge lib code that sends text. Reader mode (ADR 0004) and the
-helpers are in `std/text.lua` and `std/prompt.lua`.
+helpers are in `lode/util/text.lua` and `lode/cmds/prompt.lua`.
 
 - [ ] Every `{visual}` block that carries information has a `{reader}` twin within three
       lines. A test (`driver/internal/render/a11y_lint_test.go`) fails the build if not.
@@ -86,7 +87,7 @@ helpers are in `std/text.lua` and `std/prompt.lua`.
       do not want wrapped, and not twice.
 - [ ] No blank-line padding, no output that only works if redrawn in place, no colour as the
       only signal ("{red}Danger{/}" needs the word).
-- [ ] Prompts use the `prompt` efun, never `send`. The player's prompt is `std/prompt.lua`
+- [ ] Prompts use the `prompt` efun, never `send`. The player's prompt is `lode/cmds/prompt.lua`
       (`/prompt on|off|set <text>|reset`); it is off until the player turns it on, and the
       setting is saved per character. Do not add a second prompt line.
 - [ ] Rooms are shown only through `Room:describe` (`player:see_room()` for a player). Reader
@@ -99,6 +100,6 @@ helpers are in `std/text.lua` and `std/prompt.lua`.
 
 ## Bug reports
 
-Player reports (`/bug`, `/typo`, `/idea`), automatic error reports and forwarding live in `std/bugs.lua`, which owns the `bug/` key family. Settings are in `config/bugs.lua`. See `doc/lib/bugs.md` (guide) and `doc/contracts/bugs.md` (contract). Rooms plug in by defining `player:location()`.
+Player reports (`/bug`, `/typo`, `/idea`), automatic error reports and forwarding live in `lode/daemons/bugs.lua`, which owns the `bug/` key family. Settings are in `game/config/bugs.lua` over `lode/defaults/bugs.lua`. See `doc/lib/bugs.md` (guide) and `doc/contracts/bugs.md` (contract). Rooms plug in by defining `player:location()`.
 
-Read receipt: N2BTL98J
+Read receipt: Y5NJ9KT3
