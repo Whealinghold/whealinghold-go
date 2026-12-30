@@ -1,8 +1,9 @@
 # Accounts and login
 
-Status: **phase 1 is built** (local password accounts). Phase 2 (external
-identity providers, the operator command) is planned. The decision and its reasons
-are in `doc/adr/0006-accounts-and-login.md`.
+Status: **phases 1 and 2 are built** (local password accounts; external identity by
+OIDC device code and LDAP bind; the operator command). External identity is off until the
+operator sets `-idp-config` (`doc/driver/idp.md`). The decision and its reasons are in
+`doc/adr/0006-accounts-and-login.md`.
 
 **A MUD author does not write any of this.** The driver supplies the efuns, and the
 repo ships the rules below as `lib/std/accounts.lua` and `lib/std/login.lua`. The
@@ -47,8 +48,7 @@ return {
 This block equals `lib/config/accounts.lua`. The standard lib reads one table and
 each key has a default. `role_order` exists because Lua tables have no key order.
 The first character created on an empty database gets `first_account_role`; this is
-how the first admin exists. The operator command that names one is phase 2 and not
-built.
+how the first admin exists. The operator command (`grant`) can also name one.
 
 Built differently from the first sketch: roles are stored in the account record
 (`account/<id>.characters = {{name, role}}`), not in `player/<name>`;
@@ -92,7 +92,9 @@ master's `valid_*` hooks enforce it, as they do for `player/` and `state/`.
 ## Driver efuns
 
 Built (phase 1): `read_secret`, `hash_password`, `check_password`, `random_secret`,
-`digest`, `kick`, `peer_address`. Not built (phase 2): the `idp_*` family at the end.
+`digest`, `kick`, `peer_address`. Built (phase 2): `idp_providers`, `idp_begin`, `idp_wait`,
+`idp_password` and `operator_result`, at the end. Exact signatures and errors are in
+`efuns.md`.
 
 **`read_secret(id, prompt, obj, "method")`**: send `prompt`, ask the client not to
 echo (telnet `WILL ECHO`), and deliver the connection's *next line* to
@@ -133,27 +135,33 @@ It is personal data. A `valid_*` hook for it is an open question.
 Phase 2, external identity (provider names come from operator config, never from
 lib code, and secrets never reach the lib):
 
-- **`idp_begin(provider, obj, "method")`** starts a device-code sign-in. Calls
+- **`idp_providers()`** lists `{name, kind}` of the configured providers.
+- **`idp_begin(provider, id, obj, "method")`** starts a device-code sign-in. Calls
   `obj:method(info, err)` with `info = {url, code, expires_in, ticket}` to show
-  the player.
+  the player. `id` is the connection: the driver counts flows per address and cancels
+  them when it closes. (The first sketch had no `id`; it is needed for both.)
 - **`idp_wait(ticket, obj, "method")`** waits until the player finishes, then calls
   `obj:method(claims, err)`. `claims` is `{issuer, subject, name}` and is
   verified: signature, issuer, audience and expiry are checked by the driver.
   Errors are `denied`, `expired`, `timeout`, `unavailable`.
-- **`idp_password(provider, username, password, obj, "method")`** is an LDAP bind
+- **`idp_password(provider, id, username, password, obj, "method")`** is an LDAP bind
   to the configured directory. Calls `obj:method(claims, err)`.
-- All of these make network calls off the game loop, with a size limit and a time
-  limit, and log failures without the secrets.
+- All of these need `valid_idp(caller, provider)` (no hook means no), make network calls
+  off the game loop with a size limit and a time limit, and log failures without the
+  secrets. The lib never sees a token, a device code or a client secret.
 
 ## Applies
 
 - **`connect(self, id)` may return an object.** If it does, the driver sends that
   connection's `input(self, line)` and `disconnect(self)` to it and the master is
   no longer asked. If it returns nothing, today's behaviour stays.
-- **`operator(self, args)`** (phase 2): run by `driver operator ...` with no
-  listeners, to let a person with server access manage accounts. Returns text to
-  print. It is how a locked-out site owner gets back in, and how the first admin is
-  created.
+- **`operator(self, args)`**: run by `wheal [flags] operator ARG...` with no listeners,
+  to let a person with server access manage accounts. It returns text to print, or calls
+  `operator_result(text, ok)` later when it waits for hashing. It is how a locked-out site
+  owner gets back in, and how the first admin is created. **One command per run**, no shell.
+  Operator mode opens the store and the lib, and nothing else: no listener, no metrics page,
+  no outbound HTTP or IdP. It does not authenticate: shell and database access are the trust.
+  The result goes to standard output and never to the log.
 
 ## The lib's side (not the driver's)
 
@@ -213,6 +221,25 @@ accounts object, not to the login class. Replace them as fields of that object i
 
 Resets are rate-limited per admin.
 
+**External identity.** A provider login yields `{issuer, subject}`. The lib stores
+`identity/<issuer-key>/<digest(subject)> = {account}`, where `issuer-key` is the provider
+name, and `account.identities` lists `{provider, subject_digest}`. Accounts link **only** by
+`(provider, subject)`, never by e-mail or display name. The first sign-in with a provider
+name that is not yet linked creates a new account with no password (unless `external_signup`
+is false). To add a provider to an account you already have, sign in, then type `link @name`
+at the character menu. An identity belongs to one account. A refused or failed provider login gives the
+same text as an unknown user, and counts against the throttle like a wrong password.
+`idp_password` attempts are throttled per name and per address. An account made by a provider
+sign-in never gets `first_account_role`: use the operator `grant` for the first admin. Elevated
+characters still use the password.
+
+**Operator commands** (`std/accounts.lua`, `Accounts:operator`): `grant <login> <character>
+<role>` (creates the first admin), `reset <login>` (a temporary password, shown once, with
+`must_change` and an expiry), `unlock <login>`, `unlink <login|provider:subject> <provider>` and
+`list-admins`. Each writes an `audit/` entry with `by = "operator"`. A running server keeps
+stale sessions: after a reset or a grant, `kick` the account in game or restart. Do not run
+operator mode against a SQLite file a live server holds.
+
 **Admin lock.** `/lock <name> [reason]` and `/unlock <name>` need the permission
 `account.lock` and follow the same rank rule, target lookup (login name or
 character name), caller lookup and rate limit (`reset_limit` per `reset_window`,
@@ -242,7 +269,6 @@ every mode.
   example a wizard cannot use wizard powers to benefit the linked player character).
   That is a lib rule, but builders will ask for it.
 - Whether `peer_address` needs its own hook, since an address is personal data.
-- The shape of `operator(...)`: one command per run, or a small interactive shell.
 - Whether the check before an elevated character needs more override points than
   `greeting`, `say` and `check_password_text` (see `doc/lib/accounts.md`).
 - Which `argon2id` parameters to ship, and how they are configured.

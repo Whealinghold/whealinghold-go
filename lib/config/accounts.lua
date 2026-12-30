@@ -4,7 +4,10 @@
 -- See doc/lib/accounts.md for what each key does.
 return {
   multiplay = "characters",        -- "one" | "characters" | "any"
-  providers = { "local" },         -- login methods; only "local" exists so far
+  providers = { "local" },         -- login methods: "local", and names the operator set up with -idp-config
+                                   -- (an OIDC or LDAP provider, see doc/driver/idp.md). A name the driver
+                                   -- does not know is logged at boot and not offered.
+  external_signup = true,          -- a first sign-in through a provider creates an account
   roles = {                        -- role -> permissions
     player = {},
     wizard = { "build", "bug.manage" },

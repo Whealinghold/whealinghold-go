@@ -44,10 +44,11 @@ end
 
 function Login:greeting() self:say("{green}Welcome.{/}\n") end
 
--- Idle timeout: reset on every line.
-function Login:arm()
+-- Idle timeout: reset on every line. secs overrides it while we wait for a sign-in
+-- the player does on another device.
+function Login:arm(secs)
   if self.timer then remove_call_out(self.timer) end
-  self.timer = call_out(self, "timeout", self.svc:cfg().login_timeout)
+  self.timer = call_out(self, "timeout", secs or self.svc:cfg().login_timeout)
 end
 
 function Login:timeout()
@@ -90,7 +91,13 @@ end
 -- Account name
 
 function Login:prompt_account()
-  self:say("Account name, 'new' to register, or 'quit': ")
+  local svc, extra = self.svc, ""
+  for _, n in ipairs(svc:idp_list()) do extra = extra .. ", '@" .. n .. "' to sign in with " .. escape(n) end
+  if svc:local_enabled() then
+    self:say("Account name, 'new' to register" .. extra .. ", or 'quit': ")
+  else
+    self:say("Sign-in method" .. extra .. ", or 'quit': ")
+  end
   self.handler = "in_account"
 end
 
@@ -98,6 +105,12 @@ function Login:in_account(line)
   local name = line:lower():match("^%s*(.-)%s*$")
   if name == "quit" then return kick(self.id, "Goodbye.\n") end
   if not self.svc:providers() then return kick(self.id, "No login method is available.\n") end
+  local at = name:match("^@(%S+)$")
+  if at then return self:start_idp(at, false) end
+  if not self.svc:local_enabled() then
+    self:say("Use one of the sign-in methods offered.\n")
+    return self:prompt_account()
+  end
   if name == "new" then
     if not self.svc:ready() then
       self:say("The server is still starting. Try again in a moment.\n")
@@ -183,6 +196,10 @@ end
 Login.failed = cb(function(self)
   self:say(self.fail_text)
   if self.fails >= 3 then return kick(self.id, "Too many failed attempts.\n") end
+  if self.linking then
+    self.linking = nil
+    return self:menu()
+  end
   if self.mode == "elevated" then
     self.mode = nil
     return self:menu()
@@ -366,6 +383,7 @@ Login.modify_loaded = cb(function(self, _, acc, err)
   local ok, msg = pcall(mutate, acc)
   if not ok or msg == false then
     self:release_name()
+    self:release_ident()
     self:say((ok and "That is not allowed.\n") or "Something went wrong.\n")
     return self:menu()
   end
@@ -381,7 +399,7 @@ end)
 
 function Login:menu()
   local acc, cfg = self.account, self.svc:cfg()
-  self.mode = nil
+  self.mode, self.linking = nil, nil
   if #acc.characters == 0 then return self:ask_charname() end
   self:say("Your characters:\n")
   for i, ch in ipairs(acc.characters) do
@@ -396,6 +414,8 @@ function Login:in_menu(line)
   local want = line:lower():match("^%s*(.-)%s*$")
   local acc = self.account
   if want == "quit" then return kick(self.id, "Goodbye.\n") end
+  local link = want:match("^link%s+@(%S+)$")
+  if link then return self:start_idp(link, true) end
   if want == "new" then
     if #acc.characters >= self.svc:cfg().max_characters then
       self:say("You already have the most characters allowed.\n")
@@ -527,6 +547,164 @@ function Login:created_char()
   self:release_name()
   self:say("Character " .. ch.name .. " created.\n")
   self:play(ch)
+end
+
+------------------------------------------------------------------------------
+-- External identity: "@provider" at the account prompt signs in, and "link @provider"
+-- at the character menu adds a provider to the account you are in. The driver does the
+-- talking to the provider and hands back verified claims; we never see a token.
+
+-- Free the hold on the identity this connection reserved (the record is saved, or we gave up).
+function Login:release_ident()
+  if self.claims and self.idp then self.svc:release("i", self.idp .. "/" .. digest(self.claims.subject), self.id) end
+end
+
+function Login:idp_abort()
+  self.idp_ticket, self.linking, self.idp_user_name = nil, nil, nil
+  self:release_ident()
+  if self.account then return self:menu() end
+  self:prompt_account()
+end
+
+function Login:start_idp(name, linking)
+  local kind = self.svc:idp_set()[name]
+  if not kind or (linking and not self.account) then
+    self:say("No such sign-in method.\n")
+    return linking and self:menu() or self:prompt_account()
+  end
+  self.idp, self.linking, self.login_name = name, linking or nil, nil
+  local wait = self.svc:locked(nil, self.addr)
+  if wait > 0 then return self:fail(false, wait) end
+  if kind == "ldap" then
+    self:say("User name: ")
+    self.handler = "idp_user"
+    return
+  end
+  if not self:async(idp_begin, name, self.id, self, "idp_info") then self:idp_abort() end
+end
+
+-- The device-code sign-in began: show where to go, then wait for the player.
+Login.idp_info = cb(function(self, info, err)
+  if err or not info then return self:idp_failed(err) end
+  self:arm(info.expires_in + 30)
+  self:say("To sign in, open {yellow}" .. escape(info.url) .. "{/} and enter the code {yellow}" .. escape(info.code)
+    .. "{/}. Waiting up to " .. math.max(1, math.floor(info.expires_in / 60)) .. " minutes.\n")
+  self.idp_ticket = info.ticket
+  if not self:async(idp_wait, info.ticket, self, "idp_claims") then self:idp_abort() end
+end)
+
+function Login:idp_user(line)
+  local user = line:match("^%s*(.-)%s*$")
+  if user == "" or user:lower() == "quit" then return self:idp_abort() end
+  if #user > 64 or user:find("%c") then
+    self.login_name = nil
+    return self:fail(true)
+  end
+  self.idp_user_name = user
+  self:ask_secret("Password: ", "idp_got_password")
+end
+
+Login.idp_got_password = cb(function(self, _, line)
+  self:arm()
+  local user = self.idp_user_name
+  self.idp_user_name = nil
+  -- The throttle counts per directory and name, and per address (std/accounts.lua).
+  self.login_name = "ldap:" .. self.idp .. ":" .. user:lower():sub(1, 40)
+  local wait = self.svc:locked(self.login_name, self.addr)
+  if wait > 0 then return self:fail(false, wait) end
+  local pw = line:sub(1, 1024)
+  if pw == "" or pw:find("%z") then return self:fail(true) end -- an empty password is never sent to a directory
+  self.stamp, self.candidate = self.svc:tick(), nil
+  if not self:async(idp_password, self.idp, self.id, user, pw, self, "idp_claims") then self:idp_abort() end
+end)
+
+-- Something went wrong with the provider. "denied" looks like a wrong password.
+function Login:idp_failed(err)
+  if err == "denied" then return self:fail() end
+  if err == "expired" or err == "timeout" then
+    self:say("That sign-in took too long.\n")
+    return self:idp_abort()
+  end
+  self.idp_ticket, self.linking = nil, nil
+  self:unavailable()
+end
+
+Login.idp_claims = cb(function(self, claims, err)
+  self.idp_ticket = nil
+  if err or not claims then return self:idp_failed(err) end
+  self:arm() -- the long sign-in wait is over: back to the idle timeout
+  -- A directory check that passed ends that name's failure count, as a local login does.
+  if self.login_name then self.svc:succeeded(self.login_name, self.addr) end
+  self.claims = { subject = claims.subject, name = claims.name }
+  self.stamp = self.svc:tick()
+  if not self:async(self.svc.load_ext, self.svc, self, self.idp, claims.subject, "ext_found") then self:idp_abort() end
+end)
+
+Login.ext_found = cb(function(self, _, data, err)
+  if err then return self:idp_failed("unavailable") end
+  local linked = data and data.account
+  if self.linking then
+    if linked then
+      self:say(linked == self.account.id and "That sign-in is already linked to your account.\n" or "That sign-in belongs to another account.\n")
+      return self:idp_abort()
+    end
+    if not self.svc:reserve("i", self.idp .. "/" .. digest(self.claims.subject), self.id) then
+      self:say("That sign-in is being linked right now. Try again.\n")
+      return self:idp_abort()
+    end
+    return self:modify(function(acc)
+      acc.identities = acc.identities or {}
+      for _, i in ipairs(acc.identities) do
+        if i.provider == self.idp and i.subject == digest(self.claims.subject) then return false end
+      end
+      acc.identities[#acc.identities + 1] = { provider = self.idp, subject = digest(self.claims.subject) }
+    end, "link_done")
+  end
+  if linked then
+    if not self:async(self.svc.load_account, self.svc, self, linked, "ext_account") then self:idp_abort() end
+    return
+  end
+  if not self.svc:cfg().external_signup then
+    self:say("No account is linked to that sign-in. Ask an administrator.\n")
+    return self:idp_abort()
+  end
+  if not self.svc:reserve("i", self.idp .. "/" .. digest(self.claims.subject), self.id) then
+    self:say("That sign-in is being used right now. Try again.\n")
+    return self:idp_abort()
+  end
+  local acc, msg = self.svc:create_ext_account(self, self.idp, self.claims)
+  if not acc then
+    self:say(msg .. "\n")
+    return self:idp_abort()
+  end
+  self.account, self.fails = acc, 0
+  self:release_ident()
+  self:say("Account created.\n")
+  self:menu()
+end)
+
+-- The account the identity points to.
+Login.ext_account = cb(function(self, _, acc, err)
+  if err then return self:idp_failed("unavailable") end
+  if not acc or self.svc:reset_since(acc.id, self.stamp) then return self:fail(false) end
+  if acc.locked or self.svc:lock_since(acc.id, self.stamp) then
+    self:say("This account is locked. Ask an administrator.\n")
+    return self:idp_abort()
+  end
+  self.account, self.fails = acc, 0
+  self:menu()
+end)
+
+-- The account now lists the identity: write the identity record.
+function Login:link_done()
+  self.linking = nil
+  self:release_ident()
+  if not pcall(self.svc.link_ext, self.svc, self, self.account, self.idp, self.claims.subject) then
+    self:say("The server is busy. Try again in a moment.\n")
+  else
+    self:say("Linked.\n")
+  end
+  self:menu()
 end
 
 ------------------------------------------------------------------------------

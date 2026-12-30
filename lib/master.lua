@@ -135,6 +135,14 @@ Master.valid_list = function(_, caller, prefix)
   return true
 end
 
+-- External identity: only the login class may start a provider sign-in. No hook would mean no.
+Master.valid_idp = function(_, caller, _) return caller == "std/login.lua" end
+
+-- `wheal operator ARG...` (doc/contracts/accounts.md): manage accounts with no players online.
+function Master:operator(args)
+  return self.accounts:operator(args)
+end
+
 function Master:input(id, line)
   local p = self.players[id]
   if not p then return end

@@ -1,6 +1,6 @@
 # ADR 0006: Accounts, characters and login
 
-Status: accepted. Phase 1 is built; phase 2 is not. The contract is `doc/contracts/accounts.md`.
+Status: accepted. Phases 1 and 2 are built (plain OAuth2 without an ID token is not). The contract is `doc/contracts/accounts.md`.
 
 ## Context
 

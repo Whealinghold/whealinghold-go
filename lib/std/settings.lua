@@ -7,6 +7,7 @@ local Settings = {}
 local DEFAULTS = {
   multiplay = "characters",
   providers = { "local" },
+  external_signup = true,
   roles = {
     player = {},
     wizard = { "build", "bug.manage" },

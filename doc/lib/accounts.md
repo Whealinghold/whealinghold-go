@@ -118,6 +118,15 @@ until `/unlock`. Both commands write an `audit/` entry (`lock`, `unlock`).
   password cannot be reset. Your role is read from the lib's own record of who is
   playing, not from anything you type.
 
+## External identity and the operator command
+
+List provider names in `providers` in `lib/config/accounts.lua` (the driver side is in
+`driver/idp.md`). A player types `@name` at the first prompt to sign in with that provider, and
+`link @name` at the character menu to add it to an account. A first sign-in makes a new account
+(unless `external_signup = false`) with no staff role. Identities link by `(provider, subject)`
+only. `wheal operator grant|reset|unlock|unlink|list-admins` runs the same lib with no players;
+see `driver/idp.md` for its flags and cautions.
+
 ## Where data lives
 
 All of `account/`, `identity/`, `name/` and `audit/` belong to

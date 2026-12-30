@@ -88,11 +88,47 @@ end
 -- nil until we know whether any account exists.
 function Accounts:ready() return self.any ~= nil end
 
-function Accounts:providers()
+-- Does the config offer password accounts?
+function Accounts:local_enabled()
   for _, p in ipairs(settings().providers) do
     if p == "local" then return true end
   end
   return false
+end
+
+-- Is any way to log in on offer?
+function Accounts:providers()
+  return self:local_enabled() or next(self:idp_set()) ~= nil
+end
+
+-- The external providers the config names and the driver has (idp_providers). A name
+-- the driver does not know is logged and not offered.
+-- Read on first use, not at boot: the settings file may run builder code, and the world is not up yet.
+function Accounts:idp_set()
+  if not self.idps then self:idp_boot() end
+  return self.idps
+end
+
+function Accounts:idp_list()
+  self:idp_set()
+  return self.idp_order
+end
+
+function Accounts:idp_boot()
+  self.idps, self.idp_order = {}, {}
+  local have = {}
+  local ok, list = pcall(idp_providers)
+  for _, p in ipairs(ok and type(list) == "table" and list or {}) do have[p.name] = p.kind end
+  for _, name in ipairs(settings().providers) do
+    if name ~= "local" then
+      if type(name) == "string" and have[name] then
+        self.idps[name] = have[name]
+        self.idp_order[#self.idp_order + 1] = name
+      else
+        log("accounts: provider '" .. tostring(name) .. "' is not set up in the driver (-idp-config); not offered")
+      end
+    end
+  end
 end
 
 ------------------------------------------------------------------------------
@@ -127,8 +163,10 @@ function Accounts:reserve(kind, name, id)
   return true
 end
 
-function Accounts:release(kind, name)
-  self.reserved[kind .. ":" .. name] = nil
+-- id (optional): free the hold only if that connection holds it.
+function Accounts:release(kind, name, id)
+  local k = kind .. ":" .. name
+  if id == nil or self.reserved[k] == id then self.reserved[k] = nil end
 end
 
 -- A connection is gone or finished: free everything it held.
@@ -564,6 +602,294 @@ function Accounts:_r_commit(_, acc, err)
   kick_account(svc, acc.id, "\n{yellow}An administrator reset this account's password.{/}\n")
   finish(self, "Password reset for account '" .. acc.login .. "'. Temporary password (shown once): "
     .. self.temp .. "\nIt works for " .. math.floor(cfg.reset_ttl / 3600) .. " hours. The player must choose a new one at login.\n")
+end
+
+------------------------------------------------------------------------------
+-- External identity (doc/contracts/accounts.md): identity/<provider>/<digest(subject)>
+-- holds {account = id}. Accounts link by (provider, subject) only, never by name or e-mail.
+-- An unlinked identity is saved as {unlinked = true}, since keys cannot be deleted.
+
+local function ext_key(provider, subject) return "identity/" .. provider .. "/" .. digest(subject) end
+
+function Accounts:load_ext(who, provider, subject, method)
+  served(self, who)
+  if not self:idp_set()[provider] or type(subject) ~= "string" then error("unknown provider", 2) end
+  restore_object(ext_key(provider, subject), who, method)
+end
+
+-- Record that the (loaded, saved) account owns this identity. The caller has reserved
+-- the identity ("i" in reserve) and has just read that nothing owns it.
+function Accounts:link_ext(who, acc, provider, subject)
+  served(self, who)
+  if acc.id ~= who.account.id or not self:idp_set()[provider] then error("wrong account", 2) end
+  save_object(ext_key(provider, subject), { account = acc.id })
+end
+
+-- A first sign-in with no linked account makes one with no password. It never gets
+-- first_account_role: whoever the provider lets in must not become the first admin;
+-- use the operator command "grant" for that. Returns the record, or nil and a message.
+function Accounts:create_ext_account(who, provider, claims)
+  served(self, who)
+  if not self:idp_set()[provider] then error("unknown provider", 2) end
+  local d = digest(claims.subject)
+  local acc = {
+    id = random_secret(12), login = (provider .. "-" .. d:sub(1, 12)):sub(1, 40), created = time(),
+    must_change = false, characters = {}, identities = { { provider = provider, subject = d } },
+  }
+  local ok = pcall(function()
+    save_object("account/" .. acc.id, acc)
+    save_object(ext_key(provider, claims.subject), { account = acc.id })
+  end)
+  if not ok then return nil, "The server is busy. Try again in a moment." end
+  self.any = true
+  return acc
+end
+
+------------------------------------------------------------------------------
+-- Operator commands: `wheal operator <command> ARG...` (doc/contracts/accounts.md).
+-- One command per run, no players. The master hands args to Accounts:operator, which
+-- returns text at once or calls operator_result when it is done. Nothing here is ever
+-- logged with a password. Every change writes an audit/ entry with by = "operator".
+
+local OPERATOR_USAGE = [[
+Commands:
+  grant <login> <character> <role>   add a character with a role; makes the account (with a temporary password) if it has none
+  reset <login>                      new temporary password for a password account
+  unlock <login>                     undo /lock
+  unlink <login|provider:subject> <provider>   remove an external identity
+  list-admins                        accounts with a character that may reset passwords
+]]
+
+local function op_done(self, text, ok)
+  self.finished = true
+  operator_result(text, ok ~= false)
+end
+
+local function op_busy(self) return op_done(self, "The database is busy. Nothing was changed.", false) end
+
+-- Read several keys; then self[after](self, got) with got[key] = data or false.
+function Accounts:op_fetch(keys, after)
+  self.got, self.want, self.after = {}, #keys, after
+  for _, k in ipairs(keys) do
+    if not pcall(restore_object, k, self, "_op_got") then return op_busy(self) end
+  end
+end
+
+function Accounts:_op_got(key, data, err)
+  if err then return op_busy(self) end
+  self.got[key], self.want = data or false, self.want - 1
+  if self.want == 0 then self[self.after](self, self.got) end
+end
+
+function Accounts:operator(args)
+  if object_maker(self) ~= "master.lua" then error("not the accounts service", 2) end
+  local cmd = args[1]
+  local handler = ({ grant = "op_grant", reset = "op_reset", unlock = "op_unlock", unlink = "op_unlink",
+    ["list-admins"] = "op_list" })[cmd]
+  if not handler then return operator_result("Unknown command.\n" .. OPERATOR_USAGE, false) end
+  local req = clone_object("std/accounts") -- one request object receives the async results
+  req.svc, req.args, req.cfg = self, args, settings()
+  self.live[req] = true
+  -- A handler returns text only to refuse (bad arguments, busy); otherwise the answer
+  -- arrives later through operator_result, when the reads, hashing and saves are done.
+  local text = req[handler](req)
+  if text then
+    self.live[req] = nil
+    operator_result(text, false)
+  end
+end
+
+-- Save the account and an audit entry, then finish.
+local function op_commit(self, kind, acc, extra, text, more)
+  local now = time()
+  local ok = pcall(function()
+    save_object("account/" .. acc.id, acc)
+    for k, v in pairs(more or {}) do save_object(k, v) end
+    save_object("audit/" .. now .. "-" .. random_secret(8), {
+      kind = kind, by = "operator", account = acc.id, login = acc.login, time = now, detail = extra })
+  end)
+  if not ok then return op_busy(self) end
+  op_done(self, text, true)
+end
+
+local function op_login_arg(self, i)
+  local login = (self.args[i] or ""):lower()
+  if self.svc:check_login_name(login) then return nil, "That is not a valid login name.\n" end
+  return login
+end
+
+-- Find an account by local login, or by provider:subject. Calls self[after](acc) via fetch.
+function Accounts:op_find(target, after)
+  self.found_after = after
+  local key
+  local prov, subject = target:match("^([a-z0-9_-]+):(.+)$")
+  if prov then key = "identity/" .. prov .. "/" .. digest(subject) else key = "identity/local/" .. digest(target:lower()) end
+  self:op_fetch({ key }, "_op_found_ident")
+end
+
+function Accounts:_op_found_ident(got)
+  local _, ident = next(got)
+  if not ident or not ident.account then return op_done(self, "No such account.\n", false) end
+  self:op_fetch({ "account/" .. ident.account }, "_op_found_acct")
+end
+
+function Accounts:_op_found_acct(got)
+  local _, acc = next(got)
+  if not acc then return op_done(self, "No such account.\n", false) end
+  self[self.found_after](self, acc)
+end
+
+local function temp_password_text(self, acc, what)
+  return what .. " for account '" .. acc.login .. "'. Temporary password (shown once): " .. self.temp .. "\nIt works for "
+    .. math.floor(self.cfg.reset_ttl / 3600) .. " hours; the player must choose a new one at login. A server that is running keeps old sessions: kick the account or restart it.\n"
+end
+
+function Accounts:op_reset()
+  local login, bad = op_login_arg(self, 2)
+  if not login then return bad end
+  self.target = login
+  self:op_find(login, "_op_reset_have")
+end
+
+function Accounts:_op_reset_have(acc)
+  if not acc.hash then return op_done(self, "That account has no local password. Use grant, or unlink then sign in again.\n", false) end
+  self.acc, self.temp = acc, random_secret(8)
+  if not pcall(hash_password, self.temp, self, "_op_reset_hashed") then op_busy(self) end
+end
+
+function Accounts:_op_reset_hashed(hash, err)
+  if err then return op_done(self, "Could not hash the password. Nothing was changed.\n", false) end
+  local acc = self.acc
+  acc.hash, acc.must_change, acc.expires, acc.reset_by = hash, true, time() + self.cfg.reset_ttl, "operator"
+  op_commit(self, "reset", acc, nil, temp_password_text(self, acc, "Password reset"))
+end
+
+function Accounts:op_unlock()
+  local login, bad = op_login_arg(self, 2)
+  if not login then return bad end
+  self:op_find(login, "_op_unlock_have")
+end
+
+function Accounts:_op_unlock_have(acc)
+  if not acc.locked then return op_done(self, "That account is not locked.\n", false) end
+  acc.locked, acc.locked_by, acc.locked_at, acc.locked_reason = nil, nil, nil, nil
+  op_commit(self, "unlock", acc, nil, "Unlocked account '" .. acc.login .. "'.\n")
+end
+
+function Accounts:op_unlink()
+  local target, provider = self.args[2], self.args[3]
+  if not target or not provider or provider == "local" or #target > 120 or not provider:match("^[a-z0-9_-]+$") then
+    return "Usage: unlink <login|provider:subject> <provider>\n"
+  end
+  if not target:find(":", 1, true) then
+    local login, bad = op_login_arg(self, 2)
+    if not login then return bad end
+    target = login
+  end
+  self.provider = provider
+  self:op_find(target, "_op_unlink_have")
+end
+
+function Accounts:_op_unlink_have(acc)
+  local keep, tombs, removed = {}, {}, false
+  for _, ident in ipairs(acc.identities or {}) do
+    if ident.provider == self.provider and ident.subject then
+      removed = true
+      tombs["identity/" .. ident.provider .. "/" .. ident.subject] = { unlinked = true }
+    else
+      keep[#keep + 1] = ident
+    end
+  end
+  if not removed then return op_done(self, "That account has no such identity.\n", false) end
+  if #keep == 0 and not acc.hash then
+    return op_done(self, "That is the account's only way in. Give it a password first (grant), then unlink.\n", false)
+  end
+  acc.identities = keep
+  op_commit(self, "unlink", acc, self.provider, "Unlinked " .. self.provider .. " from account '" .. acc.login .. "'.\n", tombs)
+end
+
+function Accounts:op_grant()
+  local login, bad = op_login_arg(self, 2)
+  if not login then return bad end
+  local char, role = (self.args[3] or ""):lower(), self.args[4] or ""
+  if self.svc:check_char_name(char) then return "That is not a valid character name.\n" end
+  if not self.cfg.rank[role] then return "Unknown role. Roles: " .. table.concat(self.cfg.role_order, ", ") .. "\n" end
+  self.login, self.char, self.role = login, char, role
+  self:op_fetch({ "identity/local/" .. digest(login), "name/" .. char }, "_op_grant_read")
+end
+
+function Accounts:_op_grant_read(got)
+  local ident, name = got["identity/local/" .. digest(self.login)], got["name/" .. self.char]
+  if ident and ident.account then
+    if name and name.account ~= ident.account then return op_done(self, "That character name belongs to another account.\n", false) end
+    return self:op_fetch({ "account/" .. ident.account }, "_op_grant_have")
+  end
+  if name then return op_done(self, "That character name is taken.\n", false) end
+  self.temp = random_secret(8)
+  if not pcall(hash_password, self.temp, self, "_op_grant_hashed") then op_busy(self) end
+end
+
+function Accounts:_op_grant_have(got)
+  local _, acc = next(got)
+  if not acc then return op_done(self, "The account record is missing.\n", false) end
+  local more = {}
+  for _, ch in ipairs(acc.characters) do
+    if ch.name == self.char then ch.role, more = self.role, nil end
+  end
+  if more then
+    if #acc.characters >= self.cfg.max_characters then return op_done(self, "That account has the most characters allowed.\n", false) end
+    acc.characters[#acc.characters + 1] = { name = self.char, role = self.role }
+    more = { ["name/" .. self.char] = { account = acc.id } }
+  end
+  op_commit(self, "grant", acc, self.char .. ":" .. self.role, "Granted " .. self.role .. " to " .. self.char .. " on account '" .. acc.login .. "'.\n", more)
+end
+
+function Accounts:_op_grant_hashed(hash, err)
+  if err then return op_done(self, "Could not hash the password. Nothing was changed.\n", false) end
+  local acc = {
+    id = random_secret(12), login = self.login, created = time(), hash = hash, must_change = true,
+    expires = time() + self.cfg.reset_ttl, reset_by = "operator", identities = { { provider = "local" } },
+    characters = { { name = self.char, role = self.role } },
+  }
+  local more = { ["identity/local/" .. digest(self.login)] = { account = acc.id }, ["name/" .. self.char] = { account = acc.id } }
+  op_commit(self, "grant", acc, self.char .. ":" .. self.role, temp_password_text(self, acc, "Created account and granted " .. self.role .. " to " .. self.char), more)
+end
+
+local ADMIN_SCAN = 2000 -- accounts read by list-admins
+
+function Accounts:op_list()
+  if not pcall(list_objects, "account/", self, "_op_list_keys") then return "The database is busy.\n" end
+end
+
+function Accounts:_op_list_keys(_, keys, err)
+  if err or not keys then return op_busy(self) end
+  self.keys, self.at, self.lines = keys, 1, {}
+  if #keys > ADMIN_SCAN then self.lines[1] = "(only the first " .. ADMIN_SCAN .. " accounts were read)" end
+  self:_op_list_next()
+end
+
+function Accounts:_op_list_next()
+  local batch = {}
+  for i = self.at, math.min(self.at + 19, #self.keys, ADMIN_SCAN) do batch[#batch + 1] = self.keys[i] end
+  self.at = self.at + 20
+  if #batch == 0 then
+    table.sort(self.lines)
+    return op_done(self, (#self.lines > 0 and table.concat(self.lines, "\n") or "No admin accounts.") .. "\n", true)
+  end
+  self:op_fetch(batch, "_op_list_got")
+end
+
+function Accounts:_op_list_got(got)
+  for _, acc in pairs(got) do
+    if acc then
+      for _, ch in ipairs(acc.characters or {}) do
+        if self.svc:can(self.cfg, ch.role, "account.reset") then
+          self.lines[#self.lines + 1] = (acc.login or "?") .. "  " .. ch.name .. " (" .. ch.role .. ")" .. (acc.locked and "  LOCKED" or "")
+        end
+      end
+    end
+  end
+  self:_op_list_next()
 end
 
 return Accounts
