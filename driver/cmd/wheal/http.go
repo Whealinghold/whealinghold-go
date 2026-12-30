@@ -39,7 +39,7 @@ func newHTTP(cfg config.Config, set *metrics.Set) (*httpx.Client, error) {
 				set.HTTPRejectConc.Add(1)
 			}
 		},
-		OnCall: func(host string, denied bool, status int, failed bool) {
+		OnCall: func(host string, denied bool, status int, _ bool) {
 			class := "error"
 			switch {
 			case denied:

@@ -120,7 +120,7 @@ func (l *LibMetrics) write(w io.Writer) {
 		for _, lb := range labels {
 			s, frag := l.series[n][lb], ""
 			if lb != "" {
-				frag = fmt.Sprintf(`label="%s"`, esc(lb))
+				frag = `label="` + esc(lb) + `"`
 			}
 			if s.h != nil {
 				s.h.Write(w, full, frag)

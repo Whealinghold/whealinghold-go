@@ -78,7 +78,7 @@ func labelFrag(names []string, key string) string {
 	return b.String()
 }
 
-func (v *Vec) write(w io.Writer, name string, extra ...[2]any) {
+func (v *Vec) write(w io.Writer, name string) {
 	v.mu.Lock()
 	keys := make([]string, 0, len(v.m))
 	vals := map[string]int64{}
@@ -120,19 +120,4 @@ func (v *HistVec) Observe(val string, d time.Duration) {
 	}
 	v.mu.Unlock()
 	h.Observe(d)
-}
-
-func (v *HistVec) write(w io.Writer, name string) {
-	v.mu.Lock()
-	keys := make([]string, 0, len(v.m))
-	hs := map[string]*hist.H{}
-	for k, h := range v.m {
-		keys = append(keys, k)
-		hs[k] = h
-	}
-	v.mu.Unlock()
-	sort.Strings(keys)
-	for _, k := range keys {
-		hs[k].Write(w, name, fmt.Sprintf(`%s="%s"`, v.label, esc(k)))
-	}
 }

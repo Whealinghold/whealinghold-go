@@ -171,7 +171,7 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 	emit := func(ctx context.Context, events chan<- Event, ev Event) bool { return emitM(conn.m, ctx, events, ev) }
 	if tc, ok := c.(*tls.Conn); ok { // handshake here, so a failure is counted instead of looking like a read error
 		_ = tc.SetDeadline(time.Now().Add(tlsHandshakeWait))
-		if err := tc.Handshake(); err != nil {
+		if err := tc.HandshakeContext(ctx); err != nil {
 			if conn.m != nil {
 				conn.m.TLSFails.Add(1)
 			}
