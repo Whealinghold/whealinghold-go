@@ -68,6 +68,10 @@ Full rules in `driver/output.md` (ADR 0004).
   `{visual}...{/visual}`. If the content carries information, add a spoken
   version in `{reader}...{/reader}`.
 - **Model replies are untrusted.** Ask a model through `lode/daemons/llm.lua` (`doc/lib/llm.md`): it escapes the reply and falls back to fixed text. A reply never decides a rule or a permission.
+- **Boxes:** `lode/util/box.lua`. `Box.draw(text, {title, width, style})` or
+  `Box.draw_for(id, text, opts)` (sized to the client's window). Styles are
+  `single`, `double` and `ascii`. The border is `{visual}` and the title has a
+  spoken twin, so do not draw boxes by hand. Escape player text first.
 - Never use colour as the only carrier of meaning, and do not redraw output in
   place. Output only appends.
 

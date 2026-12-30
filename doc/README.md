@@ -32,6 +32,7 @@ doc/
     accounts.md          the standard accounts lib: settings, /quit, /reset, override points
     bugs.md              /bug /typo /idea and /bugs: wizard and operator guide (built)
     traits.md            traits (`uses`) and the persistent-state trait
+    box.md               bordered boxes with a title (lode/util/box.lua)
     prefs.md             player preferences: Prefs, /pref, the prompt template
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
