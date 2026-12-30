@@ -13,6 +13,7 @@
 -- a character's first load reads it once to move it into their preferences.
 local traits = load_object("lode/std/traits")
 local Prefs = load_object("lode/util/prefs")
+local Theme = load_object("lode/util/theme")
 local Prompt = {}
 
 function Prompt:state_id() return self.owner end
@@ -65,7 +66,7 @@ function Prompt.hook(Master)
     local p = self.players[id]
     if p then
       local function say(text) send(id, text .. "\n") end
-      if Prompt.command(p, line, say) or Prefs.command(p, line, say) then return Prompt.show(id, p) end
+      if Prompt.command(p, line, say) or Prefs.command(p, line, say) or Theme.command(p, line, say, self.accounts) then return Prompt.show(id, p) end
     end
     input(self, id, line)
     p = self.players[id]

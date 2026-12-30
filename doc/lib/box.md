@@ -27,6 +27,13 @@ A client with UTF-8 sees:
   window. `opts.width` (default from the game config) is the most it uses. A
   client that sent no size gets `opts.width`.
 
+## Player colours
+
+`Box.draw_for(id, ...)` uses the player's own `box_border` colour (`/colour`,
+`doc/lib/theme.md`) when they or their preset set one, and the game default
+otherwise. A `border` in `opts` always wins. `Box.draw` has no player and keeps
+the game default.
+
 ## Options
 
 | Option | Meaning | Default |

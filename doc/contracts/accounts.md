@@ -62,6 +62,10 @@ old connection); `login_timeout` is an idle timeout; `/reset` writes
 - An **account** is one login. It has linked **identities** and a list of
   **characters**.
 - A **character** is a game object with a unique lower-case name.
+- The accounts service can list the other characters of the account a live
+  connection plays (`Accounts:siblings(id)`, names only). The list is taken when
+  the character enters the world. Lib features that move settings between
+  characters (`/colour copy`) accept only a name from it.
 - An **identity** is `(provider, subject)`. Providers: `local` (a password hash held
   in the account) and, in phase 2, the operator-configured external ones.
 - A **role** (player, wizard, admin, ...) is lib policy and belongs to a

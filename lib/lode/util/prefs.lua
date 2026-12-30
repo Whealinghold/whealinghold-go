@@ -7,6 +7,7 @@
 --   Prefs.field("hp", function(player) return player.hp end)   -- a prompt field: {hp}
 --
 -- Types: "bool" (on/off), "int" (min, max), "enum" (values), "text" (max, printable ASCII).
+-- `hidden = true` keeps an option out of the /pref list (it has its own command, e.g. /colour).
 -- Game defaults come from game/config/prefs.lua over lode/defaults/prefs.lua. Register options
 -- and fields from your master's create; a reload of this file clears them. doc/lib/prefs.md.
 local Config = load_object("lode/util/config")
@@ -14,6 +15,7 @@ local Prefs = {}
 
 local defs, order, fields = {}, {}, {}
 local stores = setmetatable({}, { __mode = "k" }) -- player -> prefstore clone
+local byid = setmetatable({}, { __mode = "v" })     -- connection id -> player, while they have a store
 
 local BOOL = { on = true, yes = true, ["true"] = true, ["1"] = true,
   off = false, no = false, ["false"] = false, ["0"] = false }
@@ -128,15 +130,20 @@ function Prefs.store(p, ready)
     s = clone_object("lode/util/prefstore")
     s.owner = p:name()
     stores[p] = s
+    if p.id then byid[p.id] = p end
     s:restore()
   end
   if ready then s:when_ready(ready) end
   return s
 end
 
+-- The player on connection id who has preferences loaded, or nil (a login screen has none).
+function Prefs.player(id) return byid[id] end
+
 function Prefs.release(p)
   local s = stores[p]
   stores[p] = nil
+  if p.id and byid[p.id] == p then byid[p.id] = nil end
   if s then pcall(destruct, s) end
 end
 
@@ -182,7 +189,9 @@ function Prefs.command(p, line, say)
   end
   if arg == "" then
     local lines = {}
-    for _, n in ipairs(order) do lines[#lines + 1] = one(n) end
+    for _, n in ipairs(order) do
+      if not defs[n].hidden then lines[#lines + 1] = one(n) end -- hidden: has its own command
+    end
     say(table.concat(lines, "\n") .. "\nUse /pref <name> <value> to change one, or /pref reset <name>.")
     return true
   end

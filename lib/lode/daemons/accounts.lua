@@ -417,10 +417,22 @@ function Accounts:attach(who, ch)
     kick(old, "\n{yellow}You logged in again from another connection; this one is closed.{/}\n")
     tell(id, "{yellow}You took over " .. ch.name .. " from your other connection.{/}\n")
   end
-  self.sessions[id] = { account = who.account.id, name = ch.name, role = ch.role }
+  local names = {}
+  for _, c in ipairs(who.account.characters or {}) do names[#names + 1] = c.name end
+  self.sessions[id] = { account = who.account.id, name = ch.name, role = ch.role, characters = names }
   self.online[ch.name] = id
   self.master:enter(id, ch.name, ch.role)
   return true
+end
+
+-- The names of the other characters on the account of the player on connection id (empty if
+-- none, or if the connection is not playing). For features that move settings between them.
+function Accounts:siblings(id)
+  local s, out = self.sessions[id], {}
+  for _, n in ipairs(s and s.characters or {}) do
+    if n ~= s.name then out[#out + 1] = n end
+  end
+  return out
 end
 
 -- The master calls this when a playing connection goes away.

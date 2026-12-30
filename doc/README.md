@@ -34,6 +34,7 @@ doc/
     traits.md            traits (`uses`) and the persistent-state trait
     box.md               bordered boxes with a title (lode/util/box.lua)
     prefs.md             player preferences: Prefs, /pref, the prompt template
+    theme.md             colour roles, presets and /colour
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md

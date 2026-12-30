@@ -2,6 +2,7 @@
 --   local Box = load_object("lode/util/box")
 --   send(id, Box.draw("Line one\nLine two", {title = "Notice", width = 40}))
 --   send(id, Box.draw_for(id, text, {border = {"#ff5533", "#3355ff"}}))  -- fits the window
+-- Box.draw_for also uses the player's own border colour when they set one (doc/lib/theme.md).
 -- opts: title (plain text), width (whole box, borders included), style ("single", "double"
 -- or "ascii") and border (a colour, a gradient, or false). A key you leave out comes from the
 -- game's default: game/config/box.lua over lode/defaults/box.lua. `text` is markup, so escape
@@ -107,6 +108,8 @@ end
 function Box.draw_for(id, text, opts)
   local o = {}
   for k, v in pairs(opts or {}) do o[k] = v end
+  -- The player's own border colour (their /colour box_border or preset), unless the caller chose one.
+  if o.border == nil then o.border = load_object("lode/util/theme").border_for(id) end
   local most = o.width or Config.get("box").width
   local w = tonumber(get_option(id, "width")) or 0
   o.width = w > 0 and math.min(w, most) or most

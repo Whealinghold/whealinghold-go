@@ -120,6 +120,8 @@ end
 -- the title and the exits line (travel in brief mode; doc/lib/objects.md). Never blank-line padded.
 function Room:describe(viewer, opts)
   local Text = load_object("lode/util/text")
+  local Theme = load_object("lode/util/theme") -- the viewer's colours (doc/lib/theme.md)
+  local function paint(role, text) return Theme.paint(viewer, role, text) end
   local title = escape(self:short())
   local dirs = {}
   for d in pairs(self.exits or {}) do dirs[#dirs + 1] = d end
@@ -128,19 +130,24 @@ function Room:describe(viewer, opts)
   if #dirs == 0 then
     exits = "There are no obvious exits."
   else
-    exits = "{visual}Exits: {cyan}" .. table.concat(dirs, "{/}, {cyan}") .. "{/}{/visual}"
+    local shown = {}
+    for i, d in ipairs(dirs) do shown[i] = paint("exits", d) end
+    exits = "{visual}Exits: " .. table.concat(shown, ", ") .. "{/visual}"
       .. "{reader}" .. (#dirs == 1 and "One exit: " or "Exits: ") .. Text.list(dirs) .. ".{/reader}"
   end
   if opts and opts.brief then
-    return "{visual}{bold}" .. title .. "{/}{/visual}{reader}" .. title .. ".{/reader}\n" .. exits .. "\n"
+    return "{visual}" .. paint("room_title", title) .. "{/visual}{reader}" .. title .. ".{/reader}\n" .. exits .. "\n"
   end
   local t = {
-    "{visual}{bold}" .. title .. "{/}{/visual}{reader}You are in " .. title .. ".{/reader}",
-    self:long(),
+    "{visual}" .. paint("room_title", title) .. "{/visual}{reader}You are in " .. title .. ".{/reader}",
+    paint("room_desc", self:long()),
     exits,
   }
   for _, o in ipairs(all_inventory(self)) do
-    if o ~= viewer then t[#t + 1] = escape(o:short()) .. (o.is_living and " is here." or " lies here.") end
+    if o ~= viewer then
+      local role = o.is_npc and "room_npcs" or o.is_player and "room_players" or "room_items"
+      t[#t + 1] = paint(role, escape(o:short()) .. (o.is_living and " is here." or " lies here."))
+    end
   end
   return table.concat(t, "\n") .. "\n"
 end

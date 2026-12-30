@@ -1,7 +1,13 @@
 -- One character's saved preferences (made by lode/util/prefs.lua). The state is
 -- { v = { name = value }, migrated = true }; a value that is absent means "use the default".
 local traits = load_object("lode/std/traits")
+local Persistent = load_object("lode/std/persistent")
 local Store = {}
+
+-- A store with `readonly` set reads another character's values (/colour copy) and never writes.
+function Store:save()
+  if not self.readonly then return Persistent.save(self) end
+end
 
 function Store:state_id() return self.owner end
 
@@ -59,12 +65,12 @@ function Store:finish()
 end
 
 function Store:on_restore(found)
-  if found and self:state().migrated then return self:finish() end
+  if self.readonly or (found and self:state().migrated) then return self:finish() end
   local old = clone_object("lode/cmds/prompt")
   old.owner, old.target = self.owner, self
   old:restore()
 end
 
-traits.uses(Store, load_object("lode/std/persistent"))
+traits.uses(Store, Persistent)
 
 return Store

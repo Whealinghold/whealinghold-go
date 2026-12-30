@@ -18,6 +18,9 @@ a separate command and a separate saved field for each option.
   (as before). It sends the prompt line, routes `/prompt` and `/pref`, and
   releases the store when the player leaves.
 - `lode/defaults/prefs.lua` and `game/config/prefs.lua`: game defaults.
+- `Prefs.define(name, { hidden = true, ... })` keeps an option out of the
+  `/pref` list. Colours use it (`doc/lib/theme.md`). `Prefs.player(id)` gives
+  the player on a connection who has preferences loaded.
 
 ## Order of values
 
