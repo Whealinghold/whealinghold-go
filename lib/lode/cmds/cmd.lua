@@ -102,6 +102,7 @@ function Cmd.run(master, who, line, early)
   if cmd.rank > (rank[who.role] or 1) and not granted then
     -- A slash verb above your role is refused, not said aloud. A plain word is chat.
     if verb:sub(1, 1) ~= "/" then return false end
+    pcall(metric_count, "command_denied", 1, cmd.name)
     who:show("You may not do that.\n")
     return true
   end

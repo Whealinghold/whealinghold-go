@@ -3,12 +3,15 @@ package luart
 import (
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/quodlex/lexlegis-go"
 	"github.com/quodlex/lexlegis-go/gen"
 	lua "github.com/yuin/gopher-lua"
+
+	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 )
 
 // CommandRoleLaw: the real lode/cmds/cmd.lua and command.lua with the six shipped roles. Each role
@@ -174,5 +177,68 @@ func TestCommandRoleLaw(t *testing.T) {
 	t.Logf("command role law: %+v", *stats)
 	if stats.ran < 20 || stats.chat < 20 || stats.refused < 5 || stats.byPerm < 5 {
 		t.Errorf("the law did not reach every outcome: %+v", *stats)
+	}
+}
+
+// cmdMetricHost records the lib's metrics (the efuns metric_count and the others).
+type cmdMetricHost struct {
+	*recorder
+	m map[string]float64
+}
+
+func (h *cmdMetricHost) Metric(kind, name, label string, v float64) error {
+	if kind == "gauge" {
+		h.m[name+"/"+label] = v
+	} else {
+		h.m[name+"/"+label] += v
+	}
+	return nil
+}
+
+// Every command that runs is counted by name and by role, and a refused slash command is counted
+// as denied; a word that is chat, or a command above the role, counts nothing.
+func TestCommandMetrics(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range cmdRoleFiles() {
+		write(t, dir, name, src)
+	}
+	h := &cmdMetricHost{recorder: &recorder{sent: map[vm.ConnID]string{}}, m: map[string]float64{}}
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	probe := mustClone(t, rt, "t/probe")
+	for _, step := range []struct{ role, line string }{
+		{"wizard", "p_player"}, {"wizard", "A_PLAYER"}, {"wizard", "p_wizard"}, // three runs
+		{"player", "p_wizard"},    // chat: counts nothing
+		{"player", "/s_wizard"},   // refused
+		{"moderator", "/s_admin"}, // refused
+		{"player", "hello there"}, // chat
+		{"admin", "/s_player"},    // run, as the slash verb
+		{"player", "pperm"},       // above the role, no permission: chat
+		{"moderator", "pperm"},    // above the role, but bug.manage grants it: runs
+	} {
+		if _, err := call(rt, probe, "run", rt.master, lua.LString(step.role), lua.LString(step.line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]float64{
+		"command/p_player": 2, "command/p_wizard": 1, "command/s_player": 1, "command/pperm": 1,
+		"command_role/wizard": 3, "command_role/admin": 1, "command_role/moderator": 1,
+		"command_denied/s_wizard": 1, "command_denied/s_admin": 1,
+	}
+	for k, v := range want {
+		if h.m[k] != v {
+			t.Errorf("metric %s = %v, want %v", k, h.m[k], v)
+		}
+	}
+	for k := range h.m {
+		if _, ok := want[k]; !ok && strings.HasPrefix(k, "command") {
+			t.Errorf("unexpected metric %s = %v", k, h.m[k])
+		}
 	}
 }

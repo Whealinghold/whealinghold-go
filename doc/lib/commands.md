@@ -82,10 +82,17 @@ The order of the parts after `first` is free (`with` may come before `at`).
 
 ## What the ancestor does
 
-`Command:invoke` runs for every command. It counts the run in the metric
-`command` (label: the file name), writes a log line for audited commands
-(who and which command, never the arguments), and calls `run`. Add anything
-that all commands need there, not in each file. `Command:said` and
+`Command:invoke` runs for every command, so every command that runs is tracked
+in one place. It counts the run in `wheal_lib_command` (label: the file name,
+so an alias counts with its command) and in `wheal_lib_command_role` (label:
+the role of the player). `Cmd.run` counts a slash command refused to a lower
+role in `wheal_lib_command_denied`. A plain word above your role is chat and
+counts nothing here. The driver already times every apply, so a slow or failing
+command shows in its apply metrics. A command above the lowest role also writes
+a log line (who and which command, never the arguments); set `audit` to change
+that. Labels are fixed small sets: a name and a role, never a player. Add
+anything else that all commands need in `invoke`, not in each file.
+`Command:said` and
 `Command:carried` are small helpers for commands that act on what you carry.
 
 ## Rules
