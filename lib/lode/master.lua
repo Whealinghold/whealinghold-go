@@ -201,6 +201,8 @@ function Master:input(id, line)
   if target or line == "/reset" then return self.accounts:reset(id, target) end
   local lock, why = line:match("^/lock%s+(%S+)%s*(.*)$")
   if lock or line == "/lock" then return self.accounts:lock(id, lock, why ~= "" and why or nil) end
+  local who, role = line:match("^/promote%s+(%S+)%s*(.*)$")
+  if who or line == "/promote" then return self.accounts:promote(id, who, role) end
   local unlock = line:match("^/unlock%s+(%S+)%s*$")
   if unlock or line == "/unlock" then return self.accounts:unlock(id, unlock) end
   if self.bugs:command(id, line) then return end -- /bug /typo /idea /bugs

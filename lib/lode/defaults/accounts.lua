@@ -11,16 +11,20 @@ return {
   external_signup = true,          -- a first sign-in through a provider creates an account
   roles = {                        -- role -> permissions
     player = {},
+    moderator = { "bug.manage", "account.lock" },
     wizard = { "build", "bug.manage" },
-    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
+    arch_wizard = { "build", "bug.manage", "bug.admin" },
+    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    site_owner = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
-  role_order = { "player", "wizard", "admin" }, -- lowest rank first
+  -- lowest rank first. Only a site_owner may change roles (/promote, "role.set").
+  role_order = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },
   password_min = 10,
   max_characters = 5,
-  elevated_roles = { "admin" },    -- choosing one of these asks for the password again
+  elevated_roles = {},             -- roles that ask for the password again when chosen; none by default
   reset_ttl = 86400,               -- seconds a temporary password stays valid
   login_timeout = 120,             -- seconds without input before an unfinished login is closed
-  first_account_role = "admin",    -- role of the first character on an empty database
+  first_account_role = "site_owner", -- role of the first character on an empty database; everyone after is a player
   max_failures = 5,                -- failed logins per account name before a lockout
   lockout_seconds = 300,           -- length of a lockout, and the window failures are counted in
   reset_limit = 5,                 -- /reset uses per admin character ...

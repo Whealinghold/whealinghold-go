@@ -14,12 +14,14 @@ and the driver side is in `doc/contracts/accounts.md`.
    message, after a short delay.
 4. Pick a character by number or name, or type `new`. The first character of an
    account is named at once: the lib asks for the name.
-5. In the game: `/quit` leaves. `/reset`, `/lock` and `/unlock` are for admins (below).
+5. In the game: `/quit` leaves. `/reset`, `/lock` and `/unlock` are for staff, and `/promote` is
+   for the site owner (below).
 
 The first account created on an empty database gets `first_account_role`
-(default `admin`) for its first character. Nobody else gets a role this way. Until
-the lib has checked whether any account exists (a moment after start), `new` says
-to try again.
+(default `site_owner`) for its first character: whoever registers first on a new
+game owns the site. Everyone after that is a `player`. Nobody else gets a role this
+way. Until the lib has checked whether any account exists (a moment after start),
+`new` says to try again. Only the site owner can change roles (see "Roles").
 
 ## Settings (`lib/game/config/accounts.lua` over `lib/lode/defaults/accounts.lua`)
 
@@ -30,17 +32,17 @@ A game key replaces the whole shipped value (give a full list for `providers`, n
 |---|---|---|
 | `multiplay` | `"characters"` | `"one"`: one connection per account (a second character is refused and its connection closed). `"characters"` and `"any"`: one account may play several characters at once. In every mode, logging in again as a character that is already online closes the old connection. |
 | `providers` | `{"local"}` | Login methods. Only `"local"` (password) exists. Without it nobody can log in. |
-| `roles` | player, wizard (`build`), admin (`build`, `account.reset`, `account.lock`, `role.set`) | Role name to its permissions. |
-| `role_order` | `{"player","wizard","admin"}` | Roles from lowest rank to highest. Lua tables have no order, so the order is its own list. The first role is what new characters get. Roles missing from it come last, fewest permissions first. |
+| `roles` | The six roles in "Roles" | Role name to its permissions. |
+| `role_order` | `{"player","moderator","wizard","arch_wizard","admin","site_owner"}` | Roles from lowest rank to highest. Lua tables have no order, so the order is its own list. The first role is what new characters get. Roles missing from it come last, fewest permissions first. |
 | `password_min` | `10` | Shortest password (never below 8). Maximum is 200. |
 | `max_characters` | `5` | Characters per account. |
-| `elevated_roles` | `{"admin"}` | Choosing an existing character with one of these roles asks for the password again. |
+| `elevated_roles` | `{}` | Roles that ask for the password again when a character is chosen, after the player has already logged in. Off by default; a game that wants it lists the roles, for example `{"admin","site_owner"}`. |
 | `reset_ttl` | `86400` | Seconds an admin's temporary password works. |
 | `login_timeout` | `120` | Seconds without input before an unfinished login is closed. |
-| `first_account_role` | `"admin"` | Role of the first character on an empty database. |
+| `first_account_role` | `"site_owner"` | Role of the first character on an empty database. A game whose own `roles` has no such role gives it the top role of `role_order`. |
 | `max_failures` | `5` | Failed logins for one account name before it is locked. |
 | `lockout_seconds` | `300` | Length of a lockout, and the window failures are counted in. |
-| `reset_limit`, `reset_window` | `5`, `3600` | One admin character may use `/reset`, `/lock` and `/unlock` (together) this many times per window. |
+| `reset_limit`, `reset_window` | `5`, `3600` | One admin character may use `/reset`, `/lock`, `/unlock` and `/promote` (together) this many times per window. |
 | `staff_roles` | `{}` | Roles that make an account "staff". An account is staff if any of its characters has one of these roles. `{}` means every role above the lowest one in `role_order`. |
 | `staff_lockout` | `"normal"` | How failed logins lock a staff account. `"normal"`: like every account. `"off"`: failures never lock the name. `"address"`: failures lock only the address they came from. Any other value means `"normal"`. See "Locking staff accounts". |
 | `reserved_names` | `new quit system guest` | Not allowed as character names. |
@@ -48,9 +50,8 @@ A game key replaces the whole shipped value (give a full list for `providers`, n
 Failed logins are counted per account name (existing or not) and per address (four
 times `max_failures`, because addresses are shared). Replies to a failure are
 delayed up to 10 seconds with `call_out`; after three failures on one connection it
-is closed. `permissions` are plain strings. `account.reset` and `account.lock` are
-checked by the standard lib today; `build` and `role.set` are for your own code and
-later work.
+is closed. `permissions` are plain strings. `account.reset`, `account.lock`, `role.set`, `build`, `bug.manage` and `bug.admin` are
+checked by the standard lib today.
 
 The failure table is not a fixed size. When it holds more than 2000 entries the lib
 removes every entry that is old and not locked. So its size is about the number of
@@ -105,9 +106,78 @@ to find which names exist. A login that read the account before the lock was sav
 is refused too. The lock is in the record, so it survives a restart, and it lasts
 until `/unlock`. Both commands write an `audit/` entry (`lock`, `unlock`).
 
+## Roles
+
+Six roles ship, lowest rank first. Each character has one. A role is a set of
+permissions; the table is in `lode/defaults/accounts.lua`.
+
+| Role | Permissions | For |
+|---|---|---|
+| `player` | none | Everyone who registers after the first account. |
+| `moderator` | `bug.manage`, `account.lock` | Handles players and reports; cannot build. |
+| `wizard` | `build`, `bug.manage` | Builds areas. |
+| `arch_wizard` | `build`, `bug.manage`, `bug.admin` | Leads the builders. |
+| `admin` | the above, `account.reset`, `account.lock` | Runs accounts. Cannot change roles. |
+| `site_owner` | all of these, and `role.set` | The first account. The only role that may use `/promote`. |
+
+In text a role is written with a space (`arch wizard`, `site owner`), and `/promote`
+accepts a space, `-` or `_`.
+
+### Defining your own roles
+
+Roles are configuration. Put them in `lib/game/config/accounts.lua`, which is laid
+over the shipped file. Roles you do not set keep their shipped value, but a key you
+set replaces the whole shipped value, so give the full `roles` table and a matching
+`role_order`:
+
+```lua
+return {
+  roles = {
+    player  = {},
+    helper  = { "bug.manage" },
+    builder = { "build", "bug.manage" },
+    admin   = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    owner   = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
+  },
+  role_order = { "player", "helper", "builder", "admin", "owner" }, -- lowest rank first
+  first_account_role = "owner",
+}
+```
+
+- Always set `role_order` with `roles`. Without it the roles are ranked by how many
+  permissions they have, which is rarely what you mean. Rank matters: `/reset` and
+  `/lock` only work on accounts whose characters you outrank.
+- The first role in `role_order` is what every new character gets.
+- Someone must be able to change roles: give `role.set` to one role, and make it
+  `first_account_role` so the first account gets it.
+- A `first_account_role` that is not in `roles` gives the first account the top role.
+- Run `update("game/config/accounts")` or restart. A character that is playing keeps
+  its old role until it logs in again.
+- Removing a role that characters already have leaves them with an unknown role, which
+  has no permissions and the lowest rank. `/promote` them to a role that exists.
+
+### Changing a role
+
+`/promote <character> <role>` sets a character to any role: up, down, or to
+`site_owner`. Rules:
+
+- the caller's character needs `role.set` (only `site_owner` has it);
+- the target is a character name, not a login name;
+- nobody can change their own role, so the last site owner cannot lock the site by
+  accident (the operator `grant` command recovers a site with no owner);
+- there is no outrank rule: the site owner may set any level;
+- it shares the `/reset` rate limit, and writes an `audit/` entry of kind `role` with
+  `character`, `role` and `previous`;
+- the role is read when a character is chosen, so a character that is playing is
+  closed with a message and gets the new role at its next login.
+
+Choosing a character does not ask for the password again: the player proved it at
+login. A game that wants a second check for some roles lists them in `elevated_roles`.
+
 ## Commands
 
 - `/quit`: close your connection.
+- `/promote <character> <role>`: see "Changing a role".
 - `/lock <name> [reason]` and `/unlock <name>`: see "Locking an account by hand".
 - `/reset <login name or character name>`: needs a character whose role has
   `account.reset`, and a role that outranks every character on the target account.

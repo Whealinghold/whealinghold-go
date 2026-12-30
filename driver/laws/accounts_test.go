@@ -297,9 +297,12 @@ func (c accCfg) timeout() time.Duration {
 var accTally struct{ takeovers, joins, leaves, refusals, timeouts atomic.Int64 }
 
 var accDefaultCfg = accCfg{
-	order:    []string{"player", "wizard", "admin"},
-	perms:    map[string][]string{"admin": {"build", "account.reset", "role.set"}, "wizard": {"build"}},
-	elevated: []string{"admin"}, first: "admin", maxFail: 5, lockout: 300, resetMax: 5, maxChars: 5,
+	order: []string{"player", "moderator", "wizard", "arch_wizard", "admin", "site_owner"},
+	perms: map[string][]string{
+		"site_owner": {"build", "account.reset", "account.lock", "role.set"}, "admin": {"build", "account.reset", "account.lock"},
+		"arch_wizard": {"build"}, "wizard": {"build"}, "moderator": {"account.lock"},
+	},
+	first: "site_owner", maxFail: 5, lockout: 300, resetMax: 5, maxChars: 5,
 }
 
 // A MUD where every ordinary character may /reset, so equal and higher ranks matter.
@@ -311,6 +314,7 @@ var accRankCfg = accCfg{
   roles = { wizard = { "account.reset" }, admin = { "account.reset", "role.set" } },
   role_order = { "wizard", "admin" },
   max_failures = 3, lockout_seconds = 120, reset_limit = 3, max_characters = 2,
+  elevated_roles = { "admin" },
 }`,
 }
 

@@ -444,15 +444,21 @@ function Accounts:left(id)
 end
 
 ------------------------------------------------------------------------------------------------------------------------------------------------------
--- Admin actions: /reset, /lock and /unlock <login name or character name>
+-- Admin actions: /reset, /lock and /unlock <login name or character name>, and
+-- /promote <character> <role> (the "role" action: a character name only).
 -- They share one request flow and one rate limit (reset_limit per reset_window).
 
-local PERMISSION = { reset = "account.reset", lock = "account.lock", unlock = "account.lock" }
+local PERMISSION = { reset = "account.reset", lock = "account.lock", unlock = "account.lock", role = "role.set" }
 local USAGE = {
   reset = "Usage: /reset <account login name or character name>\n",
   lock = "Usage: /lock <account login name or character name> [reason]\n",
   unlock = "Usage: /unlock <account login name or character name>\n",
+  role = "Usage: /promote <character> <role>\n",
 }
+
+-- "Arch Wizard", "arch-wizard" and "arch_wizard" all name the role arch_wizard.
+local function role_key(text) return (text:lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%s-]+", "_")) end
+local function role_label(role) return (role:gsub("_", " ")) end
 local REASON_MAX = 100
 
 local function finish(self, msg)
@@ -471,6 +477,17 @@ function Accounts:admin_action(id, action, target, reason)
   if not target then return tell(id, USAGE[action]) end
   target = target:lower()
   if #target > 40 or not target:match("^[a-z0-9_-]+$") then return tell(id, "No such account or character.\n") end
+  local new_role
+  if action == "role" then
+    new_role = role_key(reason or "")
+    if new_role == "" then return tell(id, USAGE[action]) end
+    if not cfg.rank[new_role] then
+      local names = {}
+      for _, r in ipairs(cfg.role_order) do names[#names + 1] = role_label(r) end
+      return tell(id, "Unknown role. Roles: " .. escape(table.concat(names, ", ")) .. ".\n")
+    end
+    if target == s.name then return tell(id, "You cannot change your own role.\n") end
+  end
 
   local recent = {}
   for _, t in ipairs(self.resets[s.name] or {}) do
@@ -479,7 +496,7 @@ function Accounts:admin_action(id, action, target, reason)
   if #recent >= cfg.reset_limit then
     self.resets[s.name] = recent
     return tell(id, (action == "reset" and "You have reset too many accounts recently."
-      or "You have used /reset, /lock and /unlock too many times recently.") .. " Try again later.\n")
+      or "You have used /reset, /lock, /unlock and /promote too many times recently.") .. " Try again later.\n")
   end
   recent[#recent + 1] = now
   self.resets[s.name] = recent
@@ -487,7 +504,8 @@ function Accounts:admin_action(id, action, target, reason)
   local req = clone_object("lode/daemons/accounts")
   req.svc, req.target, req.action = self, target, action
   -- Keep the reason short and free of control characters; it is escaped when shown.
-  req.reason = reason and reason:gsub("%c", " "):sub(1, REASON_MAX) or nil
+  req.reason = reason and action ~= "role" and reason:gsub("%c", " "):sub(1, REASON_MAX) or nil
+  req.new_role = new_role
   req.admin = { id = id, name = s.name, role = s.role, account = s.account }
   self.live[req] = true
   if not pcall(restore_object, "name/" .. target, req, "_r_name") then
@@ -498,6 +516,7 @@ end
 function Accounts:reset(id, target) return self:admin_action(id, "reset", target) end
 function Accounts:lock(id, target, reason) return self:admin_action(id, "lock", target, reason) end
 function Accounts:unlock(id, target) return self:admin_action(id, "unlock", target) end
+function Accounts:promote(id, target, role) return self:admin_action(id, "role", target, role) end
 
 local NOPE = "No such account or character.\n"
 local BUSY = "That did not work. Try again in a moment.\n"
@@ -505,6 +524,7 @@ local BUSY = "That did not work. Try again in a moment.\n"
 function Accounts:_r_name(_, data, err)
   if err then return finish(self, BUSY) end
   if data then return self:_r_load(data.account) end
+  if self.action == "role" then return finish(self, NOPE) end -- a character name, never a login name
   if not pcall(restore_object, "identity/local/" .. digest(self.target), self, "_r_ident") then finish(self, BUSY) end
 end
 
@@ -530,6 +550,10 @@ function Accounts:_r_refuse(cfg, acc)
     return "That account has no local password, so a password reset does not apply to it.\n"
   end
   if self.action == "lock" and acc.id == s.account then return "You cannot lock your own account.\n" end
+  if self.action == "role" then
+    if self.target == s.name then return "You cannot change your own role.\n" end
+    return nil -- role.set is the top of the ladder: no outrank rule, any level may be set
+  end
   if (cfg.rank[s.role] or 0) <= highest(cfg, acc) then
     return "Your role does not outrank every character on that account.\n"
   end
@@ -576,15 +600,33 @@ function Accounts:_r_flag(acc, now)
   return "Unlocked account '" .. acc.login .. "'.\n"
 end
 
+-- Set the role of the character self.target. Returns the message for the admin, or nil and
+-- a reason nothing changed, and the old role.
+function Accounts:_r_setrole(acc)
+  for _, ch in ipairs(acc.characters or {}) do
+    if ch.name == self.target then
+      if ch.role == self.new_role then return nil, ch.name .. " is already " .. role_label(ch.role) .. ".\n" end
+      local old = ch.role
+      ch.role = self.new_role
+      return ch.name .. " is now " .. role_label(self.new_role) .. " (was " .. role_label(old) .. ").\n", nil, old
+    end
+  end
+  return nil, NOPE
+end
+
 function Accounts:_r_commit(_, acc, err)
   if err or not acc then return finish(self, BUSY) end
   local cfg, now = settings(), time()
   local msg = self:_r_refuse(cfg, acc)
   if msg then return finish(self, msg ~= "" and msg or nil) end
-  local done
+  local done, old_role
   if self.action == "reset" then
     acc.hash, acc.must_change = self.new_hash, true
     acc.expires, acc.reset_by = now + cfg.reset_ttl, self.admin.name
+  elseif self.action == "role" then
+    local nothing
+    done, nothing, old_role = self:_r_setrole(acc)
+    if nothing then return finish(self, nothing) end
   else
     local nothing
     done, nothing = self:_r_flag(acc, now)
@@ -596,12 +638,21 @@ function Accounts:_r_commit(_, acc, err)
       kind = self.action, by = self.admin.name, by_account = self.admin.account,
       account = acc.id, login = acc.login, time = now,
       reason = self.action == "lock" and self.reason or nil,
+      character = self.action == "role" and self.target or nil,
+      role = self.action == "role" and self.new_role or nil, previous = old_role,
     })
   end)
   if not ok then return finish(self, BUSY) end
   log("accounts: " .. self.admin.name .. " did " .. self.action .. " on account " .. acc.id)
 
   local svc = self.svc
+  if self.action == "role" then
+    -- The role is read when a character is chosen, so a character that is playing now keeps the
+    -- old one until it logs in again: close that connection so the change applies at once.
+    local sid = svc.online[self.target]
+    if sid then kick(sid, "\n{yellow}Your role changed to " .. role_label(self.new_role) .. ". Please log in again.{/}\n") end
+    return finish(self, done)
+  end
   if self.action == "lock" then
     svc.lock_seq = svc.lock_seq or {}
     svc.lock_seq[acc.id] = svc:tick()

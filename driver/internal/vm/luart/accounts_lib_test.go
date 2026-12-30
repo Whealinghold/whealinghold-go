@@ -391,12 +391,12 @@ func (w *world) auditKinds() int {
 
 // ---------------------------------------------------------------------------
 
-func TestFirstAccountIsAdmin(t *testing.T) {
+func TestFirstAccountIsSiteOwner(t *testing.T) {
 	w := newWorld(t, "", nil)
 	w.register(1, "alice", "alice")
 	w.register(2, "bobby", "bobby")
-	if got := w.role("alice", "alice"); got != "admin" {
-		t.Errorf("first account: role %q, want admin", got)
+	if got := w.role("alice", "alice"); got != "site_owner" {
+		t.Errorf("first account: role %q, want site_owner", got)
 	}
 	if got := w.role("bobby", "bobby"); got != "player" {
 		t.Errorf("second account: role %q, want player", got)
@@ -569,7 +569,7 @@ func TestLockoutIsPerName(t *testing.T) {
 }
 
 func TestCharacterCreationAndRace(t *testing.T) {
-	w := newWorld(t, "", nil)
+	w := newWorld(t, `elevated_roles = { "site_owner" },`, nil)
 	w.register(1, "alice", "alice")
 	w.drop(1)
 	w.register(2, "carol", "carol")
@@ -725,7 +725,7 @@ func TestSameCharacterKicksTheOldConnection(t *testing.T) {
 }
 
 func TestElevatedRoleAsksAgain(t *testing.T) {
-	w := newWorld(t, "", nil)
+	w := newWorld(t, `elevated_roles = { "site_owner" },`, nil)
 	w.register(1, "alice", "alice")
 	w.drop(1)
 	w.connect(2)

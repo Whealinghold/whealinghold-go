@@ -10,16 +10,19 @@ local DEFAULTS = {
   external_signup = true,
   roles = {
     player = {},
+    moderator = { "bug.manage", "account.lock" },
     wizard = { "build", "bug.manage" },
-    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
+    arch_wizard = { "build", "bug.manage", "bug.admin" },
+    admin = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    site_owner = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
-  role_order = { "player", "wizard", "admin" },
+  role_order = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },
   password_min = 10,
   max_characters = 5,
-  elevated_roles = { "admin" },
+  elevated_roles = {},
   reset_ttl = 86400,
   login_timeout = 120,
-  first_account_role = "admin",
+  first_account_role = "site_owner",
   max_failures = 5,
   lockout_seconds = 300,
   reset_limit = 5,
@@ -80,7 +83,8 @@ function Settings.get()
     for i = 2, #order do cfg.staff[order[i]] = true end
   end
   if not LOCKOUT[cfg.staff_lockout] then cfg.staff_lockout = DEFAULTS.staff_lockout end
-  if not cfg.rank[cfg.first_account_role] then cfg.first_account_role = cfg.default_role end
+  -- A game with its own role table may not have site_owner: its first account then gets its top role.
+  if not cfg.rank[cfg.first_account_role] then cfg.first_account_role = order[#order] end
   return cfg
 end
 

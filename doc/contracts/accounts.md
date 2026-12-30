@@ -24,18 +24,21 @@ return {
                                 -- "any": no limit (the same character still kicks the old one)
   providers    = { "local" },   -- login choices, in order; names other than "local"
                                 -- must exist in the driver's config
-  roles = {                     -- role -> what it may do
+  roles = {                     -- role -> what it may do (the full table is in the defaults file)
     player = {},
-    wizard = { "build" },
-    admin  = { "build", "account.reset", "account.lock", "role.set" },
+    moderator   = { "bug.manage", "account.lock" },
+    wizard      = { "build", "bug.manage" },
+    arch_wizard = { "build", "bug.manage", "bug.admin" },
+    admin       = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock" },
+    site_owner  = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
   },
-  role_order   = { "player", "wizard", "admin" },  -- lowest rank first
+  role_order   = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },  -- lowest rank first
   password_min    = 10,
   max_characters  = 5,
-  elevated_roles  = { "admin" },  -- roles that need a recent login to be chosen
+  elevated_roles  = {},           -- roles that ask for the password again when chosen (off by default)
   reset_ttl       = 86400,        -- seconds a temporary password stays valid
   login_timeout   = 120,          -- seconds to finish logging in
-  first_account_role = "admin",   -- role of the first character on an empty database
+  first_account_role = "site_owner", -- role of the first character on an empty database
   max_failures    = 5,            -- failed logins per name before a lockout
   lockout_seconds = 300,          -- length of a lockout
   reset_limit     = 5,            -- /reset uses per admin character ...
@@ -49,7 +52,9 @@ return {
 This block equals `lib/lode/defaults/accounts.lua`. The standard lib reads one table and
 each key has a default. `role_order` exists because Lua tables have no key order.
 The first character created on an empty database gets `first_account_role`; this is
-how the first admin exists. The operator command (`grant`) can also name one.
+how the first site owner exists. Every later account gets the lowest role. The operator
+command (`grant`) can also name one. If a game's `roles` has no `first_account_role`, the
+first character gets the top role of `role_order`.
 
 Built differently from the first sketch: roles are stored in the account record
 (`account/<id>.characters = {{name, role}}`), not in `player/<name>`;
@@ -90,7 +95,7 @@ master's `valid_*` hooks enforce it, as they do for `player/` and `state/`.
 | `identity/<provider>/<digest>` | the account id for an identity. `digest` is `digest(subject)` because subjects hold characters a key cannot |
 | `name/<name>` | the account id that owns a character name (uniqueness) |
 | `player/<name>` | the character itself (existing), including its `role` |
-| `audit/<time>-<n>` | who did what to whom. Fields `kind`, `by`, `by_account`, `account`, `login`, `time`. `kind` is `reset`, `lock` (also `reason`) or `unlock`; role changes are not built. |
+| `audit/<time>-<n>` | who did what to whom. Fields `kind`, `by`, `by_account`, `account`, `login`, `time`. `kind` is `reset`, `lock` (also `reason`), `unlock`, or `role` (also `character`, `role`, `previous`). |
 
 `<id>` is `random_secret(12)`, so it is lower-case hex and valid in a key.
 
@@ -245,6 +250,15 @@ characters still use the password.
 stale sessions: after a reset or a grant, `kick` the account in game or restart. Do not run
 operator mode against a SQLite file a live server holds.
 
+**Role changes.** `/promote <character> <role>` needs `role.set` (only `site_owner` by default).
+The target is a character name found through `name/<name>`, never a login name. The role
+(spaces, `-` and `_` are the same) must exist in `roles`. The caller cannot change their own
+character, and there is no outrank rule: `role.set` is the top of the ladder, so it may set
+any level, including `site_owner`. The caller is found from the lib's own session table, as for
+`/reset`, and the request is checked again against the fresh account record. The change is
+saved with an `audit/` entry, shares the `/reset` rate limit, and closes the target's
+connection if the character is playing, so the new role applies at its next login.
+
 **Admin lock.** `/lock <name> [reason]` and `/unlock <name>` need the permission
 `account.lock` and follow the same rank rule, target lookup (login name or
 character name), caller lookup and rate limit (`reset_limit` per `reset_window`,
@@ -268,7 +282,7 @@ every mode.
 
 ## Open questions
 
-- Whether changing a character's role needs a second admin, or only the audit
+- Whether changing a character's role needs a second site owner, or only the audit
   entry.
 - Whether a person's player and wizard characters should be linked in the game (for
   example a wizard cannot use wizard powers to benefit the linked player character).

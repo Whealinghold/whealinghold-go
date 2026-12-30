@@ -215,7 +215,7 @@ func TestIdPLinkAndOneAccountPerIdentity(t *testing.T) {
 	// Signing in with the linked identity reaches alice's account.
 	w.connect(4)
 	w.line(4, "@corp")
-	w.expect(4, "alice (admin)")
+	w.expect(4, "alice (site_owner)")
 }
 
 func TestIdPLDAP(t *testing.T) {
@@ -329,8 +329,7 @@ func TestOperatorGrantMakesFirstAdminAndRecovers(t *testing.T) {
 	w.pass(1, pw)
 	w.pass(1, pw)
 	w.line(1, "boss")
-	w.pass(1, pw)
-	w.expect(1, "you are boss")
+	w.expect(1, "you are boss") // no second password: elevated_roles is empty by default
 	w.drop(1)
 
 	// Locked out: lock, then the operator unlocks and resets.
