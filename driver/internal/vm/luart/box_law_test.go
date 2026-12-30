@@ -152,7 +152,7 @@ func (l *BoxLaw) check(seed, nwords int, title, style, width, border any) {
 	r := rand.New(rand.NewSource(int64(seed)))
 	var b strings.Builder
 	hasBrace := false
-	for i := 0; i < nwords; i++ {
+	for range nwords {
 		switch r.Intn(8) {
 		case 0:
 			b.WriteString("\n")
