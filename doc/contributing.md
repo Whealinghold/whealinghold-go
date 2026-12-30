@@ -37,21 +37,9 @@ the tools are broken), and say why in the pull request. CI runs the same checks.
 - No attribution lines: no `Co-Authored-By` trailer for a tool, no "Generated
   with" line, no session links, in commits or pull request text.
 
-## Codacy
-
-CI sends the Go coverage of `go test` to Codacy (the `test` job in `.github/workflows/ci.yml`).
-Setup, once per repository:
-
-1. In Codacy, add the repository (this turns on its static analysis and the pull request checks).
-2. Copy the repository's project token (Codacy: Settings, Integrations, Repository API tokens).
-3. Add it to GitHub as the Actions secret `CODACY_PROJECT_TOKEN`.
-
-Without the secret the step is skipped, so forks and fresh clones still pass. The coverage file
-`coverage.out` is not committed.
-
 ## Docs
 
 `doc/contracts/` is the source of truth; change the contract first, then the
 code. See `doc/README.md`.
 
-Read receipt: VUAJ4T6R
+Read receipt: VUNT5QU9
