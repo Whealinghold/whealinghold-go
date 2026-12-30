@@ -292,6 +292,20 @@ for _, name in ipairs(list_text("game/help/player")) do ... end
 -- "magic.md", ...
 ```
 
+## `list_programs(dir)`
+
+The program names in `dir` (a lib path with no trailing slash): the regular
+`.lua` files directly in it, without the extension, as a sorted array. Each
+name joined to `dir` is a path `load_object` takes. A missing directory gives an
+empty array. Only regular files are listed, so a symlink out of the lib is
+skipped. At most 1000 names come back. Errors: a bad `dir` (`..`, an empty
+element). It reveals what `has_program` would, so it needs no hook.
+
+```lua
+for _, name in ipairs(list_programs("lode/cmds/players")) do ... end
+-- "drop", "get", "look", ...
+```
+
 ## `destruct(obj)`
 
 Destroy an object. Returns `true`, or `false` if `obj` is not a live object or is

@@ -141,6 +141,11 @@ function read_text(path) end
 ---@return string[]
 function list_text(dir) end
 
+---Program names (no `.lua`) of the files directly in `dir`, sorted. Empty if there is no such directory.
+---@param dir string
+---@return string[]
+function list_programs(dir) end
+
 ---Destroy an object: runs `remove()`, moves its contents out, then wipes it.
 ---@param obj Obj
 ---@return boolean

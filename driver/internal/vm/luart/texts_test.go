@@ -18,6 +18,8 @@ const textProbe = `local P = {}
 function P:read(p) local t, why = read_text(p); return tostring(t) .. "|" .. tostring(why) end
 function P:readerr(p) local ok = pcall(read_text, p); return tostring(ok) end
 function P:list(d) return table.concat(list_text(d), ",") end
+function P:progs(d) return table.concat(list_programs(d), ",") end
+function P:progserr(d) local ok = pcall(list_programs, d); return tostring(ok) end
 function P:listerr(d) local ok = pcall(list_text, d); return tostring(ok) end
 function P:screen(n) return load_object("lode/util/texts").screen(n, "FALLBACK") end
 function P:find(k, n) local t, root = load_object("lode/util/texts").find(k, n); return tostring(t) .. "|" .. tostring(root) end
@@ -83,6 +85,28 @@ func TestReadTextEfun(t *testing.T) {
 	}
 	if got := ask(t, rt, p, "listerr", "../x"); got != "false" {
 		t.Errorf("list_text(../x) should raise")
+	}
+}
+
+func TestListProgramsEfun(t *testing.T) {
+	rt, p, dir := textRT(t, map[string]string{
+		"game/c/b.lua": "return {}", "game/c/a.lua": "return {}", "game/c/n.txt": "x", "game/c/.lua": "return {}",
+		"game/c/sub/z.lua": "return {}",
+	})
+	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "game/c/out.lua")); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(t, rt, p, "progs", "game/c"); got != "a,b" { // sorted, no extension, no text, no subdirectory, no symlink out
+		t.Errorf("list_programs = %q", got)
+	}
+	if got := ask(t, rt, p, "progs", "/game/c"); got != "a,b" {
+		t.Errorf("list_programs with a leading slash = %q", got)
+	}
+	if got := ask(t, rt, p, "progs", "game/none"); got != "" {
+		t.Errorf("missing dir should be empty, got %q", got)
+	}
+	if got := ask(t, rt, p, "progserr", "../x"); got != "false" {
+		t.Errorf("list_programs(../x) should raise")
 	}
 }
 

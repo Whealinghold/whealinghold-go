@@ -412,6 +412,22 @@ func (r *Runtime) registerObjectEfuns(efuns map[string]lua.LGFunction) {
 		ls.Push(out)
 		return 1
 	}
+	// list_programs(dir): the .lua files directly in dir, without the extension.
+	efuns["list_programs"] = func(ls *lua.LState) int {
+		dir := strings.TrimPrefix(ls.CheckString(1), "/")
+		if !fs.ValidPath(dir) {
+			ls.RaiseError("list_programs: bad path %q", dir)
+		}
+		out := ls.NewTable()
+		ents, _ := fs.ReadDir(r.root.FS(), dir) // a missing directory is an empty list
+		for _, e := range ents {
+			if n, ok := strings.CutSuffix(e.Name(), ".lua"); ok && n != "" && e.Type().IsRegular() && out.Len() < maxTextNames {
+				out.Append(lua.LString(n))
+			}
+		}
+		ls.Push(out)
+		return 1
+	}
 	// destruct(obj): see doc/contracts/object-model.md.
 	efuns["destruct"] = func(ls *lua.LState) int {
 		obj, rec := r.object(ls.Get(1))
