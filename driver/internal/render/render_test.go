@@ -70,11 +70,11 @@ var sgrSeq = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // FuzzRender checks the safety rules for any input: nothing but our own SGR
 // sequences may carry a control byte, and the charset rule holds.
 func FuzzRender(f *testing.F) {
-	for _, s := range []string{"", "{red}x", "\x1b[2J", "{{", "{#12345", "{visual}a", "é\xff{c9}", "{c1}{/}{/}"} {
-		f.Add(s, uint8(2), true, false)
+	for _, s := range []string{"", "{red}x", "\x1b[2J", "{{", "{#12345", "{visual}a", "é\xff{c9}", "{c1}{/}{/}", "{emoji:smile}\U0001F600\u200d\U0001F600", "{emoji:", "x\u2764\ufe0f"} {
+		f.Add(s, uint8(2), true, false, false)
 	}
-	f.Fuzz(func(t *testing.T, s string, colour uint8, utf, rd bool) {
-		p := Profile{Colour: Colour(colour % 4), UTF8: utf, Reader: rd}
+	f.Fuzz(func(t *testing.T, s string, colour uint8, utf, rd, noEmoji bool) {
+		p := Profile{Colour: Colour(colour % 4), UTF8: utf, Reader: rd, NoEmoji: noEmoji}
 		out := Render(s, p)
 		if p.Colour == None || p.Reader {
 			for i := range len(out) {
@@ -107,7 +107,7 @@ func TestEscapeRoundTrip(t *testing.T) {
 
 func TestOptions(t *testing.T) {
 	var p Profile
-	for _, o := range [][2]string{{"colour", "256"}, {"utf8", "on"}, {"reader", "on"}} {
+	for _, o := range [][2]string{{"colour", "256"}, {"utf8", "on"}, {"reader", "on"}, {"emoji", "off"}} {
 		if err := p.Set(o[0], o[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -115,11 +115,11 @@ func TestOptions(t *testing.T) {
 			t.Errorf("Get(%s) = %q, want %q", o[0], got, o[1])
 		}
 	}
-	want := Profile{Colour: ANSI256, UTF8: true, Reader: true}
+	want := Profile{Colour: ANSI256, UTF8: true, Reader: true, NoEmoji: true}
 	if p != want {
 		t.Errorf("got %+v, want %+v", p, want)
 	}
-	for _, o := range [][2]string{{"colour", "pink"}, {"utf8", "yes"}, {"bogus", "on"}} {
+	for _, o := range [][2]string{{"colour", "pink"}, {"utf8", "yes"}, {"emoji", "maybe"}, {"bogus", "on"}} {
 		before := p
 		if p.Set(o[0], o[1]) == nil || p != before {
 			t.Errorf("Set(%q, %q) should fail and leave p unchanged", o[0], o[1])

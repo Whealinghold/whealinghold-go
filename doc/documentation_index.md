@@ -56,6 +56,7 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [lib/box.md](lib/box.md) | Builder guide to `lode/util/box.lua`: bordered boxes with a title, styles, and how they look for each client. | How do I draw a box around text? What does a screen reader get? Read when you write output with a border. |
 | [lib/prefs.md](lib/prefs.md) | Player preferences: the `Prefs` schema, `/pref`, the prompt template and fields, game defaults, and how old `/prompt` and `/brief` data moved in. | How do I add a player option or a prompt field? Read when you add a setting a player can change. |
 | [lib/theme.md](lib/theme.md) | Colour themes: roles, presets, the colour words, `Theme.paint`, `/colour`, and copying between characters. | How do I let players recolour output? How do I add a role or a preset? Read when you write output a player may want to colour. |
+| [lib/emoji.md](lib/emoji.md) | Builder guide to `{emoji:name}`, `Emoji.expand` for player shortcodes, the width rule and the `emoji` option. | How do I put an emoji in text? How do player `:smile:` codes stay safe? Read when you write chat or text with emoji. |
 | [lib/editor.md](lib/editor.md) | Lua editor setup: `.luarc.json`, efun stubs, `just lua-check`. | How do I get completion and checks in VS Code? Read when you start writing lib code. |
 
 ## How to regenerate this file

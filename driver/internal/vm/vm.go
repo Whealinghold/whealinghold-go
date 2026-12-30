@@ -21,7 +21,7 @@ type Host interface {
 	Send(id ConnID, text string)
 
 	// Option reads a per-client output option: "colour" (none, 16, 256,
-	// truecolor), "utf8" or "reader" (on, off). Unknown names are an error.
+	// truecolor), "utf8", "reader" or "emoji" (on, off). Unknown names are an error.
 	Option(id ConnID, name string) (string, error)
 	// SetOption changes one. Bad names or values, and clients that are gone,
 	// are errors.

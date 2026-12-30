@@ -105,7 +105,7 @@ end
 function Master:set(p, args)
   local name, value = args:match("^(%S+)%s+(%S+)$")
   if not name then
-    for _, n in ipairs({"colour", "utf8", "reader"}) do
+    for _, n in ipairs({"colour", "utf8", "reader", "emoji"}) do
       p:tell(n .. " = " .. get_option(p.id, n) .. "\n")
     end
     return
@@ -219,7 +219,7 @@ function Master:input(id, line)
   local quoted = line:match("^'%s*(.+)$")
   if quoted then line = quoted elseif Cmd.run(p, line) then return end -- look, go, get, drop, inventory (lode/cmds/cmd.lua)
   -- Player text is untrusted: escape it so it cannot inject markup.
-  self:say(p:name() .. ": " .. escape(line) .. "\n")
+  self:say(p:name() .. ": " .. load_object("lode/util/emoji").expand(line) .. "\n")
 end
 
 function Master:disconnect(id)

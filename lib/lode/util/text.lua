@@ -4,11 +4,24 @@
 --   Text.pair("HP", 20, 30)                           -- {visual}HP 20/30{/visual}{reader}HP 20 of 30{/reader}
 local Text = {}
 
--- Number of characters the player sees: markup tags count for nothing and "{{" is one "{".
--- shortcut: counts UTF-8 characters, not terminal cells, so wide (CJK) glyphs run over.
+-- Terminal columns the player sees: markup tags count for nothing, "{{" is one "{",
+-- {emoji:NAME} and a raw emoji glyph (with its joined parts) are 2 (doc/driver/output.md,
+-- "Width"). Other characters count 1 per UTF-8 character.
+-- shortcut: wide (CJK) glyphs still count 1; upgrade when a game needs them.
 local function width_of(s)
-  s = s:gsub("{{", "\1"):gsub("%b{}", "")
-  return #(s:gsub("[\128-\191]", ""))
+  s = s:gsub("{{", "\1")
+  s = s:gsub("{emoji:([a-z0-9_]+)}", function(n) if #n <= 24 then return "\3" end end)
+  s = s:gsub("%b{}", "")
+  -- Raw emoji: any rune + U+FE0F, a regional-indicator pair, or U+1F300..1FAFF (+ skin tone);
+  -- U+200D joins glyphs. Each glyph becomes one \2.
+  s = s:gsub("[\194-\244][\128-\191]*\239\184\143", "\2")
+  s = s:gsub("\240\159\135[\166-\191]\240\159\135[\166-\191]", "\2")
+  s = s:gsub("\240\159[\140-\171][\128-\191]\240\159\143[\187-\191]", "\2")
+  s = s:gsub("\240\159[\140-\171][\128-\191]", "\2")
+  local n = 1
+  while n > 0 do s, n = s:gsub("\2\226\128\141\2", "\2") end
+  local _, glyphs = s:gsub("[\2\3]", "")
+  return #(s:gsub("[\128-\191]", "")) + glyphs -- each glyph is 1 character and 2 columns
 end
 Text.width_of = width_of
 

@@ -105,7 +105,7 @@ helpers are in `lode/util/text.lua` and `lode/cmds/prompt.lua`.
       full. Use `see_room()` after a teleport so brief mode is respected.
 - [ ] Anything sent with `gmcp()` also exists as text (see `contracts/gmcp.md`, "Plain-text
       fallback").
-- [ ] Player text goes through `escape()`.
+- [ ] Player text goes through `escape()`. An emoji never carries meaning alone (`emoji.md`).
 
 ## Bug reports
 

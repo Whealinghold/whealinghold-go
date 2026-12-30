@@ -24,7 +24,7 @@ function get_option(id, name) end
 
 ---Change how output is rendered for client `id`. Raises on an unknown option or bad value.
 ---@param id ConnID
----@param name "colour"|"utf8"|"reader"
+---@param name "colour"|"utf8"|"reader"|"emoji"
 ---@param value string
 function set_option(id, name, value) end
 

@@ -51,3 +51,26 @@ text could also carry escape codes to other players.
   information. A convention, not something the driver can check.
 - GMCP stays a separate channel. For clients that support it, structured data
   may replace some `{reader}` text later.
+
+## Amendment: emoji
+
+Players want emoji in chat, and builders in rooms. Telnet clients differ: some
+show UTF-8, some do not, and a screen reader says each emoji in its own way.
+
+- A new tag, `{emoji:NAME}`, names a symbol from a small fixed table in the
+  driver. The driver renders it for each client: the emoji, an ASCII stand-in,
+  or in reader mode the spoken word. An unknown name shows as `:NAME:`.
+- The table lives in the driver, not the lib, for the same reason colour does:
+  only the driver knows the client. It is genre-neutral and fixed, so a game
+  cannot add to it. A game that wants more writes its own text.
+- The lib turns player shortcodes (`:smile:`) into tags only after it has
+  escaped the text. Only the `NAME` character set can reach a tag, so a player
+  still cannot type `{red}` or `{reader}`.
+- An emoji never carries meaning alone, as with colour. The reader word and the
+  stand-in are the fallback.
+- A cap of 10 emoji per `Render` call limits what one line can do.
+- Width: every stand-in is 2 columns, like the emoji, so wrapped lines and
+  boxes keep their shape. The one place that counts width is
+  `lode/util/text.lua`.
+
+Details: `doc/driver/output.md` (contract) and `doc/lib/emoji.md` (guide).
