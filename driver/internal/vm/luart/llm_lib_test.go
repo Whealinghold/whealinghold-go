@@ -113,3 +113,34 @@ function M:input() load_object("lode/daemons/llm").ask({model = "chat", purpose 
 		t.Fatalf("%+v", h.reqs)
 	}
 }
+
+// valid_model must see the file that called the wrapper, not the wrapper: a master that
+// restricts which files may use the model has to be able to tell them apart.
+func TestLLMLibHookSeesCallerBehindWrapper(t *testing.T) {
+	dir := t.TempDir()
+	src, err := os.ReadFile("../../../../lib/lode/daemons/llm.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "lode/daemons/llm.lua", string(src))
+	write(t, dir, "area/a.lua", `local A = {}
+function A.go(obj) load_object("lode/daemons/llm").ask({model = "chat", purpose = "p", say = "x"}, obj, "got") end
+return A`)
+	write(t, dir, "master.lua", masterWith(`
+function M:valid_model(caller) return caller == "area/a.lua" end
+function M:got() end
+function M:input() load_object("lode/daemons/llm").ask({model = "chat", purpose = "p", say = "x"}, self, "got"); load_object("area/a").go(self) end
+`))
+	h := &llmRec{recorder: &recorder{sent: map[vm.ConnID]string{}}}
+	rt, err := New(Config{LibDir: dir, Timeout: time.Second}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	if err := rt.Input(1, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.reqs) != 1 || h.reqs[0].Caller != "area/a.lua" {
+		t.Fatalf("%+v", h.reqs)
+	}
+}

@@ -54,7 +54,7 @@ func (r *Runtime) efunLLMComplete(ls *lua.LState) int {
 		return 0
 	}
 	// The hook gets a fresh copy, so it cannot change what is sent.
-	if err := r.checkAccess(ls, "valid_model", "", func(string) error { return nil }, lua.LString("llm"), llmRequestTable(ls, req)); err != nil {
+	if err := r.checkAccessSkipping(ls, llmWrapperFile, "valid_model", "", func(string) error { return nil }, lua.LString("llm"), llmRequestTable(ls, req)); err != nil {
 		if c, ok := r.host.(vm.LLMRefusalCounter); ok {
 			c.LLMCountRefusal(vm.LLMRefused)
 		}

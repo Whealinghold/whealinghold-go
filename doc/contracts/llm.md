@@ -55,10 +55,13 @@ are dropped, running ones are cancelled and the callback is not called.
 
 ## Access hook
 
-`valid_model(self, caller, kind, request)` is optional (`master-object.md`). `kind` is
-`"llm"`. `request` is a copy of the request table; changing it changes nothing. No hook
-allows the call. Anything but `true` (or an error) denies it, and the callback gets
-`"refused"`. The hook may not call `llm_complete`.
+`valid_model(self, caller, kind, request)` is optional (`master-object.md`).
+`kind` is `"llm"`. `request` is a copy of the request table; changing it
+changes nothing. No hook allows the call. Anything but `true` (or an error)
+denies it, and the callback gets `"refused"`. The hook may not call
+`llm_complete`. `caller` is the file that bucket rates use: the first lib file
+on the stack other than `lode/daemons/llm.lua`, so a call through the wrapper
+names the feature, not the wrapper.
 
 ## Limits (operator settings)
 
