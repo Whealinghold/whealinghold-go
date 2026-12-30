@@ -93,9 +93,11 @@ func TestPrompt(t *testing.T) {
 		{"/prompt", "Prompt is off. Use /prompt on, /prompt off, /prompt set <text> or /prompt reset.\n"},
 		{"/prompt on", "Prompt on.\n> "},
 		{"hello", "[hello]> "},
-		{"/prompt set {red}x", "Prompt set to {{red}x\n{{red}x "},
-		{"/prompt set ", "Use 1 to 40 printable letters, digits or symbols.\n{{red}x "},
-		{"/promptx", "[/promptx]{{red}x "},
+		{"/prompt set {red}x", "No such field there. Fields: name, role, room. Use {{{{ for a brace.\n> "},
+		{"/prompt set {name}>", "Prompt set to {{name}>\nbob> "},
+		{"/prompt set ", "Use 1 to 40 printable letters, digits or symbols.\nbob> "},
+		{"/promptx", "[/promptx]bob> "},
+		{"/prompt set {{x}", "Prompt set to {{{{x}\n{{x} "},
 	} {
 		if got := line(m, c[0]); got != c[1] {
 			t.Errorf("%q: got %q, want %q", c[0], got, c[1])
@@ -125,7 +127,4 @@ func TestPrompt(t *testing.T) {
 		t.Errorf("amy: %q", h.sent[2])
 	}
 	run(m2, "disconnect", lua.LNumber(2))
-	if n := tableLen(rt.L.GetField(m2, "prompts")); n != 1 {
-		t.Errorf("prompts left: %d", n)
-	}
 }

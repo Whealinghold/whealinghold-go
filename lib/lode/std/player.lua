@@ -1,5 +1,6 @@
 -- A connected player: a living thing with a connection, who is placed in the world.
 local Text = load_object("lode/util/text")
+local Prefs = load_object("lode/util/prefs")
 local Player = setmetatable({}, { __index = inherit("lode/std/living") })
 Player.is_player = true
 
@@ -54,7 +55,8 @@ function Player:arrived(key, data, err)
     self.no_save = true
   end
   data = type(data) == "table" and data or {}
-  self.note, self.brief, self.tipped = data.note, data.brief, data.tipped
+  self.note, self.tipped = data.note, data.tipped
+  if data.brief ~= nil then Prefs.import(self, "brief", data.brief) end -- brief moved to preferences
   self.lost = w:unpack(w:join(data.inv, data.lost), self)
   self.placed = true
   local ok, why = self:move(w:place_for(data.loc))
@@ -64,7 +66,8 @@ function Player:arrived(key, data, err)
   end
   self:see_room(true) -- always the full room at login
   -- Offer brief mode once to a reader who has never chosen. Never forced.
-  if self.brief == nil and not self.tipped then
+  Prefs.store(self, function()
+    if Prefs.is_set(self, "brief") or self.tipped then return end
     local ok, on = pcall(function()
       return get_option(self.id, "reader") == "on" or get_option(self.id, "mtts_reader") == "on"
     end)
@@ -73,14 +76,14 @@ function Player:arrived(key, data, err)
       self.tipped = true -- told once: saved so later logins stay quiet
       self:save()
     end
-  end
+  end)
 end
 
 -- Show the room I am in. Brief mode (my setting) shows the title only, unless `full`.
 -- Use this after a teleport or a builder move; look and login pass full=true.
 function Player:see_room(full)
   local here = environment(self)
-  if here then self:show(here:describe(self, { brief = self.brief and not full })) end
+  if here then self:show(here:describe(self, { brief = Prefs.get(self, "brief") and not full })) end
 end
 
 -- The record: note, room path and what is carried (see doc/contracts/object-model.md). Not
@@ -89,7 +92,7 @@ function Player:save()
   if not self.placed or self.no_save then return end
   local here = environment(self)
   save_object(keyof(self), {
-    v = 1, note = self.note, brief = self.brief, tipped = self.tipped, loc = here and object_path(here),
+    v = 1, note = self.note, tipped = self.tipped, loc = here and object_path(here),
     inv = find_object("lode/daemons/world"):pack(self), lost = self.lost,
   })
 end

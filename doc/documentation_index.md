@@ -53,6 +53,7 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [lib/bugs.md](lib/bugs.md) | Operator and wizard guide to `/bug`, `/typo`, `/idea` and `/bugs`. | How do players report, and how do wizards handle reports? Read when you run the bug system. |
 | [lib/llm.md](lib/llm.md) | Builder guide to `lode/daemons/llm.lua`: asking a model with player text kept apart, an escaped reply and a fixed fallback. | How do I call the model safely from lib code? Read before you add NPC dialogue or any model use. |
 | [lib/mail.md](lib/mail.md) | How to turn on the mail sender and pick a provider. | How do I enable mail? Read when you set up outbound email. |
+| [lib/prefs.md](lib/prefs.md) | Player preferences: the `Prefs` schema, `/pref`, the prompt template and fields, game defaults, and how old `/prompt` and `/brief` data moved in. | How do I add a player option or a prompt field? Read when you add a setting a player can change. |
 | [lib/editor.md](lib/editor.md) | Lua editor setup: `.luarc.json`, efun stubs, `just lua-check`. | How do I get completion and checks in VS Code? Read when you start writing lib code. |
 
 ## How to regenerate this file
