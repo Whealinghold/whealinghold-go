@@ -1,7 +1,8 @@
 # ADR 0009: System One decision models through a `decide` efun
 
-Status: proposed. Nothing is built. The wire format below is not confirmed (see "What we
-have not verified"); confirm it against the provider's own API reference before building.
+Status: accepted. Built (`decide`, `contracts/decide.md`), with a test fake and a guessed JSON
+adapter. The wire format is not confirmed (see "What we have not verified"); confirm it
+against the provider's own API reference before you rely on it.
 
 ## Context
 
@@ -97,7 +98,7 @@ decide({
 The research is from blogs and vendor pages, not from the providers' API reference. They
 disagree on details such as question type names (`boolean` or another name), access (a
 waitlist or self-serve), and the current version. No page showed a response example.
-Before building the adapter we must read the provider's own docs, and ideally try both
+The adapter that was built (`driver/decide.md`) is a guess behind one mapping table. Before you rely on it we must read the provider's own docs, and ideally try both
 Jev and a local Kev. Claims such as "cannot hallucinate" are the vendor's and are not
 independently checked. Kev's licence is not stated in the sources we read.
 
