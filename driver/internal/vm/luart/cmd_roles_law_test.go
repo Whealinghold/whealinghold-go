@@ -3,14 +3,18 @@ package luart
 import (
 	"fmt"
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quodlex/lexlegis-go"
 	"github.com/quodlex/lexlegis-go/gen"
 	lua "github.com/yuin/gopher-lua"
 
+	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 )
 
@@ -239,6 +243,51 @@ func TestCommandMetrics(t *testing.T) {
 	for k := range h.m {
 		if _, ok := want[k]; !ok && strings.HasPrefix(k, "command") {
 			t.Errorf("unexpected metric %s = %v", k, h.m[k])
+		}
+	}
+}
+
+// The command counts reach the real /metrics page, under the names the guide gives
+// (doc/driver/operations.md): the lib's metric_count goes through the driver's own LibMetrics.
+type cmdPageHost struct {
+	*recorder
+	set *metrics.Set
+}
+
+func (h *cmdPageHost) Metric(kind, name, label string, v float64) error {
+	return h.set.Lib.Record(kind, name, label, v)
+}
+
+func TestCommandMetricsOnThePage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range cmdRoleFiles() {
+		write(t, dir, name, src)
+	}
+	h := &cmdPageHost{recorder: &recorder{sent: map[vm.ConnID]string{}}, set: metrics.NewSet()}
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	probe := mustClone(t, rt, "t/probe")
+	for _, line := range []string{"p_player", "p_player", "/s_wizard"} {
+		if _, err := call(rt, probe, "run", rt.master, lua.LString("player"), lua.LString(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := httptest.NewRecorder()
+	metrics.Sources{Set: h.set, Heartbeat: time.Second}.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	page := w.Body.String()
+	for _, want := range []string{
+		`# TYPE wheal_lib_command counter`, `wheal_lib_command{label="p_player"} 2`,
+		`# TYPE wheal_lib_command_role counter`, `wheal_lib_command_role{label="player"} 2`,
+		`# TYPE wheal_lib_command_denied counter`, `wheal_lib_command_denied{label="s_wizard"} 1`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("/metrics lacks %q", want)
 		}
 	}
 }

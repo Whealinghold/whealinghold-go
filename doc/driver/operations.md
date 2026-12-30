@@ -70,6 +70,21 @@ series (they appear after the first apply of that key) and the tracker series
 | `wheal_goroutines`, `wheal_gc_pause_seconds_total` | gauge, counter | goroutines now (a climb is a leak), and total collector pause |
 | `wheal_loop_heartbeat_age_seconds` | gauge | seconds since the last heartbeat tick: 0 up to the tick period (2 s), so it shows a stuck loop, not loop latency |
 
+Metrics the lib makes with `metric_count`, `metric_gauge` and `metric_observe`
+appear as `wheal_lib_<name>{label="..."}` (`contracts/efuns.md`). Every command
+that runs is counted by the base command class (`lib/lode/cmds/command.lua`,
+`doc/lib/commands.md`):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `wheal_lib_command{label}` | counter | runs of each command; the label is the file name, so an alias counts with its command |
+| `wheal_lib_command_role{label}` | counter | command runs by the role of the player |
+| `wheal_lib_command_denied{label}` | counter | slash commands refused to a role below the command's folder |
+
+The label is a command name or a role, a small fixed set. Lib metrics are
+limited to 64 names and 512 series in all, so a game with very many commands may
+hit that limit. The lib ignores the error and the extra commands go uncounted.
+
 Label cardinality: `apply` (the lib file and function) is bounded by the
 apply-time table, at most 256 keys plus `(other)` (see `contracts/applies.md`).
 Every other label is a fixed enum of at most 4 values (`reason`, `op`, `level`,
