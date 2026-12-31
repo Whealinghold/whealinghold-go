@@ -39,9 +39,29 @@ function Master:create()
   self.bugs = clone_object("lode/daemons/bugs")
   self.bugs.master, self.bugs.accounts = self, self.accounts
   self.bugs:boot()
+  -- Clocks (lode/daemons/time.lua; doc/lib/calendar.md). Time is not essential to play: a failure is logged and play goes on.
+  local made, err = pcall(function()
+    self.time = clone_object("lode/daemons/time")
+    get_object("lode/daemons/clocks"):attach(self.time) -- std reads the clocks through this view
+    self.time:boot()
+  end)
+  if not made then
+    pcall(metric_count, "time_config_errors", 1, "state")
+    log("time: cannot start: " .. tostring(err))
+  end
+  -- The time and accuracy preferences. The accuracy values are the level names of the calendar config.
+  local levels = load_object("lode/util/timefmt").levels()
+  local names = {}
+  for i, l in ipairs(levels) do names[i] = l.name end
+  local Prefs = load_object("lode/util/prefs")
+  Prefs.define("time", { type = "enum", values = { "local", "home", "off" }, default = "local",
+    help = "Which clock time and date read: local (where you stand), home (the site clock) or off." })
+  Prefs.define("accuracy", { type = "enum", values = names, default = names[1],
+    help = "How exact time and date are: " .. table.concat(names, ", ") .. ". The clock may allow less." })
   -- The world: rooms, items and where players start (lode/daemons/world.lua; settings in lode/defaults/world.lua).
   self.world = get_object("lode/daemons/world")
   self.world:boot()
+  Cmd.load() -- find the command files (lode/cmds/cmd.lua)
 end
 
 -- Lib code, not builder files: these directories get no room { } constructors.
@@ -59,7 +79,6 @@ function Master:prelude(path)
 end
 
 -- Tell everyone.
-  Cmd.load() -- find the command files (lode/cmds/cmd.lua)
 function Master:say(text)
   for _, p in pairs(self.players) do
     if objectp(p) then p:tell(text) end
@@ -142,13 +161,14 @@ local PROTECTED = {
   ["audit/"] = "lode/daemons/accounts.lua",
   ["bug/"] = "lode/daemons/bugs.lua", -- player bug reports
   ["world/"] = "lode/daemons/world.lua", -- room floors
+  ["time/"] = "lode/daemons/time.lua", -- the saved clocks
 }
 
 -- Programs that only one file may make. valid_clone covers clone_object and get_object, so a
 -- builder cannot make a player and call its setup as an admin. Value: the file that may.
 local MAKERS = {
   ["lode/std/player"] = "lode/master.lua", ["lode/daemons/accounts"] = "lode/master.lua", ["lode/daemons/bugs"] = "lode/master.lua",
-  ["lode/daemons/world"] = "lode/master.lua", ["lode/daemons/login"] = "lode/daemons/accounts.lua",
+  ["lode/daemons/world"] = "lode/master.lua", ["lode/daemons/time"] = "lode/master.lua", ["lode/daemons/login"] = "lode/daemons/accounts.lua",
 }
 Master.valid_clone = function(_, caller, path)
   local owner = MAKERS[path]
@@ -234,6 +254,7 @@ function Master:save_failed(key, reason)
   log("save failed: " .. key .. " (" .. reason .. ")")
   self.bugs:save_failed(key, reason) -- retries its own records
   self.world:save_failed(key) -- and the world its room floors
+  if self.time then self.time:save_failed(key, reason) end -- and the clocks their saved anchors
 end
 
 -- Last call before the driver stops: write what is still waiting.

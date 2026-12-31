@@ -125,7 +125,7 @@ func (l *CommandRoleLaw) type_(role string, rank int, seed int, pick int, junk b
 	}
 	line += strings.Repeat(" ", rng.Intn(3))
 
-	want := ""
+	var want string
 	switch {
 	case junk:
 		line = []string{"hello there", "/nosuch now", "p_nobody", "a_player2"}[pick%4]

@@ -8,6 +8,7 @@ Start here:
 - `help commands`: everything you can type.
 - `help movement`: how to get around.
 - `help prefs`: your settings: brief mode and the prompt.
+- `help time`: the time and date, and how exact they are.
 - `help colours`: choose the colour of room names, exits and boxes.
 - `help bugs`: report a problem or an idea.
 - `help accessibility`: screen readers, colour and plain text.

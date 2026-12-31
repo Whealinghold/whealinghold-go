@@ -71,11 +71,32 @@ The module depends on an unreleased version (a pseudo-version of `main`).
 | `SpeciesLaw` | (in `driver/internal/vm/luart`) The real `lode/util/species.lua` on random species (names, inline tables, a catalogue of game species files: chains to and past the base depth of 4, cycles, a lode/game name clash, negative counts, bodies at the 64-slot cap, tag floods, deep or large `game` tables, broken source) against a Go model. Same error or same body, tags and `game` table; the `game` table is a deep copy that never shares a table with the input or the file, and is not inherited through `base`. |
 | `WearLaw` | The real `lode/std/wearer.lua`, `living.lua` and `hooks.lua` in the real runtime (one wearer, a second creature, a room, 20 items of 10 kinds of cover, 5 bodies including none and 27 slots) against a model of slot occupancy. Random wear, unwear, move to the pack, the floor or another creature, species change, `refresh_body`, `can_wear`, `on_wear`, `can_remove` and `on_remove` hooks (refuse, give a reason, raise, change the list they were given, never return), forged `worn` fields (also read by the next wear, unwear or move), and destruct. The result of each call, the slots each item holds (first free slot, layers, `*all`, optional parts), what a refused call leaves behind, and the hook counters equal the model. |
 | `WornPersistLaw` | The real world service, player file and wearer in the accounts-less test world (each run starts a world). Random give, wear, remove, drop, take, plant, species change and relog, where a relog first damages the stored record (species file gone or broken, species edited, bad `w`, a node for a non-persistent item, `w` on a floor node, slots copied from another node). `w` is stored only for items held by a living thing; a bad or stale claim is dropped on login; a species that does not resolve keeps the record byte for byte and the session is not saved; floor documents never hold `w`. |
+| `CalendarModelLaw` | (in `driver/internal/vm/luart`) The real `lode/util/calendar.lua` on random calendars (odd months and days, a random leap rule, eras, seasons, dayparts, moons, no week) and both shipped ones. `fields()` and `seconds()` equal a naive Go model that loops over years (the Gregorian one also equals Go's `time` package out to 2^52 seconds). Every bad argument (a bad second, a bad date part, not a table) gets the exact message of the doc and never raises. |
+| `CalendarRoundTripLaw` | Fields then seconds is the identity for random seconds and for the far end (2^52 and just under it) of random calendars and both shipped ones, seconds then fields gives the date back, and a second or a date past 2^52 is refused, never counted. |
+| `CalendarConfigLaw` | `Calendar.check` on specs built from a valid random calendar and then left valid, set to each limit, or broken in one or two places (every cap, name rule, ascending rule, leap rule, shape, unknown key, `base`, `add` and `remove`). A valid or at-the-limit spec is accepted and behaves as the model says. A broken one is refused with a message that starts with the field's path. Both sides of every numeric limit, name length and list cap are tried. A hook is accepted only from `game/`. `cal:extras` keeps exactly the listed short string values, counts what it drops and what fails, and never changes the caller's fields. `check` stays silent in the metrics. |
+| `CalendarMergeLaw` | (real files on disk, one runtime per run, metrics counted) `Config.get("calendar")` equals the shipped defaults with `game/config/calendar.lua` laid over key by key, and a file that is missing, empty, a non-table, unparsable, raising or loading a missing file is the defaults or an error as documented. `Calendar.load` of game calendars composed over shipped ones and over each other (chains to 4, replaced keys, `add`, `remove`) equals the model of the same edits at random seconds and dates. Unknown base, a loop, a chain of 5, a bad file, a bad name and a game file named like a shipped one are each refused and counted once in `time_config_errors{calendar}`, and the shipped name works again when the file is removed. A month removed and added back under the same name goes to the end. The `fields` hook of a file: a game file's hook runs and a game file based on it inherits it, a hook that raises counts one failure and adds nothing, and a hook in a file under `lode/` (or in a game file based on one) is refused and counted. |
+| `ClockLaw` | (in `driver/internal/vm/luart`, `time_law_test.go`) The real `lode/daemons/time.lua` (four clocks: rates 1, 10000, 0.001 and 2, offsets, two calendars) against a plain Go model written from the contract. Random advance, a wall clock that steps back, `set` (valid, below zero after the offset, above 2^52, fractional, not a number), `pause`, `resume`, unknown clock names, a config edit through `update()` and `Time:reload()` (rate, offset, origin, calendar, an unknown field, a clock dropped or added, bad values), the calendar fields of a clock, values on the edge of each field (rate, origin, offset at their limits), `accuracy_max` against swapped accuracy levels, the `default` clock and the `worlds` map (also a file the clock loader must refuse whole). What a caller sees (`now` of each clock and of the default, `status` with rate and ceiling, `world_clock`), the saved document, the gauges, `time_changes` and the counters `time_reloads`, `time_rebases`, `time_saves` and `time_state_loads` equal the model after every step; a running clock never goes back unless something moved it; a rate change never rewrites the past. |
+| `TimeServiceLaw` | (same file, real master, real store host, fake clock) The same model plus the store: restarts across downtime, a saved document that is missing, not a table, newer, without a clock list, with too many records (also one that grew past 64 with our own clocks and so cannot be read again) or with a bad record, a read that arrives late, answers an error or raises, a save that raises (kept and retried by the pump every 10 s) or fails later (`save_failed`), the retry of a read at 30 s, 60 s ... 300 s, and a builder file trying `restore_object`, `save_object`, `list_objects` and `clone_object` on the clocks. While loading or held, changes are refused and nothing is written; a document that could not be read is never overwritten (byte for byte); a bad record is replaced and the others kept; a lost write is retried until it lands. |
+| `AreaFileLaw` | (in `driver/internal/vm/luart`, `area_law_test.go`) `Area.of` on random `area.lua` files (good, boundary and hostile fields, bad directory names), written, removed and `update()`d at random, against a model of the per-directory cache (a file that runs is cached, `update` of a missing or raising file keeps the old one), the `time_area_loads` and `time_config_errors{area}` counts, the 64-text log memory, the `game` copy, every path shape, and `Area.resolve_clock` with known, unknown and hostile (control bytes, 300 characters, a number) room clocks. A `flood` action asks for up to 70 distinct unknown names to reach the 64-text cap; no log line holds a control byte. |
+| `ClockBindingLaw` | (same file, real master, real `Input`, three clients, real store) Players move between rooms of four areas while area files and the clock registry change under them and players log out and in. A living in the void or in an item gets the default area and the registry's default clock. Each player's clock and area name, the screen of the mover and of the others, the fallback count and the one log line per unknown name equal a model of the four-step lookup (room, area, world, default). |
+| `AccuracyLaw` | (in `driver/internal/vm/luart`, `accuracy_law_test.go`) The real `lode/util/timefmt.lua` against a Go model of the format grammar. A calendar config (valid and hostile level lists, valid and hostile sentences) is written and read back: a bad list gives the shipped levels, each bad sentence its own shipped one, with the reasons counted. `effective` gives the less exact of a pref and a ceiling, a ceiling that is not a level fails closed, a pref that is not one counts as the first, and each fallback is counted. Random formats are accepted or refused with the model's exact reason (padding, lone and bad braces, unknown fields, control characters, length). `render` of random valid formats with hostile words, missing moons and extras escapes every value and says nothing when every token is empty. |
+| `TimeVerbLaw` | (same package, `time_verb_law_test.go`; real master, real `Input`, real prefs store, three clients, a moving fake wall clock, Go's `time` package as the calendar) Players move among six rooms whose clock comes from the room, the area, a world or the site default, set `time` and `accuracy` prefs (valid, wrong case, junk, reset), type `time`, `date` and lines that only start like them (chat for everyone), turn reader mode on and off, log out and in, and one clock stops answering. Each client is sent exactly the model's sentence (the less exact of pref and ceiling, `home` and `off` honoured, empty levels and failing clocks with their own text), bystanders are sent nothing, a daypart ceiling never shows a clock time, and the `time_queries` counters match. |
+| `TimeVerbGameLaw` | (same file) The same with a game's own levels and sentences, and a ceiling that is one of them. |
+| `TimeVerbFallbackLaw` | (same file) The same with a game file whose levels and sentences are bad: the shipped ones serve and the verbs and prefs still work. |
+| `TimeCommandParseLaw` | (in `driver/internal/vm/luart`, `time_staff_law_test.go`; one site owner on the real `Input`, a fake wall clock) `/time set`, `pause` and `resume` against a Go model of the clocks (Go's `time` package for the standard calendar, a plain 12 by 30 loop for the simple one, a rate-24 clock, and the always-present `main`). Date pieces at their boundaries (leap days, the epoch, the 2^52 second limit, digit counts, month names in any case), hostile strings (markup, ESC, very long, odd clock names) and random fragments. Each line gets the answer of its class (done, wrong shape, no such month, wrong time shape, a part out of range, beyond what a clock can count, no such clock, already paused, not paused, usage), one line, markup escaped, never a Lua error. A bad line changes no clock, no saved record, no save, no audit line; the metrics, the saved document and the date of every clock equal the model after each step, including after a wall clock jump that pins a clock at 2^52. A bare `/time` equals the model's text. |
+| `TimeStaffLaw`, `TimeStaffCustomLaw` | (same file; real accounts and master, six or five characters on the real `Input`, a room on the earth clock and a room on the far clock) One character per role of the shipped table, then one per role of a game's own table (a role with `build` only, one with `build` and `time.set`, one with neither). Random `/time`, `set`, `pause`, `resume`, junk subcommands, the player verbs `time` and `date` in each room, walks, wall clock jumps, `/promote` (or a stored role edit where the game has no admin folder) and full server restarts on the same store. Without `build` the answer is "You may not do that." and nothing else happens; with `build` but without `time.set` it is the same plus one refusal log line and `time_changes{denied}`; with both the model's answer. Nobody else is sent anything. Every step compares the saved clock document, the metrics, the audit lines and what a character sees from `time` and `date` with the model, so a staff change is seen by players and survives a restart. |
+| `TimeEventLaw` | (in `driver/internal/vm/luart`, `time_events_law_test.go`; the real Time daemon, a fake wall clock, four clocks on two calendars) Boundary events against a model that counts boundaries from the clock arithmetic (Go's `time` for the standard calendar) and replays every tick. `on` and `off` with good and hostile arguments, six subscribers (plain, raising, one that scribbles on its fields), destructed and revived ones, events switched off and on in the config, `reload`, and `set`, `pause` and `resume` with jumps both ways. Each boundary kind fires once per tick with `skipped = n - 1`; a jump back sends nothing and moves the index; a raising subscriber does not stop the others and counts `time_hook_failures{event}`; a destructed one is pruned; the subscribers, the gauge and the refusal counters match; and after a call that arms the timer, 61 s of wall time always gives a tick. |
+| `TimeEventClockLaw` | (same file; real accounts and master, a staff client and a player on the real `Input`) The same events with the clocks changed the way staff change them: `/time set`, `pause` and `resume` typed by the boss (the player is refused), `/time` showing the events flag, the subscriber count and each clock running or paused, rate edits and clocks dropped or brought back with `update` and `reload`, and restarts across downtime that drop the subscribers. |
+| `TimeFeatureLaw` | (in `driver/internal/vm/luart`, `time_feature_law_test.go`; the end-to-end law of the calendar feature, built on `TimeStaffLaw`'s model and cast) One character per shipped role on the real accounts, master, `Input` and store; two clocks on two calendars (the far one, in the `outer` world, with a ceiling of `minute`); two areas. Random `/time`, `set`, `pause`, `resume`, promotions, walks, wall clock jumps and full restarts as in `TimeStaffLaw`, plus the `time` and `accuracy` prefs (valid, wrong case, junk) and the verbs `time` and `date`. A character sees exactly the sentence the model gives for the room's clock (or the home clock), the pref and the ceiling: never finer than the ceiling, nothing under `off`, and a staff change or a pref survives a restart. Roles, the saved clocks, the metrics and the audit lines are checked after every step as in `TimeStaffLaw`. The coarser levels depend on the calendar and belong to `TimeVerbLaw`. |
 | `TestObjectModelE2E` (not a law) | Real lib, real runtime, fake clock, in-memory store: a player drops a persistent item in a room, the floor is saved only after the debounce, the runtime restarts on the same store, the player logs back into the room she left, the floor is rebuilt from its document, and the item is on the floor once. |
 
 The client laws live in `driver/internal/loop/client_law_test.go`, because they
 need the loop's private state. They use `server.NewConn` and `Conn.Take`, which
 make a connection with no socket.
+
+The object laws were checked the same way (each failed with a short sequence, the code restored with a byte-for-byte comparison): the loop check removed (`move 1 -> 1` accepted), teardown not removing call_outs (flood, destruct), teardown not spilling contents, the full check off by one (only the fixed scenario reaches it, the random law does not), a new arrival put first in an inventory, `save_object` accepting an object, the hook caller forged as `master.lua`, and the hooks' answers ignored (the builder saved and restored `world/` keys). The e2e test failed when arrays stopped being encoded, and when moves stopped relinking.
+
+Notes on the object laws. The contract does not say whether the master and services count against `-max-objects`, so the model allows a refusal one object early. It also does not define "depth" exactly: the laws read it as the number of containers above an object, so a chain of 17 objects is allowed and 18 is not. `all_inventory` is capped at `max-contents` while destruct spill is not, so the model never destructs into a state above the cap. The e2e test is the only one that boots the real world service; the other two object laws use their own small libs, so they test the driver's mechanism and the contract's rules, not `lode/daemons/world`.
 
 The emoji laws were checked the same way (each failed with a short sequence,
 the code restored byte for byte): the cap of 10 dropped, unknown names drawn as
@@ -112,9 +133,156 @@ body with no arms) made every scan clear the item's `worn` field, so the item
 was worn for one call only. `Wearer.assign` now skips such parts as the
 planner does. `Object:move` clearing `worn` lives in `lode/std/object.lua`
 and was not mutated.
-The object laws were checked the same way (each failed with a short sequence, the code restored with a byte-for-byte comparison): the loop check removed (`move 1 -> 1` accepted), teardown not removing call_outs (flood, destruct), teardown not spilling contents, the full check off by one (only the fixed scenario reaches it, the random law does not), a new arrival put first in an inventory, `save_object` accepting an object, the hook caller forged as `master.lua`, and the hooks' answers ignored (the builder saved and restored `world/` keys). The e2e test failed when arrays stopped being encoded, and when moves stopped relinking.
 
-Notes on the object laws. The contract does not say whether the master and services count against `-max-objects`, so the model allows a refusal one object early. It also does not define "depth" exactly: the laws read it as the number of containers above an object, so a chain of 17 objects is allowed and 18 is not. `all_inventory` is capped at `max-contents` while destruct spill is not, so the model never destructs into a state above the cap. The e2e test is the only one that boots the real world service; the other two object laws use their own small libs, so they test the driver's mechanism and the contract's rules, not `lode/daemons/world`.
+The calendar laws were checked the same way (each failed with a short
+sequence, the code restored byte for byte). `CalendarModelLaw`: the third leap
+term dropped, the epoch leap count not subtracted, the moon shift ignored, the
+last second allowed to be 2^52 + 1, a day limit one too high, the season wrap
+dropped, the era year off by one, minutes divided by the wrong unit.
+`CalendarRoundTripLaw`: a date counted from day 0, the last second one too
+high, the overflow limit doubled. `CalendarConfigLaw`: the `except`, `unless`,
+day, epoch year, moon period and epoch weekday limits moved by one, the leap
+extra compared with `>=`, the name limit at 25, the hook allowed outside
+`game/`, unlisted names kept from a hook, the hook given the live fields, the
+hook failure counter removed, the built-in field check removed.
+`CalendarMergeLaw`: the override applied under the defaults, every Config error
+swallowed as "no overrides", a missing file inside the config taken for no
+file, the shipped-name check removed, the loop check removed, the chain limit
+at 5, `remove` ignored, and the error counter removed. Equivalent changes that
+survive: the hour taken modulo the day length (it never exceeds it), a shorter
+minimum year in the year search (only a wider search), and a leap least common
+multiple of exactly 10^9 (no numbers up to 100000 reach it).
+A second review added: the era boundary years (first second of an era and the
+second before it), a month replaced in one file by `remove` then `add`, and the
+hook of calendar files. Its mutations were all caught: the era start compared
+with `<`, the era year off by one, the open era year, the daypart and season
+boundaries, the daypart wrap, the moon shift, the third leap term when absent,
+the hook limit at 65 bytes, the month, moon and day limits, `add` applied before
+`remove`, the hook check made only for the first file, the hook not inherited,
+a `false` override dropped by `Config.get`, and the chain limit moved by one.
+`TestCalendarLogMemoryCap` covers the 64-text log memory.
+
+`AreaFileLaw` and `ClockBindingLaw` were checked by breaking
+`lode/std/area.lua`, `room.lua` and `living.lua` (each failed with a short
+sequence, the file restored and compared byte for byte): the directory length
+cap off by one, the log-once memory removed, a broken file counted as `default`,
+`game()` returning the stored table, the fallback count removed, the world step
+skipped, the room's own clock not passed, the area step skipped, an unknown
+clock name returned instead of skipped (no log), `Living:clock` ignoring the
+room, and a broken file counted as `ok`.
+
+`AccuracyLaw`, `TimeVerbLaw`, `TimeVerbGameLaw` and `TimeVerbFallbackLaw` were
+checked by breaking `lode/util/timefmt.lua`, `lode/cmds/players/time.lua` and
+`date.lua`, and the pref default in `master.lua` (each failed, the file
+restored and compared byte for byte): `effective` taking the finer level, a
+ceiling that is not a level failing open, the fallback not counted for a
+ceiling, `escape` removed from a rendered value, the all-empty check removed,
+padding `:07` to `:09` accepted, the format length cap off by one, an empty
+sentence accepted, 17 levels allowed, bad levels returned instead of the
+shipped ones, a bad sentence kept instead of its shipped one, `home` ignored,
+the ceiling ignored, an empty level counted as a query, `off` showing the wrong
+sentence, `time flies` taken as the verb, `date` showing the time, the default
+accuracy moved to the last level, a failing clock not counted as `error`, and
+`home` changing the sentence. Sequences of 1 to 3 steps for the verb laws.
+A second review added the `validate_name` action (token name length edges),
+a `needs_extra` check on every validate, and the plain tests
+`TestTimeVerbExtrasAndMoons` (a moon and a `fields` hook through the verbs) and
+`TestTimeVerbPrefSurvivesLevelChange`. It then broke: the moon name cap off by
+one (29 to 30), the extra name cap off by one, `needs_extra` always false, the
+verb never asking for extras or always asking, the ceiling read from the
+default clock, the `date` query counted as `time`, a pref that is not a level
+counting as the last, a ceiling that is not a level not counted, and an empty
+level counted as an `error`. All failed.
+
+`ClockLaw` and `TimeServiceLaw` were checked by breaking `time.lua` (and one
+line of `master.lua`): `floor` made `ceil`, the anchor not moved by a re-base (a
+pause lost the time), the offset ignored by `set`, the "already paused" check
+removed, the wall clock not held at the anchor, the lower clamp removed, the
+unknown-clock refusal not counted, writes allowed while held, the retry delay
+times 4, no pump after a failed save, a newer document accepted, no re-base on a
+rate change, a replaced document left in `degraded`, `save_failed` not marking
+the state unsaved, changes allowed while loading, a bad record kept, and the
+`time/` prefix removed from the protected keys. All failed with sequences of 1
+to 4 steps. Survivors: a `replaced` document not forcing a save (equivalent, a
+new record always does) and dropping bad records of clocks that are not in
+config (no sequence reached it). A second pass broke the limits (origin,
+offset and rate bounds, 64 records), the order of re-base and rate, the default
+clock, the world map and four counters; all failed. Survivors: a retry delay
+not reset after a good read (equivalent: a failed read cannot follow a good one
+in the same daemon) and the status fields that always equal the clock's. Known
+and left out of the "never goes back"
+check: above 2^51 seconds a re-base clamps the anchor before the offset is
+added, so a clock with a negative offset can fall by that offset (a date 140
+million years away).
+
+`TimeCommandParseLaw`, `TimeStaffLaw` and `TimeStaffCustomLaw` were checked by
+breaking `staff_time.lua`, `time.lua` and `calendar.lua` (each restored and
+compared byte for byte): the year digit cap 16 to 17, the month name looked up
+without lower-casing, `escape` removed from the month message, the 2^52 limit
+doubled, `set` not moving the real anchor, `pause` without a re-base, the
+refusal not counted, the upper clamp of a game second removed, the audit line
+renamed, the hour digit cap 9 to 10, the `build` check removed, `time.set`
+checked as `build`, the denied log line renamed, `resume` not moving the
+anchor, the change counter removed, the clock name lower-cased before the
+lookup, and no save after `pause`. All failed with sequences of 1 to 3 steps.
+The laws send hostile bytes but not `\v` or non-ASCII blanks (the Lua `%s`
+and Go `\s` differ there). They do not make saves fail (`TimeServiceLaw` does).
+
+`TimeEventLaw` and `TimeEventClockLaw` were checked by breaking `time.lua`
+(restored and compared byte for byte): `skipped` off by one, `>` changed to
+`>=`, a raising subscriber no longer isolated by `hooks.notify`, the fields not
+copied for each subscriber, the destructed not pruned, the events-off refusal
+removed, the timer cap 60 s to 600 s, `reload` and `change` not setting the
+timer, the subscriber gauge not updated, the subscribers of a dropped clock
+kept, the season wrap before the first season, the hour boundary taken from
+the day length, and the re-base on a rate change removed. Every one failed
+with 1 to 4 steps in one or both laws (the backward-jump case is rare:
+only `TimeEventLaw` found it, after many runs). The tick is seen through a
+hook on `Time.tick`
+that copies the stale-timer guard, so a mutation of that guard alone changes
+only how events are split between ticks and is not caught; the timer tests
+cover it. The 1000-subscriber limit is left to `TestTimeEventLimit`.
+
+A second review added the `time_changes` and `time_reloads` counters to the
+model, and the `jump_cycle` and `resub_cycle` actions in both laws. They
+caught: a kept baseline that a second subscriber resets (`on` moving it), a
+stale baseline after a kind is emptied, `set` refusing second 0, the count
+of `time_changes` labelled wrongly, a lost `time_reloads` count, `~=` for
+`>` in the send test, no subscriber recount after a tick, the status
+`events` flag always true, `off` count tested before the object check, and
+a day boundary taken from the hour length. A timer armed for a paused clock
+is not caught by the laws (an extra tick changes nothing a subscriber sees); only
+`TestTimeEventPauseAndResume` finds it.
+
+A third review added the `set_edge` action to `ClockLaw` and
+`TimeServiceLaw` (the first and last game second a clock can hold, and one
+outside each, through the clock's offset) and a leak check to the event laws
+(a subscriber must never see what an earlier one wrote into its copy of the
+fields, moon table included). Mutations caught: `set` refusing the last second
+(`>=` for `>`) or the first (`<=` for `<`), a moon table shared between
+subscribers, fields not copied, the season wrap `<=`, `skipped > 1` for the
+metric, `~=` for `>` in the send test, the calendar change resetting the
+anchor, a new clock starting at 0, the clamp above 2^52 removed, `resume` not
+moving the anchor, and in the format, area and calendar code a level name
+limit of 25, padding `:07`, `}}` not read, a repeated level name allowed, `date`
+formats not checked, the text limit, the default padding, a literal-only
+format shown as empty, an unknown text key not reported, the ceiling one level
+too fine, the hour and minute limits of `seconds`, the hook value limit, the
+dropped-field count, the season and weekday arithmetic, the world step before
+the area step, the area load count on every lookup, the 64-text log cap, and
+the `game` copy made shallow. Survivors, all equivalent: `floor` for `ceil`
+in the timer delay and a 2 s minimum timer (the next tick sees the boundary
+within a second), the subscriber count going below 0 (a tick recounts it), the
+retry delay not reset after a good read, and `escape` on a clock name in
+`/time` (a clock name is a plain word).
+
+`TimeFeatureLaw` was checked by breaking `lode/cmds/players/time.lua` (restored
+and compared byte for byte): the ceiling ignored (an exact time on the far
+clock, seen in 1 step), `home` treated as `local`, and `off` ignored. Each
+failed with 2 to 4 steps. Three more: the pref ignored (always `exact`), the
+`off` sentence replaced by `no_time`, and the pref error list joined with `;`
+(1 to 2 steps each). The model's `ceil` field is also compared against the
+`/time` overview, so a ceiling that is not shown is caught.
 
 Each law was checked by breaking the code on purpose: dropping the parser state
 between reads, removing `escape` from the lib, letting negotiation override a

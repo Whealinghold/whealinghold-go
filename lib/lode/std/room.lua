@@ -2,10 +2,17 @@
 -- exits, spawn) is class data, so editing the file and running update shows at once.
 -- A room holds paths to other rooms, never handles (doc/contracts/object-model.md, L4).
 local Object = inherit("lode/std/object")
+local Area = load_object("lode/std/area")
 local Room = setmetatable({}, { __index = Object })
 Room.is_room = true
 
 local RESET, RETRY, TRIES = 300, 5, 5
+
+-- The area of this room: the directory after game/domains/ (doc/lib/areas.md). Never nil.
+function Room:area() return Area.of(object_path(self)) end
+
+-- The clock name for this room: its own, its area's, its world's, the default (doc/lib/calendar.md).
+function Room:clock() return Area.resolve_clock(self._clock, self:area(), object_name(self)) end
 
 -- Fresh state only. The floor comes back later, in floor_restored.
 function Room:create()

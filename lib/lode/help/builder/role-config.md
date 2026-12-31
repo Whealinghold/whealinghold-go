@@ -17,7 +17,9 @@ and a key you set replaces the whole shipped value, so give all of `roles`:
 - `role_order` is lowest rank first. Always set it with `roles`.
 - The first role is what new characters get.
 - Permissions the lib checks: `build`, `bug.manage`, `bug.admin`,
-  `account.reset`, `account.lock` and `role.set`.
+  `account.reset`, `account.lock`, `role.set` and `time.set` (change a clock,
+  see `help calendar`). Add `time.set` to a role of your own table, or
+  `/time set` is refused.
 - One role needs `role.set`, so someone can use `/promote`.
 - Run `update("game/config/accounts")` or restart. A character that is playing
   keeps its role until it logs in again.

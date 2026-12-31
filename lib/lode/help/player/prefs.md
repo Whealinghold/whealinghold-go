@@ -15,6 +15,9 @@ Your choices are saved with your character.
 - `brief`: `on` or `off`. Moving shows only the room name and exits. `look`
   always shows the whole room. `/brief on|off` is a short way to set it.
 - `prompt`: `on` or `off`. Send a prompt line after each command.
+- `time`: `local`, `home` or `off`. Which clock `time` and `date` read
+  (`help time`).
+- `accuracy`: how exact `time` and `date` are (`help time`).
 - `prompt_format`: the text of the prompt, up to 40 characters. Setting it
   turns the prompt on. `/prompt set <text>` is a short way to set it.
 

@@ -242,13 +242,13 @@ func TestNpcBuilderSpeciesErrors(t *testing.T) {
 	}
 }
 
-// The genre guard: std, util and the shipped vocabularies carry no genre word. Game files and
+// The genre guard: std, util, the shipped calendars and the shipped vocabularies carry no genre word. Game files and
 // example packs are exempt (doc/lib/species.md).
 func TestStdIsGenreNeutral(t *testing.T) {
 	banned := regexp.MustCompile(`(?i)\b(undead|elf|elves|orc|orcs|mana|sword|dragon|wizard|goblin|zombie|vampire|spell|helm|helmet|centaur|brass|knight|castle|sorcerer|dwarf|dwarves|troll|potion)\b`)
 	root := "../../../../lib/lode"
 	var files []string
-	for _, d := range []string{"std", "util", "species"} {
+	for _, d := range []string{"std", "util", "species", "calendars"} {
 		err := filepath.WalkDir(filepath.Join(root, d), func(p string, e fs.DirEntry, err error) error {
 			if err == nil && !e.IsDir() && strings.HasSuffix(p, ".lua") {
 				files = append(files, p)
@@ -259,7 +259,7 @@ func TestStdIsGenreNeutral(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files = append(files, filepath.Join(root, "defaults/slots.lua"), filepath.Join(root, "defaults/tags.lua"))
+	files = append(files, filepath.Join(root, "defaults/slots.lua"), filepath.Join(root, "defaults/tags.lua"), filepath.Join(root, "defaults/calendar.lua"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {

@@ -29,8 +29,8 @@ return {
     moderator   = { "bug.manage", "account.lock" },
     wizard      = { "build", "bug.manage" },
     arch_wizard = { "build", "bug.manage", "bug.admin" },
-    admin       = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
-    site_owner  = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set" },
+    admin       = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set", "time.set" },
+    site_owner  = { "build", "bug.manage", "bug.admin", "account.reset", "account.lock", "role.set", "time.set" },
   },
   role_order   = { "player", "moderator", "wizard", "arch_wizard", "admin", "site_owner" },  -- lowest rank first
   password_min    = 10,

@@ -12,6 +12,8 @@ What each command needs is a permission of your role (`help role-config`).
   `account.lock`.
 - `/promote <character> <role>`: set a character's role. `role.set`
   (see `help promote`).
+- `/time`: show the clocks (`build`). `/time set|pause|resume <clock>`: change
+  one. `time.set` (see `help calendar`).
 
 `/reset` and `/lock` work only on accounts whose characters you outrank.
 See `doc/lib/accounts.md` and `doc/lib/bugs.md`.

@@ -52,6 +52,11 @@ only known fields.
 Register options and fields from your master's `create`. A reload of
 `lode/util/prefs` clears them.
 
+## Options Lode ships for the calendar
+
+`time` (`local`, `home` or `off`) and `accuracy` (a level name) choose what
+the `time` and `date` verbs show. See `help calendar`.
+
 ## Moving old data
 
 `/prompt` and `/brief` are now short ways into `/pref`. A character's old saved

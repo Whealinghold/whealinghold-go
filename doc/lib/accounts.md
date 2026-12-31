@@ -51,7 +51,9 @@ Failed logins are counted per account name (existing or not) and per address (fo
 times `max_failures`, because addresses are shared). Replies to a failure are
 delayed up to 10 seconds with `call_out`; after three failures on one connection it
 is closed. `permissions` are plain strings. `account.reset`, `account.lock`, `role.set`, `build`, `bug.manage` and `bug.admin` are
-checked by the standard lib today.
+checked by the standard lib today. The calendar adds `time.set` (`/time set`,
+`pause`, `resume`) to `admin` and `site_owner` (`calendar.md`). A role table of
+your own must add it.
 
 The failure table is not a fixed size. When it holds more than 2000 entries the lib
 removes every entry that is old and not locked. So its size is about the number of

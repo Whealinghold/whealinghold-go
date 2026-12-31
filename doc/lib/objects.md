@@ -2,7 +2,8 @@
 
 Status: the contract is `contracts/object-model.md`. Built: rooms, exits, items, simple NPCs,
 saving and rebuild of floors and belongings, the prelude with readable errors, and the commands
-`look`, `go`, `get`, `drop` and `i`. Your areas go in `lib/game/domains/<area>/` (see `layout.md`). The example area is `lib/lode/examples/start/`. Not built yet: the
+`look`, `go`, `get`, `drop` and `i`. Your areas go in `lib/game/domains/<area>/` (see `layout.md`). An area may have an `area.lua` that says what it is (see
+`areas.md`). The example area is `lib/lode/examples/start/`. Not built yet: the
 `reset_room` admin command, the "did you mean" hint for a misspelt constructor (`romm {`), a
 `state size` cap of 4 KiB (the 1 MiB save limit still applies), and ambient NPC chatter (`talk`
 lines are said when a player arrives; `on_tick` is accepted but nothing calls it yet).

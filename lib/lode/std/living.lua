@@ -44,6 +44,17 @@ function Living:tags()
   return out
 end
 
+-- Where it is: the area and the clock name of its environment, the defaults in the void.
+local Area = load_object("lode/std/area")
+function Living:area()
+  local here = environment(self)
+  return here and here.area and here:area() or Area.default("")
+end
+function Living:clock()
+  local here = environment(self)
+  return here and here.clock and here:clock() or Area.resolve_clock(nil, Area.default(""), "the void")
+end
+
 function Living:tell(text) end -- an NPC hears nothing
 function Living:show(text) self:tell(text) end
 

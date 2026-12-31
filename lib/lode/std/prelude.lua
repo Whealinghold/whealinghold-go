@@ -68,6 +68,16 @@ local CHECK = {
     local ok, why = Species.plain(v)
     if not ok then error(where .. ": " .. why, 0) end
   end,
+  label = function(v, where)
+    if type(v) ~= "string" then error(where .. ": expected a string, got " .. kind_of(v), 0) end
+    if #v < 1 or #v > 40 or v:find("%c") then error(where .. ": expected 1 to 40 printable characters", 0) end
+  end,
+  ident = function(v, where)
+    if type(v) ~= "string" then error(where .. ": expected a string, got " .. kind_of(v), 0) end
+    if #v > 32 or not v:match("^[a-z][a-z0-9_]*$") then
+      error(where .. ": expected a lower case word (a-z, 0-9, _), at most 32 characters", 0)
+    end
+  end,
   hook = function(v, where)
     if type(v) ~= "function" then error(where .. ": expected a function, got " .. kind_of(v), 0) end
   end,
@@ -106,6 +116,18 @@ local function spawn(v, where)
   return out
 end
 
+-- A clock name: also checked against the registry when there is one. The check is made again when
+-- the clock is looked up, because the registry can change (doc/lib/calendar.md).
+function CHECK.clockname(v, where)
+  CHECK.ident(v, where)
+  local T = find_object("lode/daemons/clocks")
+  local set = {}
+  for _, n in ipairs(T and T:names() or {}) do set[n] = true end
+  if next(set) and not set[v] then
+    error(where .. ": unknown clock '" .. v .. "'" .. suggest(v, set), 0)
+  end
+end
+
 local function build(kind, dir, spec)
   local def = Schema[kind]
   if type(spec) ~= "table" or getmetatable(spec) ~= nil then
@@ -122,10 +144,10 @@ local function build(kind, dir, spec)
     if t == "exits" then v = exits(v, where, dir)
     elseif t == "spawn" then v = spawn(v, where)
     else CHECK[t](v, where) end
-    class[k] = v
+    class[def.keep and def.keep[k] or k] = v
   end
   for f, t in pairs(def.fields) do
-    if t:sub(-1) == "!" and class[f] == nil then error(kind .. "." .. f .. ": required", 0) end
+    if t:sub(-1) == "!" and class[def.keep and def.keep[f] or f] == nil then error(kind .. "." .. f .. ": required", 0) end
   end
   return setmetatable(class, { __index = load_object(def.base) })
 end

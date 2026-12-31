@@ -13,7 +13,7 @@ doc/
     gmcp.md              GMCP packages, JSON shapes, naming, limits, client messages
     accounts.md          accounts, characters, login, admin reset (phase 1 built)
     bugs.md              player bug reports: keys, lifecycle, forwarding (built)
-    object-model.md      object lifecycle: clone, blueprint, destruct, environment, inventory, saving and rebuild, decisions (designed)
+    object-model.md      object lifecycle: clone, blueprint, destruct, environment, inventory, saving and rebuild, decisions (built)
     lib-layout.md        required lib paths and file conventions
   driver/                how the driver works inside
     architecture.md      packages, goroutines, the single-threaded game loop
@@ -41,6 +41,8 @@ doc/
     species.md           species and tags: a body and opaque tags, composed from a base (built)
     slots.md             slots, layers and `covers`: what an item covers and how wearing works (wearing built)
     commands.md          commands by role, one file each, the ancestor class
+    areas.md             `area.lua`: what an area is, its world and clock (built)
+    calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
@@ -56,6 +58,8 @@ doc/
     0010-object-model.md        driver owns identity and containment, lib owns policy
     0011-lode-and-game-split.md Lode ships, the game owns lib/game/
     0012-species-and-worn-gear.md species, opaque tags and worn gear in std
+    0013-calendar-and-clocks.md calendars as data, clocks as derived state (built)
+    0014-areas.md               areas and `area.lua` in std (built)
 ```
 
 ## Rules

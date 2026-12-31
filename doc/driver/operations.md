@@ -81,6 +81,12 @@ that runs is counted by the base command class (`lib/lode/cmds/command.lua`,
 | `wheal_lib_command_role{label}` | counter | command runs by the role of the player |
 | `wheal_lib_command_denied{label}` | counter | slash commands refused to a role below the command's folder |
 
+The calendar and clocks (`lib/lode/daemons/time.lua`) make 18 more names, all
+starting `time_`: state and save gauges, config errors, queries, staff changes,
+and boundary events. `doc/lib/calendar.md` ("Metrics") lists each one. Watch
+`wheal_lib_time_state` (2 is degraded), `wheal_lib_time_unsaved` (1 for long
+means the store is failing) and `wheal_lib_time_config_errors`.
+
 The label is a command name or a role, a small fixed set. Lib metrics are
 limited to 64 names and 512 series in all, so a game with very many commands may
 hit that limit. The lib ignores the error and the extra commands go uncounted.

@@ -197,7 +197,7 @@ func (l *ArgsLaw) long(n int) {
 func (l *ArgsLaw) junk(s string) {
 	got, err := call(l.rt, l.probe, "shape", lua.LString(s))
 	l.stats.junk++
-	if err != nil || (got != "OK" && !(strings.HasPrefix(got, "ERR:") && len(got) > 4)) {
+	if err != nil || (got != "OK" && (!strings.HasPrefix(got, "ERR:") || len(got) <= 4)) {
 		l.bad = fmt.Sprintf("junk %q gave %q %v", s, got, err)
 	}
 }

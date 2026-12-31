@@ -4,5 +4,6 @@
 return {
   brief = false,          -- travel shows only the room title and exits
   prompt = true,          -- send a prompt line after each command
+  time = "local",         -- time and date read: local, home or off (doc/lib/calendar.md)
   prompt_format = ">",    -- up to 40 printable ASCII characters; {name}, {room}, {role} fill in
 }

@@ -372,6 +372,7 @@ func TestMoreNoLocalProvider(t *testing.T) {
 				t.Errorf("%s / %q: a password was asked for or checked", cfg, line)
 			}
 		}
+		delete(w.docs, "time/clocks") // the clocks write their own first record at boot
 		if len(w.docs) != 0 {
 			t.Errorf("%s: wrote %v", cfg, w.docs)
 		}

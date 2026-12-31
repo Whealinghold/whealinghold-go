@@ -93,7 +93,8 @@ returns anything but `true`, or fails, denies the action. See
 `contracts/master-object.md`.
 
 The standard lib protects `player/`, `state/`, `account/`, `identity/`, `name/` and
-`audit/` this way (see `contracts/master-object.md`).
+`audit/` this way (see `contracts/master-object.md`). The calendar adds `time/`,
+owned by `lode/daemons/time.lua` (`lib/calendar.md`).
 
 Roles and privilege levels are lib data, saved in `lib_objects` like any other
 field. The driver stores no role table and knows no role names. A suggested lib

@@ -48,4 +48,9 @@ end
 function Object:_enter(what, from) if self.on_enter then self:on_enter(what, from) end end
 function Object:_leave(what, to) if self.on_leave then self:on_leave(what, to) end end
 
+-- Boundary events from the Time daemon (doc/lib/calendar.md). Dull defaults: a subscriber overrides.
+function Object:on_hour(clock, fields, skipped) end
+function Object:on_day(clock, fields, skipped) end
+function Object:on_season(clock, fields, skipped) end
+
 return Object

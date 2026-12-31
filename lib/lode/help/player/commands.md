@@ -9,6 +9,7 @@
 - `wear <thing>`: put on something you carry.
 - `remove <thing>`: take off something you wear.
 - `equipment`: list what you wear and where.
+- `time`, `date`: what time and day it is (`help time`).
 - `help [topic]` or `/help [topic]`: read a help topic.
 - `/brief on|off`: short room descriptions when you move.
 - `/prompt`: control the input prompt.

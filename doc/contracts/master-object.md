@@ -44,7 +44,10 @@ per-address connection limit (`-max-conn-per-ip`), which needs no lib.
 
 `lib/lode/master.lua` has a working policy (a `PROTECTED` table of prefix to owning file):
 `player/` belongs to `lode/std/player.lua`, `state/` to `lode/std/persistent.lua`, and
-`account/`, `identity/`, `name/` and `audit/` to `lode/daemons/accounts.lua`. It also refuses a listing whose prefix could match a
+`account/`, `identity/`, `name/` and `audit/` to `lode/daemons/accounts.lua`.
+The `time/` prefix (the saved clocks, `doc/lib/calendar.md`)
+belongs to `lode/daemons/time.lua`, and the master forwards `save_failed` for
+`time/` keys to it. It also refuses a listing whose prefix could match a
 player key (`""`, `"pl"`, `"player/a"`), because key names reveal which players
 exist. `valid_list` is separate from `valid_restore` for this reason: a prefix
 is not a key, so a rule written for keys would miss `""`.
