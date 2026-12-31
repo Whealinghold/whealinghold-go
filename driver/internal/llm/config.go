@@ -144,25 +144,8 @@ func ParseConfig(src []byte, getenv func(string) string, read func(string) ([]by
 	}
 	var err error
 	if llmOn {
-		u, err := url.Parse(f.Endpoint)
-		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(f.Endpoint, " \r\n") {
-			return nil, errors.New("endpoint must be an http(s) URL with a host and no user:pass@")
-		}
-		c.Endpoint = f.Endpoint
-		switch {
-		case (f.KeyEnv == "") == (f.KeyFile == ""):
-			return nil, errors.New("give exactly one of key_env and key_file")
-		case f.KeyEnv != "":
-			c.Key = getenv(f.KeyEnv)
-		default:
-			b, err := read(f.KeyFile)
-			if err != nil {
-				return nil, errors.New("key_file cannot be read")
-			}
-			c.Key = strings.TrimRight(string(b), "\r\n")
-		}
-		if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00") {
-			return nil, errors.New("the key is empty or has control characters")
+		if err := c.parseEndpoint(f, getenv, read); err != nil {
+			return nil, err
 		}
 	}
 	if c.Concurrency, err = bounded("concurrency", f.Concurrency, 2, 1, 32); err != nil {
@@ -204,6 +187,39 @@ func ParseConfig(src []byte, getenv func(string) string, read func(string) ([]by
 	}
 	return c, nil
 }
+
+// parseEndpoint reads the endpoint and its key.
+func (c *Config) parseEndpoint(f fileConfig, getenv func(string) string, read func(string) ([]byte, error)) error {
+	if badURL(f.Endpoint) {
+		return errors.New("endpoint must be an http(s) URL with a host and no user:pass@")
+	}
+	c.Endpoint = f.Endpoint
+	switch {
+	case (f.KeyEnv == "") == (f.KeyFile == ""):
+		return errors.New("give exactly one of key_env and key_file")
+	case f.KeyEnv != "":
+		c.Key = getenv(f.KeyEnv)
+	default:
+		b, err := read(f.KeyFile)
+		if err != nil {
+			return errors.New("key_file cannot be read")
+		}
+		c.Key = strings.TrimRight(string(b), "\r\n")
+	}
+	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00") {
+		return errors.New("the key is empty or has control characters")
+	}
+	return nil
+}
+
+// badURL is true unless raw is an http(s) URL with a host and no user:pass@.
+func badURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(raw, " \r\n")
+}
+
+// badModel is true unless m is a model name: set, up to 200 bytes, no control characters.
+func badModel(m string) bool { return m == "" || len(m) > 200 || strings.ContainsAny(m, "\r\n\x00") }
 
 func bounded(name string, v, def, lo, hi int) (int, error) {
 	if v == 0 {
@@ -266,7 +282,7 @@ func (c *Config) parseAliases(f fileConfig) (err error) {
 			return errors.New("an alias name must match [a-z0-9_-]{1,32}")
 		}
 		al := Alias{Model: a.Model}
-		if a.Model == "" || len(a.Model) > 200 || strings.ContainsAny(a.Model, "\r\n\x00") {
+		if badModel(a.Model) {
 			return fmt.Errorf("alias %q: model is required (up to 200 bytes, no control characters)", name)
 		}
 		if al.MaxTokens, err = bounded("alias "+name+": max_tokens", a.MaxTokens, 256, 1, 32768); err != nil {

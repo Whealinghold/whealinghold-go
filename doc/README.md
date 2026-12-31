@@ -44,6 +44,8 @@ doc/
     areas.md             `area.lua`: what an area is, its world and clock (built)
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
+  prd/                   product requirements: what a feature should do for its users
+    tactical-combat.md   optional ranged and tactical combat (draft)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
     0001-own-language.md        superseded by 0003

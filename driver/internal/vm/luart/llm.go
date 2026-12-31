@@ -118,17 +118,7 @@ func parseLLMRequest(ls *lua.LState, t *lua.LTable) vm.LLMRequest {
 			}
 			req.MaxTokens = int(n)
 		case "messages":
-			mt, ok := v.(*lua.LTable)
-			if !ok || mt.Len() < 1 || mt.Len() > maxLLMMessages {
-				ls.ArgError(1, fmt.Sprintf("messages must be a list of 1 to %d entries", maxLLMMessages))
-			}
-			for i := 1; i <= mt.Len(); i++ {
-				req.Messages = append(req.Messages, parseLLMMessage(ls, mt.RawGetInt(i)))
-			}
-			if mt.Len() != countKeys(mt) {
-				ls.ArgError(1, "messages must be a list")
-			}
-			haveMessages = true
+			req.Messages, haveMessages = parseLLMMessages(ls, v), true
 		default:
 			ls.ArgError(1, fmt.Sprintf("unknown field %q", k.String()))
 		}
@@ -142,6 +132,21 @@ func parseLLMRequest(ls *lua.LState, t *lua.LTable) vm.LLMRequest {
 		ls.ArgError(1, "messages is required")
 	}
 	return req
+}
+
+func parseLLMMessages(ls *lua.LState, v lua.LValue) []vm.LLMMessage {
+	mt, ok := v.(*lua.LTable)
+	if !ok || mt.Len() < 1 || mt.Len() > maxLLMMessages {
+		ls.ArgError(1, fmt.Sprintf("messages must be a list of 1 to %d entries", maxLLMMessages))
+	}
+	var msgs []vm.LLMMessage
+	for i := 1; i <= mt.Len(); i++ {
+		msgs = append(msgs, parseLLMMessage(ls, mt.RawGetInt(i)))
+	}
+	if mt.Len() != countKeys(mt) {
+		ls.ArgError(1, "messages must be a list")
+	}
+	return msgs
 }
 
 func parseLLMMessage(ls *lua.LState, v lua.LValue) vm.LLMMessage {

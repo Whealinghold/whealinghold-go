@@ -161,6 +161,42 @@ func parseDecideRequest(ls *lua.LState, t *lua.LTable) vm.DecideRequest {
 	return req
 }
 
+// parseDecideQuestion reads the fields of one question into q.
+func parseDecideQuestion(ls *lua.LState, q *vm.DecideQuestion, fk, fv lua.LValue) {
+	switch fk.String() {
+	case "type":
+		s, ok := fv.(lua.LString)
+		if !ok {
+			ls.ArgError(1, "a question type must be a string")
+		}
+		q.Type = string(s)
+	case "options":
+		ot, ok := fv.(*lua.LTable)
+		if !ok || ot.Len() > vm.MaxDecideOptions || ot.Len() != countKeys(ot) {
+			ls.ArgError(1, "options must be a list of strings")
+		}
+		for i := 1; i <= ot.Len(); i++ {
+			s, ok := ot.RawGetInt(i).(lua.LString)
+			if !ok {
+				ls.ArgError(1, "options must be a list of strings")
+			}
+			q.Options = append(q.Options, string(s))
+		}
+	case "min", "max":
+		n, ok := fv.(lua.LNumber)
+		if !ok || math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+			ls.ArgError(1, "min and max must be finite numbers")
+		}
+		if fk.String() == "min" {
+			q.Min = float64(n)
+		} else {
+			q.Max = float64(n)
+		}
+	default:
+		ls.ArgError(1, fmt.Sprintf("unknown question field %q", fk.String()))
+	}
+}
+
 func parseDecideQuestions(ls *lua.LState, t *lua.LTable) []vm.DecideQuestion {
 	var qs []vm.DecideQuestion
 	t.ForEach(func(k, v lua.LValue) {
@@ -173,40 +209,7 @@ func parseDecideQuestions(ls *lua.LState, t *lua.LTable) []vm.DecideQuestion {
 			ls.ArgError(1, "too many questions")
 		}
 		q := vm.DecideQuestion{ID: string(id)}
-		qt.ForEach(func(fk, fv lua.LValue) {
-			switch fk.String() {
-			case "type":
-				s, ok := fv.(lua.LString)
-				if !ok {
-					ls.ArgError(1, "a question type must be a string")
-				}
-				q.Type = string(s)
-			case "options":
-				ot, ok := fv.(*lua.LTable)
-				if !ok || ot.Len() > vm.MaxDecideOptions || ot.Len() != countKeys(ot) {
-					ls.ArgError(1, "options must be a list of strings")
-				}
-				for i := 1; i <= ot.Len(); i++ {
-					s, ok := ot.RawGetInt(i).(lua.LString)
-					if !ok {
-						ls.ArgError(1, "options must be a list of strings")
-					}
-					q.Options = append(q.Options, string(s))
-				}
-			case "min", "max":
-				n, ok := fv.(lua.LNumber)
-				if !ok || math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
-					ls.ArgError(1, "min and max must be finite numbers")
-				}
-				if fk.String() == "min" {
-					q.Min = float64(n)
-				} else {
-					q.Max = float64(n)
-				}
-			default:
-				ls.ArgError(1, fmt.Sprintf("unknown question field %q", fk.String()))
-			}
-		})
+		qt.ForEach(func(fk, fv lua.LValue) { parseDecideQuestion(ls, &q, fk, fv) })
 		qs = append(qs, q)
 	})
 	slices.SortFunc(qs, func(a, b vm.DecideQuestion) int {

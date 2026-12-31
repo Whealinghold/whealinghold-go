@@ -435,16 +435,7 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 		defer c.Close()
 	}
 	if sf, ok := rt.(vm.SaveFailer); ok && cfg.Store != nil {
-		cfg.Store.OnSaveFail(func(key string, err error) { // runs on the worker goroutine
-			reason := "database error"
-			if errors.Is(err, context.DeadlineExceeded) {
-				reason = "timeout"
-			}
-			select {
-			case g.loaded <- func() error { return sf.SaveFailed(key, reason) }:
-			case <-ctx.Done():
-			}
-		})
+		g.hookSaveFailures(sf)
 		defer cfg.Store.OnSaveFail(nil)
 	}
 
@@ -488,34 +479,63 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 			return nil // connection goroutines see ctx too and close themselves
 		case <-tick.C:
 			t0 = time.Now()
-			g.cfg.Metrics.Beat.Store(t0.UnixNano())
-			g.sampleOutput()
-			g.refreshLLMGauges() // the budget resets at the UTC day, with no call to notice it
-			g.finish("heartbeat", 0, g.rt.Heartbeat())
-			g.sweepIdle(time.Now())
-			g.refreshMSSP(false)
+			g.beat(t0)
 		case ev := <-events:
 			t0 = time.Now()
 			g.handle(ev)
 		}
 		g.cfg.Metrics.LoopIter.Observe(time.Since(t0))
-		g.cfg.Metrics.WorkQueue.Store(int64(len(g.work)))
-		g.cfg.Metrics.LoadedQueue.Store(int64(len(g.loaded)))
-		g.cfg.Metrics.HTTPQueue.Store(int64(len(g.httpq)))
-		g.cfg.Metrics.Conns.Store(int64(len(g.conns)))
-		g.cfg.Metrics.CallOuts.Store(int64(g.sched.Len()))
-		g.cfg.Metrics.EventsQueue.Store(int64(len(events)))
-		if g.cdDue { // never inside another apply: the efun only sets this
-			g.cdDue = false
-			left := max(0, int((time.Until(g.stopAt)+time.Second-1)/time.Second))
-			if s, ok := g.rt.(vm.Shutdowner); ok {
-				g.finish("shutdown", 0, s.Shutdown(left))
-			}
-			if left == 0 {
-				return nil // the caller closes the store worker, which finishes the queued saves
-			}
+		g.sampleQueues(len(events))
+		if g.cdDue && g.countdownStep() { // never inside another apply: the efun only sets cdDue
+			return nil // the caller closes the store worker, which finishes the queued saves
 		}
 	}
+}
+
+// hookSaveFailures hands failed saves to the lib's save_failed apply, on the loop.
+func (g *game) hookSaveFailures(sf vm.SaveFailer) {
+	g.cfg.Store.OnSaveFail(func(key string, err error) { // runs on the worker goroutine
+		reason := "database error"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "timeout"
+		}
+		select {
+		case g.loaded <- func() error { return sf.SaveFailed(key, reason) }:
+		case <-g.ctx.Done():
+		}
+	})
+}
+
+// beat is one heartbeat tick: gauges, the lib's heart_beat, idle checks.
+func (g *game) beat(t0 time.Time) {
+	g.cfg.Metrics.Beat.Store(t0.UnixNano())
+	g.sampleOutput()
+	g.refreshLLMGauges() // the budget resets at the UTC day, with no call to notice it
+	g.finish("heartbeat", 0, g.rt.Heartbeat())
+	g.sweepIdle(time.Now())
+	g.refreshMSSP(false)
+}
+
+// sampleQueues records the queue depths after each wake-up.
+func (g *game) sampleQueues(events int) {
+	m := g.cfg.Metrics
+	m.WorkQueue.Store(int64(len(g.work)))
+	m.LoadedQueue.Store(int64(len(g.loaded)))
+	m.HTTPQueue.Store(int64(len(g.httpq)))
+	m.Conns.Store(int64(len(g.conns)))
+	m.CallOuts.Store(int64(g.sched.Len()))
+	m.EventsQueue.Store(int64(events))
+}
+
+// countdownStep calls the lib's shutdown apply with the seconds left. It reports true
+// when the countdown has ended and Run must return.
+func (g *game) countdownStep() bool {
+	g.cdDue = false
+	left := max(0, int((time.Until(g.stopAt)+time.Second-1)/time.Second))
+	if s, ok := g.rt.(vm.Shutdowner); ok {
+		g.finish("shutdown", 0, s.Shutdown(left))
+	}
+	return left == 0
 }
 
 // maxCountdown is the longest stop the lib may ask for.

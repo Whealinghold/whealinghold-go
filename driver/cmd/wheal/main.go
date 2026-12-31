@@ -113,21 +113,8 @@ func run(cfg config.Config) int {
 	// second cancels ctx, which every goroutine watches, to stop at once.
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	sigs := make(chan os.Signal, 2)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigs)
-	stopReq := make(chan struct{})
-	go func() {
-		<-sigs
-		slog.Info("stopping", "countdown", cfg.ShutdownCountdown)
-		close(stopReq)
-		select {
-		case <-sigs:
-			slog.Warn("second signal: stopping now")
-			stop()
-		case <-ctx.Done():
-		}
-	}()
+	stopReq, unwatch := watchSignals(ctx, stop, cfg.ShutdownCountdown)
+	defer unwatch()
 
 	slog.Info("starting", "version", version, "addr", cfg.Addr, "tls_addr", cfg.TLSAddr, "lib_dir", cfg.LibDir, "reader_policy", cfg.Reader, "apply_timeout", cfg.ApplyTimeout, "apply_memory_mib", cfg.ApplyMemoryMiB, "heap_limit_mib", cfg.HeapMiB, "heartbeat", heartbeat, "database", cfg.DatabaseLabel(), "max_conn_per_ip", cfg.MaxConnPerIP)
 
@@ -159,16 +146,7 @@ func run(cfg config.Config) int {
 	var ids atomic.Int64                         // shared, so connection ids are unique across listeners
 	limit := server.NewLimiter(cfg.MaxConnPerIP) // shared too, so the per-address count covers every port
 	opts := server.Options{MCCP: cfg.MCCP, Metrics: set}
-	var mssp []telnet.MSSPVar
-	if cfg.MSSP {
-		opts.MSSP = new(server.MSSP)
-		mssp = append(mssp, telnet.MSSPVar{Name: "NAME", Value: cfg.MudName})
-		for _, v := range []telnet.MSSPVar{{Name: "HOSTNAME", Value: cfg.MSSPHost}, {Name: "WEBSITE", Value: cfg.MSSPSite}} {
-			if v.Value != "" {
-				mssp = append(mssp, v)
-			}
-		}
-	}
+	mssp := msspVars(cfg, &opts)
 	for _, l := range lns {
 		go func() {
 			serveErrCh <- server.ServeOptions(ctx, l, events, &ids, limit, flood, opts)
@@ -178,21 +156,14 @@ func run(cfg config.Config) int {
 
 	stats := applystats.New(cfg.SlowApply)
 	if cfg.MetricsAddr != "" {
-		var lc net.ListenConfig
-		mln, err := lc.Listen(ctx, "tcp", cfg.MetricsListenAddr())
-		if err != nil {
-			slog.Error("metrics listen failed", "err", err)
-			return 1
-		}
 		src := metrics.Sources{Set: set, Stats: stats, Store: saver, Heartbeat: heartbeat, Version: version, HeapLimit: cfg.HeapMiB << 20}
 		if tracker != nil {
 			src.Tracker = tracker
 		}
-		go func() {
-			if err := metrics.Serve(ctx, mln, src); err != nil {
-				slog.Warn("metrics server stopped", "err", err)
-			}
-		}()
+		if err := serveMetrics(ctx, cfg, src); err != nil {
+			slog.Error("metrics listen failed", "err", err)
+			return 1
+		}
 	}
 
 	// The game loop runs on this goroutine.
@@ -227,6 +198,56 @@ func run(cfg config.Config) int {
 	}
 	slog.Info("stopped") // without this a clean exit looks like a crash in the log
 	return 0
+}
+
+// watchSignals turns the first SIGINT or SIGTERM into a close of the returned channel (a
+// graceful stop) and the second into stop() (stop at once). The returned func undoes it.
+func watchSignals(ctx context.Context, stop func(), countdown time.Duration) (stopReq <-chan struct{}, unwatch func()) {
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	req := make(chan struct{})
+	go func() {
+		<-sigs
+		slog.Info("stopping", "countdown", countdown)
+		close(req)
+		select {
+		case <-sigs:
+			slog.Warn("second signal: stopping now")
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	return req, func() { signal.Stop(sigs) }
+}
+
+// msspVars sets opts.MSSP and returns the MSSP variables when MSSP is on.
+func msspVars(cfg config.Config, opts *server.Options) []telnet.MSSPVar {
+	if !cfg.MSSP {
+		return nil
+	}
+	opts.MSSP = new(server.MSSP)
+	vars := []telnet.MSSPVar{{Name: "NAME", Value: cfg.MudName}}
+	for _, v := range []telnet.MSSPVar{{Name: "HOSTNAME", Value: cfg.MSSPHost}, {Name: "WEBSITE", Value: cfg.MSSPSite}} {
+		if v.Value != "" {
+			vars = append(vars, v)
+		}
+	}
+	return vars
+}
+
+// serveMetrics listens on the metrics address and serves in the background.
+func serveMetrics(ctx context.Context, cfg config.Config, src metrics.Sources) error {
+	var lc net.ListenConfig
+	mln, err := lc.Listen(ctx, "tcp", cfg.MetricsListenAddr())
+	if err != nil {
+		return err
+	}
+	go func() {
+		if err := metrics.Serve(ctx, mln, src); err != nil {
+			slog.Warn("metrics server stopped", "err", err)
+		}
+	}()
+	return nil
 }
 
 // listen opens the telnet listener, and the TLS one when it is configured.

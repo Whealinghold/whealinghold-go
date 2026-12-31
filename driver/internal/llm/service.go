@@ -214,17 +214,7 @@ func (s *Service) Run(ctx context.Context, req vm.LLMRequest, r *Reservation) (r
 			slog.Error("llm_complete panicked", "type", fmt.Sprintf("%T", p))
 			res, code = vm.LLMResult{}, vm.LLMUnavailable
 		}
-		switch {
-		case out.Prompt+out.Completion > 0:
-			s.gate.Settle(r, out.Prompt+out.Completion)
-		case spent:
-			s.gate.Settle(r, r.tokens) // cost unknown: keep the whole reservation
-		default:
-			s.gate.Release(r)
-		}
-		if s.sink != nil && (spent || out.Prompt+out.Completion > 0) {
-			s.sink.add(r.day, req.Alias, store.Usage{Calls: 1, Prompt: out.Prompt, Completion: out.Completion})
-		}
+		s.settle(r, req.Alias, out, spent)
 	}()
 	body := chatBody{Model: a.Model, MaxTokens: req.MaxTokens, N: 1}
 	for _, m := range req.Messages {
@@ -252,39 +242,65 @@ func (s *Service) Run(ctx context.Context, req vm.LLMRequest, r *Reservation) (r
 		spent = code == vm.LLMTimeout || code == vm.LLMTooLarge || (code == vm.LLMUnavailable && isTransport(err))
 		return res, code, out
 	}
-	switch resp.Status {
-	case http.StatusOK:
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+	if code = s.statusError(req.Alias, resp.Status); code != "" {
 		spent = false
-		return res, vm.LLMBadRequest, out
-	case http.StatusTooManyRequests:
-		spent = false
-		return res, vm.LLMBusy, out
-	default:
-		spent = false
-		slog.Warn("llm gateway answered", "alias", req.Alias, "status", resp.Status)
-		s.upstream("llm", req.Alias, decide.StatusKind(resp.Status))
-		return res, vm.LLMUnavailable, out
+		return res, code, out
 	}
+	res, code = s.reply(req, resp.Body, &out)
+	return res, code, out
+}
+
+// statusError maps a gateway status to a code; "" means the call went through.
+func (s *Service) statusError(alias string, status int) vm.LLMError {
+	switch status {
+	case http.StatusOK:
+		return ""
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return vm.LLMBadRequest
+	case http.StatusTooManyRequests:
+		return vm.LLMBusy
+	}
+	slog.Warn("llm gateway answered", "alias", alias, "status", status)
+	s.upstream("llm", alias, decide.StatusKind(status))
+	return vm.LLMUnavailable
+}
+
+// reply reads the gateway's answer and records the tokens it used in out.
+func (s *Service) reply(req vm.LLMRequest, body []byte, out *Outcome) (vm.LLMResult, vm.LLMError) {
 	var rep chatReply
-	if err := json.Unmarshal(resp.Body, &rep); err != nil || len(rep.Choices) == 0 || rep.Choices[0].Message.Content == nil {
+	if err := json.Unmarshal(body, &rep); err != nil || len(rep.Choices) == 0 || rep.Choices[0].Message.Content == nil {
 		slog.Warn("llm gateway sent a reply we cannot use", "alias", req.Alias)
 		s.upstream("llm", req.Alias, "bad_reply")
-		return res, vm.LLMUnavailable, out
+		return vm.LLMResult{}, vm.LLMUnavailable
 	}
 	out.Prompt, out.Completion = max(rep.Usage.Prompt, 0), max(rep.Usage.Completion, 0)
 	c := rep.Choices[0]
 	if hasValue(c.Message.ToolCalls) || hasValue(c.Message.FunctionCall) || c.FinishReason == "tool_calls" || c.FinishReason == "function_call" {
-		return res, vm.LLMUnavailable, out
+		return vm.LLMResult{}, vm.LLMUnavailable
 	}
 	if c.FinishReason == "content_filter" {
-		return res, vm.LLMRefused, out
+		return vm.LLMResult{}, vm.LLMRefused
 	}
 	text := Sanitize(*c.Message.Content)
 	if len(text) > max(1024, req.MaxTokens*8) {
-		return res, vm.LLMTooLarge, out
+		return vm.LLMResult{}, vm.LLMTooLarge
 	}
-	return vm.LLMResult{Text: text, Finish: Sanitize(c.FinishReason), PromptTokens: int(out.Prompt), CompletionTokens: int(out.Completion)}, "", out
+	return vm.LLMResult{Text: text, Finish: Sanitize(c.FinishReason), PromptTokens: int(out.Prompt), CompletionTokens: int(out.Completion)}, ""
+}
+
+// settle returns or charges the reservation once the call is over.
+func (s *Service) settle(r *Reservation, alias string, out Outcome, spent bool) {
+	switch {
+	case out.Prompt+out.Completion > 0:
+		s.gate.Settle(r, out.Prompt+out.Completion)
+	case spent:
+		s.gate.Settle(r, r.tokens) // cost unknown: keep the whole reservation
+	default:
+		s.gate.Release(r)
+	}
+	if s.sink != nil && (spent || out.Prompt+out.Completion > 0) {
+		s.sink.add(r.day, alias, store.Usage{Calls: 1, Prompt: out.Prompt, Completion: out.Completion})
+	}
 }
 
 func hasValue(b json.RawMessage) bool {

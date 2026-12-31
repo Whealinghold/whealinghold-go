@@ -175,7 +175,15 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 func (c Config) Validate() error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	c.validateRuntime(bad)
+	c.validateNet(bad)
+	c.validateHTTP(bad)
+	c.validateIdP(bad)
+	return errors.Join(errs...)
+}
 
+// validateRuntime checks the reader policy and the lib's limits.
+func (c Config) validateRuntime(bad func(string, ...any)) {
 	switch c.Reader {
 	case "auto", "hint", "ignore":
 	default:
@@ -196,6 +204,10 @@ func (c Config) Validate() error {
 	if c.MaxContents < 1 || c.MaxContents > 100_000 {
 		bad("-max-contents %d must be from 1 to 100000", c.MaxContents)
 	}
+}
+
+// validateNet checks connections, flood control, TLS and MSSP.
+func (c Config) validateNet(bad func(string, ...any)) {
 	if c.SlowApply < 0 {
 		bad("-slow-apply must not be negative")
 	}
@@ -218,6 +230,10 @@ func (c Config) Validate() error {
 	if c.MudName == "" || len(c.MudName) > MaxMSSPText || len(c.MSSPHost) > MaxMSSPText || len(c.MSSPSite) > MaxMSSPText {
 		bad("-mud-name must not be empty, and it and -mssp-hostname and -mssp-website must be at most %d bytes", MaxMSSPText)
 	}
+}
+
+// validateHTTP checks the outbound http settings.
+func (c Config) validateHTTP(bad func(string, ...any)) {
 	if c.HTTPTimeout < 100*time.Millisecond || c.HTTPTimeout > 2*time.Minute {
 		bad("-http-timeout %v must be from 100ms to 2m", c.HTTPTimeout)
 	}
@@ -236,6 +252,10 @@ func (c Config) Validate() error {
 	if c.HTTPAllow == "" && (c.HTTPSecrets != "" || c.HTTPAllowIP != "") {
 		bad("-http-secrets and -http-allow-ip need -http-allow")
 	}
+}
+
+// validateIdP checks the identity provider and operator settings.
+func (c Config) validateIdP(bad func(string, ...any)) {
 	if c.IdPTimeout < 100*time.Millisecond || c.IdPTimeout > 2*time.Minute {
 		bad("-idp-timeout %v must be from 100ms to 2m", c.IdPTimeout)
 	}
@@ -263,7 +283,6 @@ func (c Config) Validate() error {
 			break
 		}
 	}
-	return errors.Join(errs...)
 }
 
 // DatabaseLabel is the database URL made safe to log: a SQLite path is shown as is;

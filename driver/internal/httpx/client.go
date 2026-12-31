@@ -308,17 +308,10 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 			"ms", c.cfg.Now().Sub(start).Milliseconds(), "caller", r.Caller, "error", reason)
 	}()
 
-	method := strings.ToUpper(r.Method)
-	r.Method = method
-	if !methods[method] {
-		return resp, fail("bad request: method must be GET, POST, PUT, PATCH, DELETE or HEAD")
+	if err := c.checkRequest(&r); err != nil {
+		return resp, err
 	}
-	if len(r.Body) > c.cfg.MaxRequest {
-		return resp, fail("bad request: body is too big")
-	}
-	if len(r.Body) > 0 && (method == "GET" || method == "HEAD") {
-		return resp, fail("bad request: %s takes no body", method)
-	}
+	method := r.Method
 	raw, err := c.resolveURL(r)
 	if err != nil {
 		return resp, err
@@ -372,6 +365,26 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 		return resp, c.classify(ctx, derr, &denied)
 	}
 	defer res.Body.Close()
+	return c.readResponse(ctx, res, r, &denied)
+}
+
+// checkRequest upper-cases the method and checks it and the body.
+func (c *Client) checkRequest(r *Request) error {
+	r.Method = strings.ToUpper(r.Method)
+	if !methods[r.Method] {
+		return fail("bad request: method must be GET, POST, PUT, PATCH, DELETE or HEAD")
+	}
+	if len(r.Body) > c.cfg.MaxRequest {
+		return fail("bad request: body is too big")
+	}
+	if len(r.Body) > 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		return fail("bad request: %s takes no body", r.Method)
+	}
+	return nil
+}
+
+// readResponse reads a capped body and the allowed headers, with the secrets scrubbed.
+func (c *Client) readResponse(ctx context.Context, res *http.Response, r Request, denied *bool) (resp Response, err error) {
 	if enc := res.Header.Get("Content-Encoding"); enc != "" && !strings.EqualFold(enc, "identity") {
 		return resp, fail("failed: unsupported content encoding")
 	}
@@ -380,7 +393,7 @@ func (c *Client) Do(ctx context.Context, r Request) (resp Response, err error) {
 	}
 	body, rerr := io.ReadAll(io.LimitReader(res.Body, c.cfg.MaxResponse+1))
 	if rerr != nil {
-		return resp, c.classify(ctx, rerr, &denied)
+		return resp, c.classify(ctx, rerr, denied)
 	}
 	if int64(len(body)) > c.cfg.MaxResponse {
 		return resp, fail("failed: response is too big")

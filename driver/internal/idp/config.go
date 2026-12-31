@@ -232,7 +232,32 @@ func (p *Provider) basic() string {
 	return base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(p.ClientID) + ":" + url.QueryEscape(p.ClientSecret)))
 }
 
-func (p *Provider) resolveLDAP(getenv func(string) string, read func(string) ([]byte, error)) error {
+func (p *Provider) resolveLDAP(getenv func(string) string, read func(string) ([]byte, error)) (err error) {
+	if err := p.checkLDAPURL(); err != nil {
+		return err
+	}
+	if p.BindDN == "" || p.BaseDN == "" || !printable(p.BindDN, 512) || !printable(p.BaseDN, 512) {
+		return errors.New("bind_dn and base_dn are required")
+	}
+	if p.BindPassword == "" {
+		return errors.New("bind_password is required: a reference env:VAR or file:PATH")
+	}
+	if p.BindPassword, err = secretRef(p.BindPassword, getenv, read); err != nil {
+		return fmt.Errorf("bind_password %w", err)
+	}
+	if err := p.defaultLDAPSearch(); err != nil {
+		return err
+	}
+	if p.CAFile != "" {
+		if _, err := read(p.CAFile); err != nil {
+			return errors.New("cannot read ca_file")
+		}
+	}
+	return nil
+}
+
+// checkLDAPURL accepts ldaps://, or ldap:// only with StartTLS.
+func (p *Provider) checkLDAPURL() error {
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
 		return errors.New("url must be ldaps://host[:port] or ldap://host[:port]")
@@ -246,15 +271,11 @@ func (p *Provider) resolveLDAP(getenv func(string) string, read func(string) ([]
 	default:
 		return errors.New("url must start with ldaps:// or ldap://")
 	}
-	if p.BindDN == "" || p.BaseDN == "" || !printable(p.BindDN, 512) || !printable(p.BaseDN, 512) {
-		return errors.New("bind_dn and base_dn are required")
-	}
-	if p.BindPassword == "" {
-		return errors.New("bind_password is required: a reference env:VAR or file:PATH")
-	}
-	if p.BindPassword, err = secretRef(p.BindPassword, getenv, read); err != nil {
-		return fmt.Errorf("bind_password %w", err)
-	}
+	return nil
+}
+
+// defaultLDAPSearch fills the filter and attribute defaults and checks them.
+func (p *Provider) defaultLDAPSearch() error {
 	if p.Filter == "" {
 		p.Filter = "(uid=%s)"
 	}
@@ -270,11 +291,6 @@ func (p *Provider) resolveLDAP(getenv func(string) string, read func(string) ([]
 	for _, a := range []string{p.SubjectAttr, p.NameAttr} {
 		if !attrRE.MatchString(a) {
 			return errors.New("subject_attr and name_attr must be attribute names")
-		}
-	}
-	if p.CAFile != "" {
-		if _, err := read(p.CAFile); err != nil {
-			return errors.New("cannot read ca_file")
 		}
 	}
 	return nil

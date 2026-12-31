@@ -68,6 +68,8 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [lib/calendar.md](lib/calendar.md) | Built. The contract for calendars, clocks, accuracy levels, the saved `time/clocks` document, `/time`, events and metrics. | How do I add a calendar or a world's clock? How exact is the time shown? What is saved and what is emitted? Read before you build or change the calendar. |
 | [lib/commands.md](lib/commands.md) | Built. Commands as one file each in `cmds/<role>s/`, the `command` ancestor, aliases, audit and metrics. | How do I add a command for a role? Where do I log or count every command? Read when you add or change a command. |
 | [lib/editor.md](lib/editor.md) | Lua editor setup: `.luarc.json`, efun stubs, `just lua-check`. | How do I get completion and checks in VS Code? Read when you start writing lib code. |
+| **Product requirements (prd/)** | | |
+| [prd/tactical-combat.md](prd/tactical-combat.md) | Draft. What optional ranged and tactical combat should be like for players and authors: battle map, two-speed encounter clock, text-first view. | What should combat feel like? What is in and out of scope? Read before you design or build combat. |
 
 ## How to regenerate this file
 

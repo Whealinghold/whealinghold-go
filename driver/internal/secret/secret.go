@@ -82,32 +82,48 @@ func parse(phc string) (p Params, salt, key []byte, err error) {
 	if len(f) != 6 || f[0] != "" || f[1] != "argon2id" || f[2] != "v="+strconv.Itoa(argon2.Version) {
 		return p, nil, nil, ErrBadHash
 	}
-	kv := strings.Split(f[3], ",")
+	if p, err = parseParams(f[3]); err != nil {
+		return p, nil, nil, err
+	}
+	if salt, err = decode(f[4], 8, 64); err != nil {
+		return p, nil, nil, err
+	}
+	if key, err = decode(f[5], 16, 64); err != nil {
+		return p, nil, nil, err
+	}
+	return p, salt, key, nil
+}
+
+// parseParams reads "m=..,t=..,p=.." strictly: digits only, inside the limits.
+func parseParams(s string) (p Params, err error) {
+	kv := strings.Split(s, ",")
 	if len(kv) != 3 {
-		return p, nil, nil, ErrBadHash
+		return p, ErrBadHash
 	}
 	var v [3]uint64
 	for i, name := range []string{"m=", "t=", "p="} {
-		s, ok := strings.CutPrefix(kv[i], name)
-		if !ok || s == "" || s[0] == '+' || s[0] == '-' {
-			return p, nil, nil, ErrBadHash
+		n, ok := strings.CutPrefix(kv[i], name)
+		if !ok || n == "" || n[0] == '+' || n[0] == '-' {
+			return p, ErrBadHash
 		}
-		if v[i], err = strconv.ParseUint(s, 10, 32); err != nil {
-			return p, nil, nil, ErrBadHash
+		if v[i], err = strconv.ParseUint(n, 10, 32); err != nil {
+			return p, ErrBadHash
 		}
 	}
 	if v[0] < 8 || v[0] > maxMemory || v[1] < 1 || v[1] > maxTime || v[2] < 1 || v[2] > maxThreads {
-		return p, nil, nil, ErrBadHash
+		return p, ErrBadHash
 	}
 	// v[i] were checked against maxMemory, maxTime and maxThreads just above.
-	p = Params{Memory: uint32(v[0]), Time: uint32(v[1]), Threads: uint8(v[2])} //nolint:gosec // G115: bounded by the checks above
-	if salt, err = b64.Strict().DecodeString(f[4]); err != nil || len(salt) < 8 || len(salt) > 64 {
-		return p, nil, nil, ErrBadHash
+	return Params{Memory: uint32(v[0]), Time: uint32(v[1]), Threads: uint8(v[2])}, nil //nolint:gosec // G115: bounded by the checks above
+}
+
+// decode reads strict unpadded base64 of lo to hi bytes.
+func decode(s string, lo, hi int) ([]byte, error) {
+	b, err := b64.Strict().DecodeString(s)
+	if err != nil || len(b) < lo || len(b) > hi {
+		return nil, ErrBadHash
 	}
-	if key, err = b64.Strict().DecodeString(f[5]); err != nil || len(key) < 16 || len(key) > 64 {
-		return p, nil, nil, ErrBadHash
-	}
-	return p, salt, key, nil
+	return b, nil
 }
 
 // Random returns n random bytes (8 to 64) as lower-case hex.
