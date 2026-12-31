@@ -22,6 +22,7 @@ import (
 // pump.
 type libHost struct {
 	sent    map[vm.ConnID]string
+	prompts map[vm.ConnID]string // prompts are kept apart: their format may change
 	secrets map[vm.ConnID]func(string) error
 	jobs    []func() error
 }
@@ -43,7 +44,13 @@ func (h *libHost) Work(run func() any, done func(any) error) error {
 	return nil
 }
 
-func (h *libHost) Send(id vm.ConnID, text string)                                { h.sent[id] += text }
+func (h *libHost) Send(id vm.ConnID, text string) { h.sent[id] += text }
+func (h *libHost) Prompt(id vm.ConnID, text string) {
+	if h.prompts == nil {
+		h.prompts = map[vm.ConnID]string{}
+	}
+	h.prompts[id] += text
+}
 func (h *libHost) Option(vm.ConnID, string) (string, error)                      { return "off", nil }
 func (h *libHost) SetOption(vm.ConnID, string, string) error                     { return nil }
 func (h *libHost) CallOut(vm.ConnID, time.Duration, func() error) (int64, error) { return 0, nil }
@@ -241,6 +248,9 @@ func expandShortcodes(escaped string) string {
 func (l *ChatLaw) Check(c *lexlegis.C) {
 	for _, id := range ids {
 		c.Verify(l.host.sent[id] == l.expect[id], "client %d was sent\n  %q\nwant\n  %q", id, l.host.sent[id], l.expect[id])
+		if l.expect[id] != "" { // a client that got in is prompted (the format is not fixed)
+			c.Verify(strings.Contains(l.host.prompts[id], ">"), "client %d got no prompt: %q", id, l.host.prompts[id])
+		}
 	}
 }
 

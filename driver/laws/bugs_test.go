@@ -39,9 +39,10 @@ type bugReq struct {
 // bugHost is accHost that also records every send and plays outbound HTTP.
 type bugHost struct {
 	*accHost
-	log  []bugSend
-	mode string    // "ok": requests wait for a reply; "off": not configured; "busy": refused at once
-	reqs []*bugReq // accepted, not yet answered
+	log     []bugSend
+	prompts map[vm.ConnID]string // kept apart from log: the prompt format may change
+	mode    string               // "ok": requests wait for a reply; "off": not configured; "busy": refused at once
+	reqs    []*bugReq            // accepted, not yet answered
 	// events is every attempt of the lib to send, in order, with the time of the attempt.
 	events []bugEvent
 }
@@ -55,6 +56,13 @@ type bugEvent struct {
 func (h *bugHost) Send(id vm.ConnID, text string) {
 	h.accHost.Send(id, text)
 	h.log = append(h.log, bugSend{id, text})
+}
+
+func (h *bugHost) Prompt(id vm.ConnID, text string) {
+	if h.prompts == nil {
+		h.prompts = map[vm.ConnID]string{}
+	}
+	h.prompts[id] += text
 }
 
 func (h *bugHost) HTTPRequest(r vm.HTTPRequest, done func(vm.HTTPResponse, error) error) error {
@@ -679,6 +687,9 @@ func (l *BugsLaw) login(ch bugChar) error {
 	i := strings.Index(out[ch.conn], marker)
 	rest := out[ch.conn][i+len(marker):]
 	out[ch.conn] = rest
+	if !strings.Contains(l.e.h.prompts[ch.conn], ">") { // the format is not fixed
+		return fmt.Errorf("%s got no prompt: %q", ch.name, l.e.h.prompts[ch.conn])
+	}
 	return l.compare("login of "+ch.name, o, out)
 }
 
