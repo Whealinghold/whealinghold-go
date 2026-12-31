@@ -10,6 +10,7 @@ Players see the topics under `help` too. These are for builders.
 - `help slots`: make armour and clothes that cover parts of the body.
 - `help areas`: say what an area is: its world, owner and clock.
 - `help calendar`: set up one calendar or many, and how exact the time is.
+- `help encounters`: a player's pace, and a fighter whose player is gone.
 - `help rules`: limits and traps to know about.
 - `help saving`: what is saved, and how to save your own state.
 - `help commands`: add a command for a role, one file each.
