@@ -4,6 +4,23 @@
 does mechanism and security. The lib does policy and content. `doc/documentation_index.md`
 says which doc answers which question.
 
+## Accessibility is a core concern
+
+Making it easier, and possible, for authors to build games that screen-reader
+players can play is a main goal of this project. It is not a late polish step.
+Treat it as a requirement of every feature that sends text to a player:
+
+- Design for the spoken text first. A map, a colour or a symbol is a second
+  view of facts the text already gives.
+- Speech cannot be glanced at twice, and it takes time to hear. Keep messages
+  short, in a steady order, and never rely on timing a listener cannot meet.
+- Follow the accessibility checklist in `doc/lib/conventions.md` and the
+  output rules in `doc/driver/output.md` before you finish lib code.
+- Make the accessible way the easy way for authors: defaults, helpers and
+  tests that do the right thing, so authors do not have to remember it.
+- A feature whose PRD or contract has a conflict between speed, looks and
+  accessibility is a design question. Raise it. Do not settle it silently.
+
 ## Mandatory Documents
 
 Read ALL of these, in full, before any task:
