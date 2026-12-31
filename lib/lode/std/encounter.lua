@@ -4,23 +4,30 @@
 -- whole fight takes the longest pace anyone in it set (R28, R60). std owns the clock and
 -- the events. The game owns what an action does, who is in melee, how long a round is and
 -- who has a pace: those are hooks with dull defaults.
--- Spike: no battlefield yet, and an action is an opaque value std never reads.
+-- A fighter is in one encounter at a time (R55); lode/daemons/encounters.lua keeps the books.
+-- Spike: no battlefield yet, and an action is an opaque value std never reads. Only nil
+-- means no choice: false is an action like any other, and default_action does not replace it.
+-- A player's pace is the saved preference "pace" (whole seconds, 0 for none; registered by the
+-- master, doc/lib/prefs.md), unless pace(f) is overridden. A fighter whose link is dead (present(f)
+-- answers false) holds position, stops counting toward the pace floor, and drops out after a few
+-- missed rounds (R60, and "Leaving or disconnecting" in U3).
+local Prefs = load_object("lode/util/prefs")
 local Enc = {}
 
 local function try(self, m, ...)
   local ok, res = pcall(self[m], self, ...)
-  if not ok then
-    log("encounter " .. m .. " failed in " .. object_name(self) .. ": " .. tostring(res))
-    self:finish("error")
-  end
-  return ok and res or nil
+  if ok then return res end -- false stays false: it is an action
+  log("encounter " .. m .. " failed in " .. object_name(self) .. ": " .. tostring(res))
+  self:finish("error")
+  return nil
 end
 
 function Enc:create()
-  self.fighters, self.pending, self.fresh = {}, {}, {}
+  self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {} -- missed: fighter -> rounds missed in a row
   self.mode = "two-speed" -- or "slow" or "fast" (R32)
   self.speed, self.round, self.quiet, self.floor = "slow", 0, 0, 0
-  self.running = false
+  self.running, self.resolving = false, false
+  self.gen = 0 -- counts the fights that ended: a round that finds it changed stops (a hook may end or restart the fight)
 end
 
 -- Hooks. A game overrides these.
@@ -28,11 +35,27 @@ function Enc:length(speed) return speed == "fast" and 2 or 6 end -- seconds per 
 function Enc:calm_rounds() return 3 end -- rounds without melee before the fight slows
 function Enc:pace_cap() return 20 end -- the longest pace anyone may ask for (R28)
 function Enc:in_melee(f) return false end
-function Enc:pace(f) return nil end -- seconds this fighter's player wants a round to last at least
+-- Seconds this fighter's player wants a round to last at least: the player's saved pace, or nil.
+function Enc:pace(f)
+  if not (objectp(f) and f.is_player) then return nil end -- non-player fighters set no pace (R60)
+  local secs = Prefs.get(f, "pace")
+  return secs > 0 and secs or nil
+end
+-- False when the fighter's player is not there (link dead). Only false counts as gone.
+function Enc:present(f) return f.linkdead ~= true end
+function Enc:absent_rounds() return 3 end -- rounds a gone fighter holds position before it drops out
 function Enc:default_action(f) return "hold" end -- R23
 function Enc:act(f, action) end -- the game resolves one fighter's action
 function Enc:on_join(f) end
+-- f may not join: it is in another fight (R55). The player is told, in plain words.
+function Enc:on_refused(f, other)
+  if objectp(f) and f.tell then f:tell("You are already in a fight.\n") end
+end
 function Enc:on_round(n) end
+-- Nobody is named: the others hear one short line each time (no timers, no countdown).
+function Enc:on_absent(f) self:tell_others(f, "A fighter has gone quiet.\n") end
+function Enc:on_back(f) self:tell_others(f, "A fighter is back.\n") end
+function Enc:on_dropped(f) self:tell_others(f, "A fighter has left the fight.\n") end
 function Enc:on_end(reason) self:tell_all("The fight is over.\n") end
 -- changed: the round really gets longer or shorter, which the pace floor can prevent (R61).
 function Enc:on_speed(speed, changed)
@@ -50,11 +73,51 @@ function Enc:tell_all(text)
   end
 end
 
+function Enc:tell_others(who, text)
+  for _, f in ipairs(self.fighters) do
+    if f ~= who and objectp(f) and f.tell then f:tell(text) end
+  end
+end
+
+-- Set a player's pace (whole seconds, 0 for none, up to the PRD cap of 20). true and a message, or
+-- false and why. A fight picks it up with its next round (R62). No command uses it yet.
+function Enc.set_pace(f, secs)
+  if not (objectp(f) and f.is_player) then return false, "Only players have a pace." end
+  if type(secs) ~= "number" then return false, "Use a whole number from 0 to 20." end
+  return Prefs.set(f, "pace", secs)
+end
+
+local function registry() return find_object("lode/daemons/encounters") end
+
+local function copy(t)
+  local c = {}
+  for i, v in ipairs(t) do c[i] = v end
+  return c
+end
+
+function Enc:has(f)
+  for _, g in ipairs(self.fighters) do
+    if g == f then return true end
+  end
+  return false
+end
+
+-- True, or false and a reason: "not a fighter", "already here" or "busy" (in another fight).
 function Enc:add(f)
-  if not objectp(f) then return false end
-  for _, g in ipairs(self.fighters) do if g == f then return false end end
+  if not objectp(f) then return false, "not a fighter" end
+  if self:has(f) then return false, "already here" end
+  local reg = registry()
+  if reg then
+    local ok, other = reg:claim(f, self)
+    if not ok then
+      local hooked, err = pcall(self.on_refused, self, f, other) -- the refused fighter must not end this fight
+      if not hooked then log("encounter on_refused failed in " .. object_name(self) .. ": " .. tostring(err)) end
+      return false, "busy"
+    end
+  end
   self.fighters[#self.fighters + 1] = f
-  if self.running then self.fresh[f] = true end -- acts from the next round (S15)
+  -- acts from the next round (S15). One added while a round resolves is next round's anyway.
+  if self.running and not self.resolving then self.fresh[f] = true end
   try(self, "on_join", f)
   return true
 end
@@ -63,23 +126,25 @@ function Enc:remove(f)
   for i, g in ipairs(self.fighters) do
     if g == f then table.remove(self.fighters, i) break end
   end
-  self.pending[f], self.fresh[f] = nil, nil
+  self.pending[f], self.fresh[f], self.missed[f] = nil, nil, nil
+  local reg = registry()
+  if reg then reg:release(f, self) end
 end
 
 -- The player's or NPC's choice for this round. The action is the game's to check in act().
 function Enc:choose(f, action)
-  for _, g in ipairs(self.fighters) do
-    if g == f then self.pending[f] = action return true end
-  end
-  return false
+  if not self:has(f) then return false end
+  self.pending[f] = action
+  return true
 end
 
 -- The longest pace of a fighter in the fight. A hook that fails, or answers with anything
--- but a positive number, counts as no pace; a long pace is cut to the cap (R60).
+-- but a positive number, counts as no pace; a long pace is cut to the cap (R60). A fighter
+-- who is gone counts for nothing.
 function Enc:pace_floor()
   local cap, top = self:pace_cap(), 0
   for _, f in ipairs(self.fighters) do
-    if objectp(f) then
+    if objectp(f) and self:present(f) ~= false then
       local ok, p = pcall(self.pace, self, f)
       if ok and type(p) == "number" and p > 0 then top = math.max(top, math.min(p, cap)) end
     end
@@ -105,61 +170,116 @@ function Enc:start()
   self.running = true
   self.speed = self.mode == "fast" and "fast" or "slow"
   self.round, self.quiet, self.floor = 0, 0, 0 -- a fight that ended can start again
-  self.pending, self.fresh = {}, {}
+  self.pending, self.fresh, self.missed = {}, {}, {}
+  local gen = self.gen
   self:refloor()
-  if self.running then self:schedule() end
+  if self.running and self.gen == gen then self:schedule() end
   return true
 end
 
-function Enc:arm() self.timer = call_out(self, "resolve", self:round_len(self.speed)) end
+-- A round lasts a second at least: a length of 0 or less would run the round again at once.
+function Enc:arm() self.timer = call_out(self, "resolve", math.max(1, self:round_len(self.speed))) end
 function Enc:schedule() try(self, "arm") end
 
 function Enc:finish(reason)
   if not self.running then return end
   self.running = false
+  self.gen = self.gen + 1
   if self.timer then remove_call_out(self.timer) end
-  self:on_end(reason) -- not through try: a failing hook must not loop back here
+  -- Not through try: a failing hook must not loop back here. The fight is over either way.
+  local ok, err = pcall(self.on_end, self, reason)
+  if not ok then log("encounter on_end failed in " .. object_name(self) .. ": " .. tostring(err)) end
+  if self.running then return end -- on_end started the fight again: it keeps its fighters
+  local reg = registry()
+  for _, f in ipairs(self.fighters) do
+    if reg then reg:release(f, self) end
+  end
+  self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {} -- an ended fight holds nobody (R55)
 end
 
--- The round's time is up: everyone acts, once.
+-- The round's time is up: everyone acts, once. The hooks may add, remove, choose or end the
+-- fight, so each loop walks a copy, and every step checks the fight is still the same one.
 function Enc:resolve()
   if not self.running then return end
+  self.resolving = true
+  self:play()
+  self.resolving = false
+end
+
+function Enc:play()
+  local gen = self.gen
   local live = {}
   for _, f in ipairs(self.fighters) do
-    if objectp(f) then live[#live + 1] = f end
+    if objectp(f) then live[#live + 1] = f else self.missed[f] = nil end
   end
   self.fighters = live
-  for _, f in ipairs(live) do
-    if not self.fresh[f] then
-      try(self, "act", f, self.pending[f] or self:default_action(f))
-      if not self.running then return end
+  for _, f in ipairs(copy(live)) do
+    if not self.fresh[f] and objectp(f) and self:has(f) then
+      local here = try(self, "present", f)
+      if self.gen ~= gen then return end
+      local action, gone = self.pending[f], here == false
+      if gone then -- holds position: a choice made before is not used
+        action = nil
+        self.missed[f] = (self.missed[f] or 0) + 1
+        if self.missed[f] == 1 then
+          try(self, "on_absent", f)
+          if self.gen ~= gen then return end
+        end
+      elseif self.missed[f] then
+        self.missed[f] = nil
+        try(self, "on_back", f)
+        if self.gen ~= gen then return end
+      end
+      if action == nil then
+        action = try(self, "default_action", f) -- a game's default may raise too (S17)
+        if self.gen ~= gen then return end
+      end
+      try(self, "act", f, action)
+      if self.gen ~= gen then return end
+      if gone and objectp(f) and self:has(f) then
+        local most = try(self, "absent_rounds")
+        if self.gen ~= gen then return end
+        if type(most) == "number" and (self.missed[f] or 0) >= most then
+          self:remove(f)
+          try(self, "on_dropped", f)
+          if self.gen ~= gen then return end
+        end
+      end
     end
   end
   self.pending, self.fresh = {}, {}
   self.round = self.round + 1
   try(self, "on_round", self.round)
-  if not self.running then return end
+  if self.gen ~= gen then return end
   local melee = false
-  for _, f in ipairs(live) do
-    if try(self, "in_melee", f) then melee = true end
-    if not self.running then return end
+  for _, f in ipairs(copy(self.fighters)) do
+    if objectp(f) and try(self, "in_melee", f) then melee = true end
+    if self.gen ~= gen then return end
   end
   self.quiet = melee and 0 or self.quiet + 1
   self:refloor()
-  if not self.running then return end
+  if self.gen ~= gen then return end
   if self.mode == "two-speed" then -- takes effect next round (R20)
     local from, to = self.speed, nil
     if from == "slow" and melee then to = "fast"
-    elseif from == "fast" and self.quiet >= self:calm_rounds() then to = "slow" end
+    elseif from == "fast" then
+      local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
+      if self.gen ~= gen then return end
+      if type(calm) == "number" and self.quiet >= calm then to = "slow" end
+    end
     if to then
       self.speed = to
       local changed = try(self, "differs", from, to)
-      if not self.running then return end
+      if self.gen ~= gen then return end
       try(self, "on_speed", to, changed or false)
-      if not self.running then return end
+      if self.gen ~= gen then return end
     end
   end
-  if #live == 0 then return self:finish("empty") end
+  local n = 0
+  for _, f in ipairs(self.fighters) do
+    if objectp(f) then n = n + 1 end
+  end
+  if n == 0 then return self:finish("empty") end
   self:schedule()
 end
 

@@ -298,6 +298,62 @@ negotiation hold. Not covered: a client that reads just fast enough to keep each
 write under the deadline (see networking.md). The laws for accounts do not model `multiplay = "any"`, a reset landing in the middle of
 another client's login, or real argon2 cost; the luart tests cover some of these.
 
+### EncounterLaw (the encounter clock)
+
+`driver/internal/vm/luart/encounter_law_test.go` runs two encounters
+(`lode/std/encounter.lua`) on one clock with six fighters, against a Go model
+written from `doc/prd/tactical-combat.md` (U3: R18 to R33, R55, R60 to R62,
+R65, R80 to R83), not from the Lua. The model comments say which rules come from the
+PRD. The actions are start in any mode, add, remove, choose (and let the round
+come), melee, paces (also ones that are not a positive number), destroy,
+respawn, finish with and without a reason, game numbers (calm, cap, lengths, the
+default action; a calm of 0, a cap or length of nothing or less), every hook
+that raises or answers with the wrong type (length, pace_cap), rules that act on
+their own fight (end it, restart it, remove, destroy, take out and put back or
+add a fighter, also in the middle of a round) and about 100 tour scenarios for
+the edges. A mode
+the PRD does not list is modelled as slow and fixed. The arguments the hooks
+get (the round number, the joiner, the reason the fight ended) and the words of
+every message are compared too, as the lib's own contract: the PRD names none
+of them. The mode can be set while a fight runs, a value that is not an object
+is offered as a fighter, and only nil counts as no choice (false is an action,
+also from `default_action`). A fight can start with the mode `create` gave it,
+a "plain" fight runs the std defaults of `in_melee`, `pace`, `act`, `on_round`
+and `on_join` (nothing happens), and a fighter with no `tell` method hears
+nothing. Each hook that raises must leave one log line that names the hook, the
+encounter and the error. `on_pace` must see the new `floor` already set, and
+`finish()` with no reason gives `on_end` nil: the PRD is silent, so the law pins
+what the lib does (the pins are listed in the law's header).
+A player's pace comes from the saved `pace` preference unless the game's
+`pace(f)` answers (R28). The law sets it in range, out of range, as garbage
+and for an NPC (`set_pace`), changes it in the middle of a round (R62), and
+makes it win or lose against the hook. Players have an odd uid, NPCs an even
+one. A fighter whose link is dead (`present` answers false) holds position
+with the default action, ignores a choice made before, is told to the others
+once, drops out after `absent_rounds` missed rounds, and no longer counts
+toward the pace floor (R60). The law also covers a fighter that comes back, one
+with the highest pace gone, one destroyed, joined, removed or taken out by a
+rule while gone, a fight that starts again, two fights, and each of the new
+hooks raising. The PRD gives no number for "a few rounds" and no words for the
+three lines (R65 asks only for short ones, with no countdown), so the law pins
+the lib: 3 rounds, and the words in `doc/lib/encounter.md`. The proposed PRD
+rules are listed in the report of that change. Only an answer of `false`
+from `present` means gone: the law gives nil, 0 and a string for a dead link,
+and a link field that is not `true`, and the fighter is there. A rule that
+destroys the actor in its own act, or takes a gone actor out with a limit of 0,
+must not tell the others that it dropped out.
+After every round the whole state must equal the model, the daemon's books
+must match, and each running fight must have exactly one timer. In a second
+with no round due, only the round numbers and the timers are compared: this
+keeps the law short: 256 runs, about 15 s plain and about 2 minutes under
+`-race`. Every named coverage key is reached at least three times as often as
+its floor, so a floor is not missed by one hit.
+
+It must also die under mutation. `just mutate-encounter` breaks the lib one
+small change at a time (the list is in `encounter_mutants_test.go`) and fails
+for each change the law lets pass. Run it after you change `encounter.lua`,
+`daemons/encounters.lua` or the law.
+
 ## Writing one
 
 - One struct per law, with `Given`, `Actions` and `Check`. Name it `...Law`.
@@ -305,3 +361,6 @@ another client's login, or real argon2 cost; the luart tests cover some of these
 - Use `gen.Choice` with a function for ids that depend on state, and sort the list.
 - Give raw bytes names (see `pieces`), so reports are readable.
 - Lua runs cost a setup each; lower `Runs()` for such laws.
+- A law needs a coverage check (`arNeedMin`: the behaviours that must be
+  reached, with a count) and, for lib code, a mutation proof: break the code on
+  purpose and the law must fail. A law that only passes proves little.

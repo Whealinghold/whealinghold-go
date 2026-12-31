@@ -47,6 +47,10 @@ vuln:
 hooks:
     git config core.hooksPath .githooks
 
+# Break the encounter clock on purpose, one change at a time: the law must fail for each (minutes)
+mutate-encounter:
+    ENCOUNTER_MUTATE=1 go test -count=1 -timeout 30m -run TestEncounterMutants ./driver/internal/vm/luart/
+
 # Syntax and whitespace check of every lib/*.lua file, and that the efun stubs match the driver (lib/stubs)
 lua-check:
     go test -count=1 -run 'TestLuaCheck|TestEfunStubs' ./driver/internal/vm/luart

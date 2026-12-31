@@ -58,9 +58,14 @@ function Master:create()
     help = "Which clock time and date read: local (where you stand), home (the site clock) or off." })
   Prefs.define("accuracy", { type = "enum", values = names, default = names[1],
     help = "How exact time and date are: " .. table.concat(names, ", ") .. ". The clock may allow less." })
+  -- A player's pace in a fight (lode/std/encounter.lua, doc/prd/tactical-combat.md R28): whole seconds, 0 for none.
+  Prefs.define("pace", { type = "int", min = 0, max = 20, default = 0,
+    help = "The shortest round you want in a fight, in seconds (0 for none, 20 at most)." })
   -- The world: rooms, items and where players start (lode/daemons/world.lua; settings in lode/defaults/world.lua).
   self.world = get_object("lode/daemons/world")
   self.world:boot()
+  -- Who is in which encounter (lode/daemons/encounters.lua); std/encounter.lua finds it with find_object.
+  get_object("lode/daemons/encounters")
   Cmd.load() -- find the command files (lode/cmds/cmd.lua)
 end
 
@@ -168,7 +173,8 @@ local PROTECTED = {
 -- builder cannot make a player and call its setup as an admin. Value: the file that may.
 local MAKERS = {
   ["lode/std/player"] = "lode/master.lua", ["lode/daemons/accounts"] = "lode/master.lua", ["lode/daemons/bugs"] = "lode/master.lua",
-  ["lode/daemons/world"] = "lode/master.lua", ["lode/daemons/time"] = "lode/master.lua", ["lode/daemons/login"] = "lode/daemons/accounts.lua",
+  ["lode/daemons/world"] = "lode/master.lua", ["lode/daemons/time"] = "lode/master.lua", ["lode/daemons/encounters"] = "lode/master.lua",
+  ["lode/daemons/login"] = "lode/daemons/accounts.lua",
 }
 Master.valid_clone = function(_, caller, path)
   local owner = MAKERS[path]
