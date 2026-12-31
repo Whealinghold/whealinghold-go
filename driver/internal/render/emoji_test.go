@@ -1,7 +1,7 @@
 package render
 
 import (
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- seeded on purpose, so a failing law replays
 	"regexp"
 	"strings"
 	"testing"

@@ -3,7 +3,7 @@ package loop
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- seeded on purpose, so a failing law replays
 	"os"
 	"path/filepath"
 	"regexp"

@@ -3,7 +3,7 @@ package luart
 import (
 	"fmt"
 	"log/slog"
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- seeded on purpose, so a failing law replays
 	"sort"
 	"strconv"
 	"strings"
@@ -318,11 +318,11 @@ func modelEntry(s string, v vocab, species bool) (part, bool) {
 // modelParse reads a list. It returns the parts, or the 1-based index of the entry that fails
 // (0 for a fault of the whole list) with ok false.
 func modelParse(list []string, v vocab, species bool) (parts []part, bad int, ok bool) {
-	max := 8
+	limit := 8
 	if species {
-		max = 32
+		limit = 32
 	}
-	if len(list) == 0 || len(list) > max || !v.valid() {
+	if len(list) == 0 || len(list) > limit || !v.valid() {
 		return nil, 0, false
 	}
 	seen, required := map[string]bool{}, false

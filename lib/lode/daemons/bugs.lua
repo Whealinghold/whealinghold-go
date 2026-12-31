@@ -1,3 +1,8 @@
+-- Codacy ignores this file (.codacy.yml) because of its length. It stays one file on
+-- purpose: master.lua's PROTECTED lets only this path use the bug/ keys, so a split
+-- would change the key protection, doc/contracts/bugs.md and the object-protect law.
+-- Split it only together with those.
+--
 -- Player bug reports (doc/contracts/bugs.md, doc/lib/bugs.md).
 --
 -- This is the ONLY file that may use the key family bug/ (see PROTECTED in

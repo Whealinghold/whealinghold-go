@@ -35,7 +35,7 @@ func newDir(t *testing.T) *dirServer {
 	tlsSrv := httptest.NewTLSServer(nil)
 	t.Cleanup(tlsSrv.Close)
 	cert := tlsSrv.TLS.Certificates[0]
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}})
 	if err != nil {
 		t.Fatal(err)
 	}

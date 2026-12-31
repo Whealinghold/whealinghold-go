@@ -104,8 +104,8 @@ func (l *LLMBudgetLaw) Actions() []lexlegis.ActionDef {
 			}
 			l.drop(i % len(l.open))
 		}),
-		lexlegis.Action("advance", lexlegis.Inputs{lexlegis.In("min", gen.Int(0, 90))}, func(min int) {
-			l.clk.t = l.clk.t.Add(time.Duration(min) * time.Minute)
+		lexlegis.Action("advance", lexlegis.Inputs{lexlegis.In("mins", gen.Int(0, 90))}, func(mins int) {
+			l.clk.t = l.clk.t.Add(time.Duration(mins) * time.Minute)
 		}),
 	}
 }
