@@ -62,6 +62,9 @@ doc/
     0012-species-and-worn-gear.md species, opaque tags and worn gear in std
     0013-calendar-and-clocks.md calendars as data, clocks as derived state (built)
     0014-areas.md               areas and `area.lua` in std (built)
+    0015-player-stats.md        player stats and achievements as a lib daemon (proposed)
+    0016-timed-actions.md       spells and skills that take ticks, in std (proposed)
+    0017-pulses-and-item-heartbeats.md  regen ticks, item heartbeats, gear contributions (proposed)
 ```
 
 ## Rules
