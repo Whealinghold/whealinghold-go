@@ -1,6 +1,6 @@
 # Tactical combat PRD
 
-Status: draft 9 · Owner: Andy · Last updated: 2026-12-31
+Status: draft 11 · Owner: Andy · Last updated: 2026-12-31
 
 Tags used below: **[decided]** is settled by the owner, a doc or the code.
 **[assumption]** is a working guess that needs the owner's yes or no.
@@ -31,6 +31,9 @@ matters*, and where that is fun for every player, sighted or not:
   where each enemy and each piece of cover is, in a test fight.
 - Over a test fight, a ranged character and a melee character take the same
   number of actions, give or take one.
+- In the beta, most testers, sighted and not, say the fight felt fair, and
+  that the ranged character was never left idle while others brawled.
+  (Asked after each test fight.)
 - An author can turn the whole feature off, and a game that never opts in
   plays exactly as it does today.
 
@@ -142,14 +145,17 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   a fighter does, including helping an ally, uses its one action for the
   round. **[decided]**
 - R41. A fighter can flee by moving away. There is no special flee
-  command. A fighter who ends a round out of reach of every opponent is out
-  of melee. **[decided]**
+  command. A fighter who ends a round more than 5 feet from every opponent is
+  out of melee (R44). **[decided]**
 - R42. How far a fighter moves in one action is set by the game's rules and
   can differ between fighters. A chaser who moves as far as the fleeing
   fighter keeps up. Escape therefore depends on speed, terrain, obstacles,
   line of sight and slowing effects, not on the round length. **[decided]**
 - R43. The round length never changes how far anyone can move in one
   action. **[decided]**
+- R44. A fighter is **in melee** when it is within 5 feet of an opponent.
+  **[decided]** Whether a weapon or a creature can have a longer reach is
+  open (see Open questions).
 - R19. While no one is in melee, a round lasts about 6 seconds, to leave
   time to think. **[assumption]**
 - R20. When any fighter is in melee, whoever it involves (players or
@@ -168,8 +174,10 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   The round then waits for that player to act, up to a limit of about 10
   seconds. **[decided]** (the setting and the wait) **[assumption]** (the
   limit)
-- R29. The round ends as soon as every fighter has acted or the limit is
-  reached. A player who has not acted by then holds position (R23).
+- R29. A round always lasts its full length (R19, R20). Everyone's action
+  happens at its end, so a fighter who is ready early waits. A round waiting
+  on a slow-pace player (R28) is extended until that player acts or the limit
+  is reached, and a player who has not acted by then holds position (R23).
   **[decided]**
 - R30. A player who is waited for does not get more actions than anyone
   else: one action per round (R18). **[decided]**
@@ -218,6 +226,8 @@ Rules for version one so this stays possible:
 - Round timing must feel steady. A short round should not drift or stall
   when other encounters run. Target round lengths: **[assumption]** long
   about 6 seconds, short about 2 seconds.
+- At least 20 encounters can run at once without any round running late.
+  **[assumption]**
 - A battlefield stays small, like a room or a clearing, not a region.
   **[assumption]** up to about 100 feet each way.
 - Player input is untrusted. A player can never choose a position or a
@@ -309,7 +319,7 @@ players can run a full fight without sighted help.
 |---|---|---|---|---|
 | U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36 | none | Medium: wording must hold up for readers |
 | U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43 | U1 | Medium: fairness of cover |
-| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40 | U1 | **High:** the central new idea; may feel unfair or hectic |
+| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44 | U1 | **High:** the central new idea; may feel unfair or hectic |
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
 | U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39 | U2, U3 | Medium: must stay genre-neutral |
@@ -357,6 +367,9 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S33 | U1 | R10 | unit | Given the same scene, then a player on compass words hears "north, west" and a player on relative words hears "ahead, left". |
 | S34 | U3 | R33 | unit | Given an encounter set to always slow, then a player's own slower pace still applies. |
 | S35 | U1 | R35 | unit | Given the direction words players use in version one, then a list of them is kept, and a test fails if a later version removes or renames one. |
+| S36 | U3 | R44 | unit | Given two opponents 5 feet apart, then both are in melee and the next round is short. Given them 6 feet apart, then neither is in melee. |
+| S37 | U3 | R29 | unit | Given every fighter has chosen an action 2 seconds into a 6 second round, then the round still ends at 6 seconds and all actions happen then. |
+| S38 | U1-U3 | R5, R18-R21, R22, R44 | e2e | Given an archer 30 feet away and a tank, when the tank closes to melee and later the fight ends, then the archer and the tank act once per round throughout, both are told the fight quickens and later slows, and a reader-mode player gets every report as text. |
 | S15 | U3 | R22 | unit | Given a player joins mid-fight, then they get the opening summary and act from the next round. |
 | S16 | U6 | R26, R27 | unit | Given a game that turns the feature on for one area only, then fights elsewhere are unchanged, and an author can replace one rule without touching the rest. |
 | S17 | U3 | R18 | integration | Given a game rule that fails during a fight, then the fight ends, every fighter is told and none is stuck. |
@@ -392,5 +405,8 @@ Each one needs the owner's call. They are listed in the order I would ask.
    the limit itself, whether it can be longer for a fight with only
    friendly players, and what the other players feel when a round keeps
    waiting (a fast fight that stalls is a cost to them). (U3)
-8. **Targets.** What are the right round lengths and map sizes? (the
+8. **Reach.** Melee is 5 feet (R44). Should some weapons or creatures
+   have a longer reach (a spear, a giant), and does that make them in melee
+   from further away? (U3, U6)
+9. **Targets.** What are the right round lengths and map sizes? (the
    assumptions above)
