@@ -1,6 +1,6 @@
 # Tactical combat PRD
 
-Status: draft 11 · Owner: Andy · Last updated: 2026-12-31
+Status: draft 14 · Owner: Andy · Last updated: 2026-12-31
 
 Tags used below: **[decided]** is settled by the owner, a doc or the code.
 **[assumption]** is a working guess that needs the owner's yes or no.
@@ -34,6 +34,9 @@ matters*, and where that is fun for every player, sighted or not:
 - In the beta, most testers, sighted and not, say the fight felt fair, and
   that the ranged character was never left idle while others brawled.
   (Asked after each test fight.)
+- In the beta, a screen-reader tester can say, after each round of a fast
+  fight, what happened to them, and can hear any report again when they
+  miss it.
 - An author can turn the whole feature off, and a game that never opts in
   plays exactly as it does today.
 
@@ -51,6 +54,11 @@ matters*, and where that is fun for every player, sighted or not:
 - **Text-first presentation**: a spoken-style description of the battlefield
   is the main view. The ASCII map is a second view of the same facts.
   **[decided]**
+- **Groups and rows**: fighters belong to groups (a party or a monster
+  pack). A group has a formation of rows (front, middle, back) that places
+  it, and players see the group as rows. Feet stay the ground truth. Rows
+  are a view onto them. **[decided]** (rows over feet) **[assumption]**
+  (groups as the unit, the row names)
 - **Opt-in** for authors, at several levels (see Rollout). **[decided]**
 - **Ways to change the pace of a fight for one side**, for example an
   effect that slows an enemy's approach, so a fighter who is rushed has a
@@ -67,6 +75,10 @@ matters*, and where that is fun for every player, sighted or not:
 - Up and down layers (a flyer above a walker, a swimmer under a boat).
   **Planned for a later version [decided]**, see "Planned: layers" below.
   Version one is a flat map. **[decided]**
+- A zone-only battlefield with no distances. Considered and not chosen:
+  range, cover, line of sight and area of effect need feet. **[decided]**
+- Effects of a row by itself, such as a bonus for the front row. Those are
+  the game's rules. **[decided]**
 - Free actions and reactions, such as a reaction when an ally is attacked.
   **Possible later [assumption]**, see R40.
 - Mounted or vehicle combat, and siege weapons. **[assumption]**
@@ -145,17 +157,17 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   a fighter does, including helping an ally, uses its one action for the
   round. **[decided]**
 - R41. A fighter can flee by moving away. There is no special flee
-  command. A fighter who ends a round more than 5 feet from every opponent is
-  out of melee (R44). **[decided]**
+  command. A fighter who ends a round out of reach of every opponent (R44) is
+  out of melee. **[decided]**
 - R42. How far a fighter moves in one action is set by the game's rules and
   can differ between fighters. A chaser who moves as far as the fleeing
   fighter keeps up. Escape therefore depends on speed, terrain, obstacles,
   line of sight and slowing effects, not on the round length. **[decided]**
 - R43. The round length never changes how far anyone can move in one
   action. **[decided]**
-- R44. A fighter is **in melee** when it is within 5 feet of an opponent.
-  **[decided]** Whether a weapon or a creature can have a longer reach is
-  open (see Open questions).
+- R44. A fighter is **in melee** when it is within its reach of an
+  opponent. The default reach is 5 feet. **[decided]** (5 feet as the
+  default) **[assumption]** (reach as a number per fighter, see R56)
 - R19. While no one is in melee, a round lasts about 6 seconds, to leave
   time to think. **[assumption]**
 - R20. When any fighter is in melee, whoever it involves (players or
@@ -170,25 +182,33 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   happens at the end of that round.
 - R23. A player who chooses nothing repeats a safe default (hold position).
 - R24. Two separate encounters never affect each other's speed.
-- R28. A player can set a slower pace for themselves, as a player setting.
-  The round then waits for that player to act, up to a limit of about 10
-  seconds. **[decided]** (the setting and the wait) **[assumption]** (the
-  limit)
-- R29. A round always lasts its full length (R19, R20). Everyone's action
-  happens at its end, so a fighter who is ready early waits. A round waiting
-  on a slow-pace player (R28) is extended until that player acts or the limit
-  is reached, and a player who has not acted by then holds position (R23).
-  **[decided]**
-- R30. A player who is waited for does not get more actions than anyone
-  else: one action per round (R18). **[decided]**
-- R31. Other players are told, in a short message, when a round is waiting
-  on someone, but not who or why. **[assumption]**
+- R28. A player can set a **pace**, as a player setting: the shortest
+  round, in seconds, they want to play. The pace is for the whole fight, not
+  only for that player (R60). **[decided]** (the setting and its reach)
+  **[assumption]** (a limit of 20 seconds on it)
+- R29. A round always lasts its full length (R19, R20, R60). Everyone's
+  action happens at its end, so a fighter who is ready early waits. A
+  fighter who has chosen nothing holds position (R23). **[decided]**
+- R30. No fighter gets more actions than another, whatever its player's
+  pace: one action per round (R18). **[decided]**
+- R31. Everyone in the encounter is told, in a short message, when the
+  fight's pace changes and what the shortest round is now. Nobody is named,
+  and no reason is given. **[decided]** (told, and no name) **[assumption]**
+  (the wording)
 - R32. An author can set the clock for an encounter to one of three modes:
   two-speed (the default, R19 to R21), always slow, or always fast. In
   always slow and always fast, melee never changes the round length.
   **[decided]**
-- R33. A player's own pace setting (R28) applies in every mode.
-  **[decided]**
+- R33. The fight's pace (R60) applies in every mode. **[decided]**
+- R60. The fight's **pace floor** is the longest pace set by any player
+  fighting in it. A round lasts as long as the clock says (R19 to R21, R32)
+  or the pace floor, whichever is longer. Non-player fighters set no pace.
+  A player who is disconnected, or has left, no longer counts. **[decided]**
+- R61. When the pace floor makes the slow and the fast round the same
+  length, the fight is not told that it quickens or slows, because nothing
+  changes. **[assumption]**
+- R62. A change to the pace floor, because a player joins, leaves or sets a
+  new pace, takes effect at the next round (see R20). **[assumption]**
 
 **Opting in**
 
@@ -197,6 +217,108 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   for one encounter.
 - R27. An author can use the shipped rules, replace any of them, or supply
   only a battlefield and write the rest.
+
+**Groups and rows**
+
+- R45. A **group** is a set of fighters with a leader. A player party is a
+  group. A monster pack is a group. A fighter with no group is a group of
+  one. **[assumption]**
+- R46. A group has a **formation**: an ordered list of rows. The default
+  rows are front, middle and back. A game may rename them or add more. Std
+  treats the names as plain words. **[assumption]**
+- R47. Feet are the ground truth. A fighter's position is always a place
+  on the battlefield, in feet. A row never moves anyone. **[decided]**
+- R48. The formation is what the group intends. It places the group when
+  the encounter begins, and when a player asks for it (R52). After that,
+  positions change only by moves (R4). **[assumption]**
+- R49. The row shown for a fighter is worked out from its position each
+  time it is shown. It is never stored. If a fighter steps out of its row,
+  the view shows the row it is in, not the one it was meant for.
+  **[decided]**
+- R50. Every fighter is in exactly one row of its group. A row is a band
+  of distance from the group's front line, and a fighter belongs to the
+  nearest band. **[assumption]** (the rule) The band sizes are open (see
+  Open questions).
+- R51. A group faces its nearest hostile group, unless its leader sets a
+  facing. The front line is the side of the group that faces. **[assumption]**
+- R52. A player can choose a row to move to (`row middle`), step one row
+  forward or back, or return to their formation row. Each is a move and
+  uses the fighter's one action (R40). **[assumption]**
+- R53. The game decides which groups are hostile to which. A group is
+  never hostile to itself. An encounter can hold three or more groups.
+  Two groups can be hostile to a third and neutral to each other.
+  **[assumption]**
+- R54. The text view shows each group as rows, and marks every fighter as
+  ally, enemy or neutral, as seen by the one who asks. **[assumption]**
+- R55. A fighter is in at most one encounter at a time. An attempt to add
+  it to a second is refused, and the player is told. This follows from R18
+  and R40. **[decided]**
+- R56. Each fighter has a **reach**, in feet, set by the game from the
+  fighter and its weapon. The default is 5 feet. A fighter with a long
+  weapon, such as a polearm, can be in melee (R44) from the middle row.
+  **[assumption]**
+- R57. The text says when a fighter **flanks** a target: the fighter and
+  an ally stand on opposite sides of it, for example "You flank Goblin 1
+  with Bran." Whether flanking matters is the game's rule. **[assumption]**
+- R58. A fighter cannot move through another fighter, so bodies block
+  movement. In a corridor a tank holds the line. In the open, enemies can
+  walk around. Anything stronger, such as limiting the movement of a
+  fighter next to an enemy, is a rule in the reference kit and uses no
+  reaction (R40). **[assumption]**
+- R59. Whether a body blocks an attack, or gives cover to an ally behind
+  it, is the game's rule. The text says what is in the way (R15).
+  **[assumption]**
+
+**Reports and choices**
+
+Speech takes time and cannot be glanced at twice. These rules keep a round
+report something a listener can take in and act on.
+
+- R63. Each round report is sent as one message, in one piece. It starts
+  with a short fixed line that names the round ("Round 5."). Chat, room text
+  and other output arrive before it or after it, never inside it.
+  **[assumption]**
+- R64. The order of a report is fixed. First what happened to the listener
+  (what hit them, what changed for them, whether their own action worked).
+  Then the other fighters, group by group, front row to back row, nearest
+  first, with ties in a steady order. **[assumption]**
+- R65. A report has a **word budget** that follows the round length: the
+  shorter the round, the shorter the report. In the reference kit the budget
+  is about 3 words for each second of the round, and never under 12 words.
+  A player's report-length setting (see Accessibility) changes it. Events
+  about the listener are cut last. **[assumption]** (the numbers: they are
+  a guess to test with real listeners, including fast-speech users)
+- R66. When a report is cut to its budget, it ends by saying how many events
+  were left out and how to hear them ("2 more events. Say report."). The
+  `report` command gives the full detail of the latest round. **[assumption]**
+- R67. A player can hear reports again. `last` repeats the latest report in
+  full. `last 3` repeats the latest three, oldest first, up to 10. The
+  reports are kept for each player while the fight lasts and until their
+  next fight begins. This does not wait for channel history (the roadmap's
+  `/last`); the two may share code later. **[assumption]**
+- R68. Every choice is answered with one short line that says what will
+  happen ("You will shoot Goblin 1 this round."). A player can change the
+  choice until the round ends, and the answer says it changed. A choice that
+  cannot be made says why, and the earlier choice stays. **[assumption]**
+- R69. Output and prompts carry nothing that changes by the second: no
+  countdown, no timer text. A player can ask how long is left in the round
+  and gets one sentence. **[assumption]**
+- R70. Players have two views of the scene. A short summary lists each group
+  by rows, with counts and the nearest enemy. The full list (R5, R8) gives
+  every fighter with feet and direction. A report never repeats either one.
+  **[assumption]**
+- R71. Every message wraps to the width the client reports (as the lib's
+  `Text.wrap_for` does), and each fact is on a short line of its own when the
+  width is under 60 columns, so a braille display reads it. **[assumption]**
+- R72. The reference kit helps authors keep their own fights accessible:
+  **[assumption]**
+  - A **report builder** that does R63 to R66 and R71. An author adds events
+    with a priority and one short sentence. The builder orders, budgets,
+    wraps and escapes them, and adds the `{visual}` and `{reader}` tags.
+  - A **reader test kit**. An author plays a scripted fight in reader mode
+    and the kit checks R11, R12, R63 to R66 and the word budget.
+  - A game that replaces a rule (R27) and prints its own text without the
+    builder fails the reader test and is told why.
 
 ## Planned: layers
 
@@ -243,7 +365,7 @@ already stores for a character.
 ### Observability
 
 - The operator can see how many encounters are running, how often the
-  speed switches, how often a round waits on a slow-pace player, and how
+  speed switches, how often a pace floor lengthens a round, and how
   often a fight ends by error, as counts over time.
 
 ### Rollout and release safety
@@ -253,6 +375,9 @@ already stores for a character.
   **[decided]**
 - Needs a short beta with screen-reader players before it is called done,
   as the roadmap already asks of accessibility work.
+- Needs an early session with screen-reader players on the clock prototype,
+  as soon as it has a text view and before U1 to U7 are built. The clock is
+  the riskiest idea, and the cheapest place to learn. **[assumption]**
 
 ## UX and design
 
@@ -277,6 +402,10 @@ The user is mid-fight and usually short of time. Clarity beats detail.
   acts from the next round.
 - Leaving or disconnecting: the fighter holds position, then drops out
   after a few rounds. **[assumption]**
+- A member who leaves a group in a fight keeps their position and becomes
+  a group of one. **[assumption]**
+- A player who types while a report is being sent still gets the report in
+  one piece, and the answer to what they typed comes after it. **[assumption]**
 - A target moves out of range or sight before the action resolves: the
   player is told it failed and why.
 - Two actions conflict (two fighters want one spot): one result, told
@@ -290,9 +419,12 @@ The user is mid-fight and usually short of time. Clarity beats detail.
 - Every message passes the lib's accessibility checklist: `{visual}`
   decoration has a spoken twin, numbers read as "of", no output redrawn in
   place, no blank-line padding.
-- Round reports are short in fast rounds. Detail waits behind a command.
+- Round reports are short in fast rounds. Detail waits behind `report`
+  (R66), and a missed report can be heard again with `last` (R67).
 - Direction style, map on or off, report length and round pace (R28) are
   player settings.
+- The group view reads row by row, front to back, and says ally, enemy or
+  neutral in words. The `row` commands (R52) need no map.
 
 ### Responsive and multi-device
 
@@ -317,12 +449,14 @@ players can run a full fight without sighted help.
 
 | Unit | What the user gets | Covers | Depends on | Risk |
 |---|---|---|---|---|
-| U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36 | none | Medium: wording must hold up for readers |
-| U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43 | U1 | Medium: fairness of cover |
-| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44 | U1 | **High:** the central new idea; may feel unfair or hectic |
+| U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36, R70 | none | Medium: wording must hold up for readers |
+| U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43, R58, R59 | U1 | Medium: fairness of cover |
+| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
-| U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39 | U2, U3 | Medium: must stay genre-neutral |
+| U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39, R53 | U2, U3, U7 | Medium: must stay genre-neutral |
+| U7 Groups and rows | See your party as rows, and place it by row | R45-R52, R54, R57 | U1 | Medium: facing with three or more groups |
+| U8 Reports and reader kit | Short, steady round reports, and tools that keep authors' reports accessible | R63-R66, R71, R72 | U1 | Medium: the word budget numbers need real listeners |
 
 Each unit is accepted when its scenarios pass. U3 is the one to prototype
 and play early.
@@ -349,8 +483,8 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S12 | U1-U3 | R11, R12 | e2e | Given a reader-mode player, when they play a full fight, then every fact on the map is also in the text and no line depends on colour. |
 | S13 | all | R25 | unit | Given a game that never turns the feature on, then play and output are unchanged. |
 | S14 | U3 | R23 | unit | Given a fighter who chooses nothing, then they hold position each round and are never stuck. |
-| S18 | U3 | R28, R29, R30 | law | Given one player with a slower pace and an encounter in fast rounds, then rounds last until that player acts or the limit passes, and every fighter still acts once per round. |
-| S19 | U3 | R31 | unit | Given a round waiting on a slow-pace player, then others see that the round is waiting, and not the player's name. |
+| S18 | U3 | R28, R29, R30, R60 | law | Given players with different paces in one encounter, then every round lasts at least the longest pace, and every fighter, whatever its player's pace, still acts once per round. |
+| S19 | U3 | R31 | unit | Given a player with a slower pace joins a fight, then everyone is told the new shortest round, and not who set it. |
 | S20 | U3 | R32 | unit | Given an encounter set to always slow, when a fighter enters melee, then rounds stay long and no one is told the fight quickens. |
 | S21 | U3 | R32 | unit | Given an encounter set to always fast, when no one is in melee, then rounds stay short. |
 | S22 | U3 | R32 | unit | Given an encounter with no clock setting, then it behaves as two-speed. |
@@ -365,7 +499,7 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S31 | U1 | R6, R8 | unit | Given cover 10 feet east and water 40 feet south, when a player asks where, then cover is listed, water is not (beyond 30 feet), and the full-picture command lists both. |
 | S32 | U1 | R7 | unit | Given a round in which only one goblin moved, then the report names that move and nothing else. |
 | S33 | U1 | R10 | unit | Given the same scene, then a player on compass words hears "north, west" and a player on relative words hears "ahead, left". |
-| S34 | U3 | R33 | unit | Given an encounter set to always slow, then a player's own slower pace still applies. |
+| S34 | U3 | R33, R60 | unit | Given an encounter set to always slow, and a player with a pace longer than the slow round, then rounds last that pace. |
 | S35 | U1 | R35 | unit | Given the direction words players use in version one, then a list of them is kept, and a test fails if a later version removes or renames one. |
 | S36 | U3 | R44 | unit | Given two opponents 5 feet apart, then both are in melee and the next round is short. Given them 6 feet apart, then neither is in melee. |
 | S37 | U3 | R29 | unit | Given every fighter has chosen an action 2 seconds into a 6 second round, then the round still ends at 6 seconds and all actions happen then. |
@@ -373,6 +507,30 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S15 | U3 | R22 | unit | Given a player joins mid-fight, then they get the opening summary and act from the next round. |
 | S16 | U6 | R26, R27 | unit | Given a game that turns the feature on for one area only, then fights elsewhere are unchanged, and an author can replace one rule without touching the rest. |
 | S17 | U3 | R18 | integration | Given a game rule that fails during a fight, then the fight ends, every fighter is told and none is stuck. |
+| S39 | U7 | R47, R49 | unit | Given a party placed by formation, when the middle-row spearman steps forward 10 feet, then the view puts them in the front row and the formation still says middle. |
+| S40 | U7 | R49, R50 | law | Given any battlefield and groups, every fighter is shown in exactly one row of its group, and the row follows from position alone. |
+| S41 | U7 | R48 | unit | Given a formation, when the encounter begins, then each member stands in their row. After a later move, the formation is not applied again until a player asks (R52). |
+| S42 | U7 | R51 | unit | Given two hostile groups, then each faces the other. Given a leader who sets a facing, then the rows follow it. |
+| S43 | U7 | R53, R54 | unit | Given groups A, B and C, where A and B are each hostile to C and neutral to each other, then a member of A sees B marked neutral and C marked enemy. |
+| S44 | U7 | R52, R40 | unit | Given a fighter in the back row, when they ask to step forward, then they move one row and it uses their action for the round. |
+| S45 | U7 | R57 | unit | Given a fighter and an ally on opposite sides of a goblin, then the fighter is told they flank it. On the same side, they are not. |
+| S46 | U3 | R44, R56 | unit | Given a spearman with reach 10 at 10 feet from a goblin, then the spearman is in melee and the next round is short. Given a swordsman at 10 feet, then no one is in melee. |
+| S47 | U3 | R55 | law | Given any run of adds, no fighter is ever in two encounters, and a refused add is told to the player. |
+| S49 | U3 | R60 | law | Given players with paces 4, 8 and none in one encounter, then in every mode and at every speed a round lasts at least 8 seconds. When the player with 8 leaves, the next round is no longer held to 8. |
+| S50 | U3 | R61 | unit | Given a pace floor of 8 and a clock of 6 and 2 seconds, when a fighter enters melee, then rounds stay 8 seconds and no one is told the fight quickens. |
+| S51 | U3 | R62 | unit | Given a fight in progress, when a player with a longer pace joins, then the current round ends on time, everyone is told, and the next round uses the new floor. |
+| S48 | U2 | R58 | unit | Given a tank across a 10 foot corridor, then an enemy cannot move past. Given open ground, then the enemy can move around. |
+| S52 | U8 | R63 | unit | Given a chat line arrives while a round report is being sent, then the report reaches the player whole, and the chat line comes before it or after it. |
+| S53 | U8 | R64 | unit | Given a goblin hit the listener and another goblin moved, then the line after "Round 5." is about the hit, and the other fighters follow in row order. |
+| S54 | U8 | R65, R66 | law | Given any events and any round length, the report never goes over its word budget, every event left out is counted, and events about the listener are cut last. |
+| S55 | U8 | R65 | unit | Given a 2 second round and a 6 second round, then the second report may be longer, and neither is under 12 words. |
+| S56 | U3 | R67 | unit | Given three reports, then `last` repeats the newest, `last 3` repeats all three oldest first, and `last 50` gives 10 at most. |
+| S57 | U3 | R68 | unit | Given a player chooses, then changes their choice, then makes a choice that cannot be made, then each answer is one line, and the last valid choice still stands. |
+| S58 | U3 | R69 | unit | Given a fight with prompts on, then the prompt is the same in the middle of a round as at its start, and no output carries a countdown. |
+| S59 | U1 | R70 | unit | Given a scene with two groups, then the summary lists rows and counts, `where` lists every fighter with feet, and a round report repeats neither. |
+| S60 | U8 | R71 | law | Given any client width from 20 to 120 columns, then no line is longer than the width and every fact is still there. |
+| S61 | U8 | R72 | integration | Given a game that replaces a rule and prints its own text without the report builder, when the reader test runs, then it fails and says which message broke which rule. |
+| S62 | U8 | R72 | unit | Given an event with no sentence, or one far over the budget, then the builder refuses it with a clear error. |
 
 ## Open questions
 
@@ -391,8 +549,7 @@ Each one needs the owner's call. They are listed in the order I would ask.
    for the layers version. (U1, U4)
 4. ~~Non-player fighters.~~ **Decided:** same rules and clock as players,
    no cheating (R37). Authors pick a behaviour (R38). Still open: which
-   behaviours ship, and how monsters behave at the slower pace of a player
-   who set one (R28). (U6)
+   behaviours ship. (U6)
 5. ~~Free actions.~~ **Decided:** none in version one (R40). Players help
    allies by choosing an action that costs their turn, for example covering
    an ally. Which helping actions ship is for the kit. (U3, U6)
@@ -400,13 +557,42 @@ Each one needs the owner's call. They are listed in the order I would ask.
    but not guaranteed (R42). Still open: whether a fighter who leaves a
    chaser's reach is attacked on the way out, which would be a free action
    (R40 says no). (Edge cases)
-7. ~~Pace for readers.~~ **Decided:** each player can set a slower pace,
-   and the encounter waits for them up to a limit (R28 to R30). Still open:
-   the limit itself, whether it can be longer for a fight with only
-   friendly players, and what the other players feel when a round keeps
-   waiting (a fast fight that stalls is a cost to them). (U3)
-8. **Reach.** Melee is 5 feet (R44). Should some weapons or creatures
-   have a longer reach (a spear, a giant), and does that make them in melee
-   from further away? (U3, U6)
+7. ~~Pace for readers.~~ **Decided:** the whole fight takes the slowest
+   pace any player in it has set (R28, R60), so no player is the reason
+   others wait. Still open: the cap on a pace (20 seconds is a guess) and
+   what stops a player from setting a long pace to stall a fight against
+   other players, whether a fight with only friendly players may allow a
+   longer cap, and whether a pace changed in a fight applies at once or at
+   the next round (R62 says next). (U3)
+8. ~~Reach.~~ **Proposed:** reach is a number per fighter, 5 feet by
+   default (R44, R56), so a spear in the middle row is in melee. Still
+   open: what happens when reaches differ. The spearman is in melee with a
+   goblin 10 feet away, and the goblin is not in melee with the spearman.
+   Can the goblin close in with no cost? (U3, U6)
 9. **Targets.** What are the right round lengths and map sizes? (the
    assumptions above)
+10. **Facing.** Which way does a group face when several hostile groups
+    surround it, or none is near? R51 is a first guess. (U7)
+11. **Row bands.** How deep is a row, how far apart are rows, and can a
+    game set them per map? Defaults for front, middle and back. (U7)
+12. **Default hostility.** What is the shipped default when a game says
+    nothing, and can hostility change in a fight, for example an ally who
+    turns? (U6, U7)
+13. **Fights that meet.** When two fights end up on one battlefield, are
+    they one encounter? Which clock speed and round does the merged fight
+    take? (U3)
+14. **Holding the line.** Do bodies that block movement (R58) make a tank
+    useful enough, or does the kit add an engagement rule that limits
+    movement next to an enemy? (U6)
+15. **Who sets the formation.** Only the leader, or each member for their
+    own row? What happens when the leader leaves or a group splits? (U7)
+16. **Word budget.** Are 3 words per second and a floor of 12 words right?
+    Fast-speech users take in more, new listeners less. Test with real
+    listeners and set the numbers from that. (U8)
+17. **Shared history.** Should combat reports and the roadmap's channel
+    history share one replay buffer, and what is kept across a logout? (U3)
+18. **Command names.** Are `report`, `last`, `row` and `where` the right
+    words, and how do they sit with the lib's other commands and aliases?
+    (U3, U7, U8)
+19. **Spoken cues.** Should a short cue mark the start of each round, for
+    listeners who want one, as a player setting? (U8)
