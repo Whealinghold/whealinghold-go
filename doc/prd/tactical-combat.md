@@ -1,6 +1,6 @@
 # Tactical combat PRD
 
-Status: draft 14 · Owner: Andy · Last updated: 2026-12-31
+Status: draft 15 · Owner: Andy · Last updated: 2026-12-31
 
 Tags used below: **[decided]** is settled by the owner, a doc or the code.
 **[assumption]** is a working guess that needs the owner's yes or no.
@@ -209,6 +209,21 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   changes. **[assumption]**
 - R62. A change to the pace floor, because a player joins, leaves or sets a
   new pace, takes effect at the next round (see R20). **[assumption]**
+- R80. A game rule may end the fight from inside a round, from any hook
+  (an action, the end of the round, a melee check, a pace change). A round
+  that finds its fight ended stops at once: nobody else acts, no later hook
+  runs, and no timer is set for it. **[assumption]**
+- R81. A rule may start the fight again from its end hook. The new fight
+  keeps its fighters and begins at round 0 with the pace floor looked at
+  again, one timer, and no choice carried over from before. A fight that
+  ends and is not started again holds nobody, has no timer and lets its
+  fighters go (R55). **[assumption]**
+- R82. A fighter removed or destroyed during a round does not act after
+  that in the round. A fighter added during a round acts from the next
+  round (R22). **[assumption]**
+- R83. A choice (R22) belongs to a fighter in the fight. It is dropped when
+  the fighter leaves or is destroyed, when the round is over, and when the
+  fight starts or ends. **[assumption]**
 
 **Opting in**
 
@@ -319,6 +334,36 @@ report something a listener can take in and act on.
     and the kit checks R11, R12, R63 to R66 and the word budget.
   - A game that replaces a rule (R27) and prints its own text without the
     builder fails the reader test and is told why.
+
+**Timed actions**
+
+Casting a spell or using a skill can take several ticks. See ADR 0016.
+
+- R73. A **timed action** is something a fighter does over a number of
+  ticks, such as casting a spell or using a skill. A fighter has at most one
+  at a time. **[assumption]**
+- R74. A tick is one round in a fight. Outside a fight it is one driver
+  heartbeat tick (2 seconds today). **[decided]**
+- R75. Starting a timed action of N ticks uses the fighter's action for the
+  current round. The effect happens at the end of the Nth round after it.
+  In the rounds between, the fighter is busy and their action is to
+  continue (R18, R23, R40). An action of 0 ticks happens at once, as a normal
+  action. **[assumption]**
+- R76. A timed action ends early when it is interrupted. These interrupt it
+  by default: the fighter moves to another place, the fighter starts another
+  timed action or chooses an ordinary action instead, and the fighter leaves
+  or is removed. **[decided]** The game can add its own interrupts, such as a
+  stun or a hit, and can decide whether a given interrupt works, for example
+  with a concentration roll. **[decided]** (that it is flexible)
+- R77. The fighter and the others who see it are told, in one short line
+  each, when a timed action starts, how far it has got at each tick
+  ("Fireball: 2 of 4."), and when it ends or is interrupted, and why.
+  **[assumption]**
+- R78. A fighter who joins a fight while a timed action runs keeps it, and
+  its ticks left count in rounds from then. When the fight ends they count
+  in heartbeat ticks again. **[assumption]**
+- R79. The pace floor (R60) changes how long a tick takes, never how many
+  ticks an action needs. **[assumption]**
 
 ## Planned: layers
 
@@ -451,12 +496,13 @@ players can run a full fight without sighted help.
 |---|---|---|---|---|
 | U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36, R70 | none | Medium: wording must hold up for readers |
 | U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43, R58, R59 | U1 | Medium: fairness of cover |
-| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
+| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69, R80-R83 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
 | U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39, R53 | U2, U3, U7 | Medium: must stay genre-neutral |
 | U7 Groups and rows | See your party as rows, and place it by row | R45-R52, R54, R57 | U1 | Medium: facing with three or more groups |
 | U8 Reports and reader kit | Short, steady round reports, and tools that keep authors' reports accessible | R63-R66, R71, R72 | U1 | Medium: the word budget numbers need real listeners |
+| U9 Timed actions | Casting and skills that take ticks, and can be interrupted | R73-R79 | U3, U8 | Medium: interrupt rules and the R18 interaction |
 
 Each unit is accepted when its scenarios pass. U3 is the one to prototype
 and play early.
@@ -531,6 +577,14 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S60 | U8 | R71 | law | Given any client width from 20 to 120 columns, then no line is longer than the width and every fact is still there. |
 | S61 | U8 | R72 | integration | Given a game that replaces a rule and prints its own text without the report builder, when the reader test runs, then it fails and says which message broke which rule. |
 | S62 | U8 | R72 | unit | Given an event with no sentence, or one far over the budget, then the builder refuses it with a clear error. |
+| S63 | U9 | R73, R75 | unit | Given a spell of 3 ticks started in round 4, then the fighter is busy in rounds 5 to 7, and the effect happens at the end of round 7. |
+| S64 | U9 | R75 | unit | Given an action of 0 ticks, then it happens at once as a normal action. |
+| S65 | U9 | R76 | law | Given any run of starts, ticks and interrupts (a move, another action, a disconnect, a raised stun, a refused interrupt), a fighter never has two timed actions, and an interrupted one never takes effect. |
+| S66 | U9 | R76 | unit | Given a game rule that says a hit interrupts only on a failed roll, then a passed roll leaves the action running and a failed one ends it, and both are told. |
+| S67 | U9 | R74, R78 | unit | Given a fighter casting out of a fight who joins one, then the ticks left carry over and count in rounds. When the fight ends, they count in heartbeats. |
+| S68 | U9 | R77 | unit | Given a 4 tick action, then the fighter hears the start, "2 of 4" at the middle, and the end, each in one short line. |
+| S69 | U9 | R79 | unit | Given a pace floor of 8 seconds, then a 4 tick action still takes 4 rounds. |
+| S70 | U9 | R76 | unit | Given the target is destroyed before the end, then the action ends and the caster is told why. |
 
 ## Open questions
 
@@ -596,3 +650,10 @@ Each one needs the owner's call. They are listed in the order I would ask.
     (U3, U7, U8)
 19. **Spoken cues.** Should a short cue mark the start of each round, for
     listeners who want one, as a player setting? (U8)
+20. **Damage and interrupts.** Does a hit interrupt a cast by default, or only
+    when the game says so? Is there a shipped concentration rule? (U9)
+21. **Busy and choosing.** While a fighter is busy, can they still choose
+    to move or attack at the cost of the cast (R76), and is that one
+    confirmation line enough (R68)? (U9, U3)
+22. **Faster heartbeat.** Outside fights the tick is 2 seconds and not a
+    setting. Do games need a setting for it? (U9)
