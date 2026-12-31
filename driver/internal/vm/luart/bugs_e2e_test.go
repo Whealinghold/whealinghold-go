@@ -32,8 +32,8 @@ func TestBugEndToEnd(t *testing.T) {
 	}
 
 	// 1. A player files; help is plain; the wizard works the report; the online reporter is told.
-	say(2, "/help", "Report a problem with /bug")
-	say(3, "/help", "Wizards: /bugs lists open reports")
+	say(2, "/bugs help", "Report a problem with /bug")
+	say(3, "/bugs help", "Wizards: /bugs lists open reports")
 	say(2, "/bug The bridge is missing.", "Report 1 filed")
 	say(3, "/bugs", "Showing open reports 1 to 1 of 1.", "Report 1. Bug. Open.")
 	say(3, "/bugs claim 1", "claimed")
@@ -60,7 +60,7 @@ func TestBugEndToEnd(t *testing.T) {
 	}
 
 	// 3. A lib error files itself and is forwarded; the secret is never visible.
-	f.libError(2, "std/room.lua:12: boom with password hunter2 at 198.51.100.7")
+	f.libError(2, "lode/std/room.lua:12: boom with password hunter2 at 198.51.100.7")
 	f.settle()
 	if len(f.reqs) != 2 {
 		t.Fatalf("%d requests, want the bug and the error", len(f.reqs))

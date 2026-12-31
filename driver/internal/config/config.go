@@ -20,6 +20,7 @@ import (
 type Config struct {
 	Addr     string // telnet listen address
 	LibDir   string // where the Lua lib lives
+	Master   string // program path of the master object inside LibDir
 	Database string // sqlite:PATH or postgres://...
 	Banner   bool   // show the driver name and version on connect
 
@@ -56,11 +57,24 @@ type Config struct {
 	// Outbound HTTP for the http_request efun (doc/driver/http.md). Empty HTTPAllow is off.
 	// The lists are comma-separated; main parses them (the syntax lives in httpx).
 	HTTPAllow, HTTPAllowIP, HTTPSecrets string
-	HTTPTimeout                         time.Duration
-	HTTPMaxRequest, HTTPMaxResponse     int64 // bytes
-	HTTPConcurrency, HTTPBurst          int
-	HTTPRate                            float64 // calls per second per host
-	LogFormat                           string  // "json" or anything else for readable text
+	// LLMConfig is the path of the llm_complete settings file (doc/driver/llm.md); empty is off.
+	LLMConfig                       string
+	HTTPTimeout                     time.Duration
+	HTTPMaxRequest, HTTPMaxResponse int64 // bytes
+	HTTPConcurrency, HTTPBurst      int
+	HTTPRate                        float64 // calls per second per host
+	LogFormat                       string  // "json" or anything else for readable text
+
+	// External identity for the idp_* efuns (doc/driver/idp.md). Empty IdPConfig is off.
+	IdPConfig        string        // path of the JSON provider file
+	IdPTimeout       time.Duration // one call to a provider
+	IdPConcurrency   int           // calls to providers in flight at once
+	IdPMaxFlows      int           // sign-ins and LDAP checks at once
+	IdPMaxFlowsPerIP int           // the same, per client address
+	IdPFlowTimeout   time.Duration // longest a device-code sign-in may take
+	IdPAllowIP       string        // private addresses a provider may be on, comma-separated
+	OperatorTimeout  time.Duration // longest an operator command may take
+	Operator         []string      // the words after "operator": run the lib's operator apply and exit
 }
 
 // Bounds, in one place so Validate and the help text agree.
@@ -86,6 +100,7 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 
 	l.str(&c.Addr, "addr", "LISTEN_ADDR", ":4000", "listen address")
 	l.str(&c.LibDir, "lib-dir", "LIB_DIR", "lib", "directory of the Lua lib")
+	l.str(&c.Master, "master", "MASTER", "game/master", "path of the master object inside the lib, without .lua (the game's master inherits lode/master)")
 	l.str(&c.Database, "db", "DATABASE_URL", "sqlite:whealinghold.db", "where saved data lives: sqlite:PATH or postgres://...")
 	l.flag(&c.Banner, "banner", "DRIVER_BANNER", false, "show the driver name, version and detected client features on connect")
 	l.str(&c.Reader, "reader", "READER_POLICY", "auto", "what to do when a client says it uses a screen reader: auto, hint or ignore")
@@ -117,6 +132,7 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 	l.str(&c.MSSPHost, "mssp-hostname", "MSSP_HOSTNAME", "", "public host name for the MSSP status (HOSTNAME); empty means not sent")
 	l.str(&c.MSSPSite, "mssp-website", "MSSP_WEBSITE", "", "web site for the MSSP status (WEBSITE); empty means not sent")
 
+	l.str(&c.LLMConfig, "llm-config", "LLM_CONFIG", "", "path of the JSON file that turns on llm_complete (endpoint, key source, model aliases, limits); empty means off")
 	l.str(&c.HTTPAllow, "http-allow", "HTTP_ALLOW", "", "hosts http_request may call, comma-separated: host, *.suffix, optional :port, optional http:// prefix to allow plain http for it; empty means off")
 	l.str(&c.HTTPAllowIP, "http-allow-ip", "HTTP_ALLOW_IP", "", "private or local addresses or CIDR ranges http_request may reach, comma-separated; all others of those kinds stay blocked")
 	l.str(&c.HTTPSecrets, "http-secrets", "HTTP_SECRETS", "", "secrets the lib may use by name, comma-separated name=env:VAR or name=file:PATH, optional @host|*.suffix to bind a secret to hosts; the lib never sees the value")
@@ -127,11 +143,24 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 	l.float(&c.HTTPRate, "http-rate", "HTTP_RATE", 1, "http_request calls per second to one host, kept over time, from 0.01 to 100")
 	l.int(&c.HTTPBurst, "http-burst", "HTTP_BURST", 5, "http_request calls at once to one host before -http-rate applies, from 1 to 1000")
 
+	l.str(&c.IdPConfig, "idp-config", "IDP_CONFIG", "", "path of the JSON file that turns on idp_begin, idp_wait and idp_password (providers, with secrets as env:VAR or file:PATH); empty means off")
+	l.dur(&c.IdPTimeout, "idp-timeout", "IDP_TIMEOUT", 10*time.Second, "time limit of one call to an identity provider, from 100ms to 2m")
+	l.int(&c.IdPConcurrency, "idp-concurrency", "IDP_CONCURRENCY", 4, "calls to identity providers in flight at once, from 1 to 32")
+	l.int(&c.IdPMaxFlows, "idp-max-flows", "IDP_MAX_FLOWS", 64, "sign-ins and LDAP checks under way at once, from 1 to 10000")
+	l.int(&c.IdPMaxFlowsPerIP, "idp-max-flows-per-ip", "IDP_MAX_FLOWS_PER_IP", 2, "the same, per client address, from 1 to 100")
+	l.dur(&c.IdPFlowTimeout, "idp-flow-timeout", "IDP_FLOW_TIMEOUT", 10*time.Minute, "longest a device-code sign-in may take, from 10s to 15m")
+	l.str(&c.IdPAllowIP, "idp-allow-ip", "IDP_ALLOW_IP", "", "private or local addresses or CIDR ranges identity providers may be on (an internal LDAP server), comma-separated; all others of those kinds stay blocked")
+	l.dur(&c.OperatorTimeout, "operator-timeout", "OPERATOR_TIMEOUT", 30*time.Second, "longest `wheal operator ...` waits for the lib's answer, from 1s to 10m")
+
 	if err := l.fs.Parse(args); err != nil {
 		return Config{}, err // ErrHelp, or a bad flag that the FlagSet already printed
 	}
 	if l.fs.NArg() > 0 {
-		l.errs = append(l.errs, fmt.Errorf("unexpected argument %q", l.fs.Arg(0)))
+		if l.fs.Arg(0) != "operator" || l.fs.NArg() == 1 {
+			l.errs = append(l.errs, fmt.Errorf("unexpected argument %q (the only command is: operator ARG...)", l.fs.Arg(0)))
+		} else {
+			c.Operator = l.fs.Args()[1:] // flags after "operator" are the lib's words, not ours
+		}
 	}
 	if err := errors.Join(l.errs...); err != nil {
 		return Config{}, err
@@ -146,7 +175,15 @@ func Load(args []string, getenv func(string) string, out io.Writer) (Config, err
 func (c Config) Validate() error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	c.validateRuntime(bad)
+	c.validateNet(bad)
+	c.validateHTTP(bad)
+	c.validateIdP(bad)
+	return errors.Join(errs...)
+}
 
+// validateRuntime checks the reader policy and the lib's limits.
+func (c Config) validateRuntime(bad func(string, ...any)) {
 	switch c.Reader {
 	case "auto", "hint", "ignore":
 	default:
@@ -167,6 +204,10 @@ func (c Config) Validate() error {
 	if c.MaxContents < 1 || c.MaxContents > 100_000 {
 		bad("-max-contents %d must be from 1 to 100000", c.MaxContents)
 	}
+}
+
+// validateNet checks connections, flood control, TLS and MSSP.
+func (c Config) validateNet(bad func(string, ...any)) {
 	if c.SlowApply < 0 {
 		bad("-slow-apply must not be negative")
 	}
@@ -189,6 +230,10 @@ func (c Config) Validate() error {
 	if c.MudName == "" || len(c.MudName) > MaxMSSPText || len(c.MSSPHost) > MaxMSSPText || len(c.MSSPSite) > MaxMSSPText {
 		bad("-mud-name must not be empty, and it and -mssp-hostname and -mssp-website must be at most %d bytes", MaxMSSPText)
 	}
+}
+
+// validateHTTP checks the outbound http settings.
+func (c Config) validateHTTP(bad func(string, ...any)) {
 	if c.HTTPTimeout < 100*time.Millisecond || c.HTTPTimeout > 2*time.Minute {
 		bad("-http-timeout %v must be from 100ms to 2m", c.HTTPTimeout)
 	}
@@ -207,7 +252,37 @@ func (c Config) Validate() error {
 	if c.HTTPAllow == "" && (c.HTTPSecrets != "" || c.HTTPAllowIP != "") {
 		bad("-http-secrets and -http-allow-ip need -http-allow")
 	}
-	return errors.Join(errs...)
+}
+
+// validateIdP checks the identity provider and operator settings.
+func (c Config) validateIdP(bad func(string, ...any)) {
+	if c.IdPTimeout < 100*time.Millisecond || c.IdPTimeout > 2*time.Minute {
+		bad("-idp-timeout %v must be from 100ms to 2m", c.IdPTimeout)
+	}
+	if c.IdPConcurrency < 1 || c.IdPConcurrency > 32 {
+		bad("-idp-concurrency %d must be from 1 to 32", c.IdPConcurrency)
+	}
+	if c.IdPMaxFlows < 1 || c.IdPMaxFlows > 10000 || c.IdPMaxFlowsPerIP < 1 || c.IdPMaxFlowsPerIP > 100 {
+		bad("-idp-max-flows must be from 1 to 10000 and -idp-max-flows-per-ip from 1 to 100 (%d, %d)", c.IdPMaxFlows, c.IdPMaxFlowsPerIP)
+	}
+	if c.IdPFlowTimeout < 10*time.Second || c.IdPFlowTimeout > 15*time.Minute {
+		bad("-idp-flow-timeout %v must be from 10s to 15m", c.IdPFlowTimeout)
+	}
+	if c.IdPConfig == "" && c.IdPAllowIP != "" {
+		bad("-idp-allow-ip needs -idp-config")
+	}
+	if c.OperatorTimeout < time.Second || c.OperatorTimeout > 10*time.Minute {
+		bad("-operator-timeout %v must be from 1s to 10m", c.OperatorTimeout)
+	}
+	if len(c.Operator) > 16 {
+		bad("operator takes at most 16 arguments")
+	}
+	for _, a := range c.Operator {
+		if len(a) > 200 {
+			bad("an operator argument is longer than 200 bytes")
+			break
+		}
+	}
 }
 
 // DatabaseLabel is the database URL made safe to log: a SQLite path is shown as is;

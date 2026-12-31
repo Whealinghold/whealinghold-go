@@ -21,22 +21,28 @@ const fakeMaster = `local Master = {}
 function Master:enter(id, name) self.players = self.players or {}; self.players[id] = {name = function() return name end} end
 function Master:input(id, line) send(id, "[" .. line .. "]") end
 function Master:disconnect(id) self.players[id] = nil end
-load_object("std/prompt").hook(Master)
+load_object("lode/cmds/prompt").hook(Master)
 return Master`
 
-func a11yRT(t *testing.T, opts map[string]string) (*Runtime, *recorder) {
+func a11yRT(t *testing.T, opts map[string]string, extra ...[2]string) (*Runtime, *recorder) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
 		t.Fatal(err)
 	}
 	h := &recorder{sent: map[vm.ConnID]string{}}
+	// The shipped default is a prompt line after every command. These tests read exact output
+	// and start from "off"; a file in extra (game/config/prefs.lua) replaces this.
+	write(t, dir, "game/config/prefs.lua", "return { prompt = false }")
 	write(t, dir, "t/m.lua", fakeMaster)
-	write(t, dir, "t/probe.lua", `local Text = load_object("std/text")
+	for _, f := range extra {
+		write(t, dir, f[0], f[1])
+	}
+	write(t, dir, "t/probe.lua", `local Text = load_object("lode/util/text")
 local P = {}
 function P:run(s) return Text.wrap_for(1, s) end
 return P`)
-	rt, err := New(Config{LibDir: dir}, optHost{h, opts})
+	rt, err := New(Config{LibDir: dir, Master: "game/master"}, optHost{h, opts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +72,28 @@ func TestWrapForUsesWidthAndReaderMode(t *testing.T) {
 	}
 }
 
+// With no game override the prompt is on: every new character gets a prompt line after each
+// command, and /prompt off turns it off for that character.
+func TestPromptIsOnByDefault(t *testing.T) {
+	rt, h := a11yRT(t, nil, [2]string{"game/config/prefs.lua", "return {}"})
+	m := mustClone(t, rt, "t/m")
+	if _, err := call(rt, m, "enter", lua.LNumber(1), lua.LString("bob"), lua.LString("player")); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, h)
+	if got := h.sent[1]; got != "> " {
+		t.Errorf("a new character starts with a prompt: %q", got)
+	}
+	h.sent[1] = ""
+	if _, err := call(rt, m, "input", lua.LNumber(1), lua.LString("hello")); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, h)
+	if got := h.sent[1]; got != "[hello]> " {
+		t.Errorf("a line is followed by the prompt: %q", got)
+	}
+}
+
 func TestPrompt(t *testing.T) {
 	rt, h := a11yRT(t, nil)
 	run := func(obj *lua.LTable, method string, args ...lua.LValue) {
@@ -90,9 +118,11 @@ func TestPrompt(t *testing.T) {
 		{"/prompt", "Prompt is off. Use /prompt on, /prompt off, /prompt set <text> or /prompt reset.\n"},
 		{"/prompt on", "Prompt on.\n> "},
 		{"hello", "[hello]> "},
-		{"/prompt set {red}x", "Prompt set to {{red}x\n{{red}x "},
-		{"/prompt set ", "Use 1 to 40 printable letters, digits or symbols.\n{{red}x "},
-		{"/promptx", "[/promptx]{{red}x "},
+		{"/prompt set {red}x", "No such field there. Fields: name, role, room. Use {{{{ for a brace.\n> "},
+		{"/prompt set {name}>", "Prompt set to {{name}>\nbob> "},
+		{"/prompt set ", "Use 1 to 40 printable letters, digits or symbols.\nbob> "},
+		{"/promptx", "[/promptx]bob> "},
+		{"/prompt set {{x}", "Prompt set to {{{{x}\n{{x} "},
 	} {
 		if got := line(m, c[0]); got != c[1] {
 			t.Errorf("%q: got %q, want %q", c[0], got, c[1])
@@ -122,7 +152,4 @@ func TestPrompt(t *testing.T) {
 		t.Errorf("amy: %q", h.sent[2])
 	}
 	run(m2, "disconnect", lua.LNumber(2))
-	if n := tableLen(rt.L.GetField(m2, "prompts")); n != 1 {
-		t.Errorf("prompts left: %d", n)
-	}
 }

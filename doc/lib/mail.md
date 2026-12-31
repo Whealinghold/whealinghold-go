@@ -1,7 +1,7 @@
 # Outbound mail: operator and builder guide
 
 Status: **built**, as a sender only. The contract is `doc/contracts/mail.md`. It lives in the lib
-(`lib/std/mail.lua`). Mail is **off** until you set it up.
+(`lib/lode/daemons/mail.lua`). Mail is **off** until you set it up.
 
 ## Turn it on
 
@@ -10,9 +10,9 @@ Status: **built**, as a sender only. The contract is `doc/contracts/mail.md`. It
 3. Store two secrets for the driver: the whole endpoint URL (for example `https://api.resend.com/emails`)
    and the API token. Name them `mail_url` and `mail_token`, or pick names and set `url_secret` and
    `auth_secret`.
-4. Edit `lib/config/mail.lua`: set `kind` (`"resend"`, `"postmark"` or `"json"`) and `from` (an address
+4. Create `lib/game/config/mail.lua` (it returns a table, laid over the shipped `lib/lode/defaults/mail.lua`): set `kind` (`"resend"`, `"postmark"` or `"json"`) and `from` (an address
    the provider has verified for you).
-5. Run `update("config/mail")` or restart.
+5. Run `update("game/config/mail")` or restart.
 
 Put no URL and no token in the config file. A literal `url` key is ignored.
 
@@ -22,7 +22,7 @@ off and `send` returns `nil, "off"`.
 ## Send from lib code
 
 ```lua
-local Mail = load_object("std/mail")
+local Mail = load_object("lode/daemons/mail")
 local ok, why = Mail.send("player@example.org", "Your code", "Hello,\nYour code is 123456.")
 if not ok then log("mail: not sent: " .. why) end
 ```
@@ -46,7 +46,7 @@ breaks are removed) and refused if too long, but it is still text the player cho
 
 ## Adding a provider
 
-Add a row to `PRESETS` in `lib/std/mail.lua`. See the table in the contract. Providers that need
+Add a row to `PRESETS` in `lib/lode/daemons/mail.lua`. See the table in the contract. Providers that need
 form-encoded bodies, multi-step auth or SMTP need driver work and are out of scope.
 
 ## Next step: password recovery
@@ -60,4 +60,4 @@ Not built. It needs a design first, because it joins this sender to accounts:
   or not the address exists);
 - the queue must survive a restart for this use, or the player must be able to ask again at once.
 
-`lib/std/accounts.lua` and `lib/master.lua` are not changed by the sender.
+`lib/lode/daemons/accounts.lua` and `lib/lode/master.lua` are not changed by the sender.

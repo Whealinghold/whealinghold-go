@@ -19,9 +19,9 @@ const hall = "areas/t/hall"
 
 // A test area: the hall hands a player a coin (made by code, so not "spawned", so it persists).
 var area = map[string]string{
-	"config/world.lua": `return { start = "areas/t/hall" }`,
+	"lode/defaults/world.lua": `return { start = "areas/t/hall" }`,
 	"areas/t/hall.lua": `return room {
-  name = "Hall", desc = "A bare hall.", exits = { north = "yard", out = "/world/start/square" },
+  name = "Hall", desc = "A bare hall.", exits = { north = "yard", out = "/lode/examples/start/square" },
   spawn = { { "areas/t/rat", max = 1 } },
   on_enter = function(self, who)
     if who.is_player and #all_inventory(who) == 0 then clone_object("areas/t/coin"):move(who) end
@@ -39,7 +39,7 @@ function P:rat() return all_inventory(get_object("areas/t/hall"))[1] end
 function P:kill_rat() for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if object_path(o) == "areas/t/rat" then destruct(o) end end end
 function P:count(path) local n = 0 for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if object_path(o) == path then n = n + 1 end end return n end
 function P:destruct_yard() return destruct(get_object("areas/t/yard")) end
-function P:clone_player() return clone_object("std/player") end
+function P:clone_player() return clone_object("lode/std/player") end
 function P:kill_player() for _, o in ipairs(all_inventory(get_object("areas/t/hall"))) do if o.is_player then return destruct(o) end end end
 function P:save_world() return save_object("world/room/areas/t/hall", {}) end
 function P:list_world() return list_objects("world/", self, "nope") end
@@ -58,7 +58,7 @@ func restart(t *testing.T, old *world) *world {
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{},
 	}
 	maps.Copy(w.docs, old.docs)
-	rt, err := New(Config{LibDir: w.dir, Argon2: cheap, Now: func() time.Time { return w.now }}, w)
+	rt, err := New(Config{LibDir: w.dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestWorldReaderMode(t *testing.T) {
 	w.join(1, "alice", "alice", true)
 	w.line(1, "look")
 	got := w.take(1)
-	if !strings.Contains(got, "You are in Town Square.") || !strings.Contains(got, "Exits: north.") || strings.Contains(got, "{bold}") || strings.Contains(got, "{cyan}north") {
+	if !strings.Contains(got, "You are in Town Square.") || !strings.Contains(got, "One exit: north.") || strings.Contains(got, "{bold}") || strings.Contains(got, "{cyan}north") {
 		t.Errorf("reader mode: %q", got)
 	}
 	w.opts = nil
@@ -406,5 +406,82 @@ func TestWorldBuilderCannotTouchProtectedThings(t *testing.T) {
 	w.expect(1, "Hall")
 	if _, ok := w.docs["world/room/"+hall]; ok {
 		t.Error("a builder wrote a floor")
+	}
+}
+
+func TestWorldBriefMode(t *testing.T) {
+	w := newWorld(t, "", nil)
+	w.opts = map[string]string{"reader": "on"}
+	first := w.join(1, "alice", "alice", true)
+	if !strings.Contains(first, "A cobbled square") || !strings.Contains(first, "Tip: /brief on") {
+		t.Errorf("login is the full room plus a tip: %q", first)
+	}
+	w.line(1, "/brief")
+	w.expect(1, "Brief mode is off.")
+	w.line(1, "/brief on")
+	w.expect(1, "Brief mode on.")
+	w.line(1, "n")
+	got := w.take(1)
+	if !strings.Contains(got, "One exit: south.") || strings.Contains(got, "\n\n") || !strings.Contains(got, "Lane") {
+		t.Errorf("brief move: %q", got)
+	}
+	w.line(1, "n") // no exit north from the lane: the reason only
+	w.expect(1, "You can't go that way.")
+	w.line(1, "look")
+	w.expect(1, "One exit: south.") // look is always full
+	w.line(1, "/brief off")
+	w.line(1, "s")
+	w.expect(1, "A cobbled square")
+}
+
+// The tip is for readers only, and it is told once: a relogin or a choice silences it.
+func TestWorldBriefTipOnce(t *testing.T) {
+	w := newWorld(t, "", nil)
+	if got := w.join(1, "bob", "bob", true); strings.Contains(got, "Tip:") {
+		t.Errorf("a non-reader got the tip: %q", got)
+	}
+	w = newWorld(t, "", nil)
+	w.opts = map[string]string{"reader": "on"}
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/quit")
+	w2 := restart(t, w)
+	w2.opts = map[string]string{"reader": "on"}
+	if got := w2.join(1, "alice", "alice", false); strings.Contains(got, "Tip:") || !strings.Contains(got, "A cobbled square") {
+		t.Errorf("the tip repeated or login was not full: %q", got)
+	}
+}
+
+// Brief mode for a non-reader (visual markup), and a bad argument leaves the setting alone.
+func TestWorldBriefVisualAndBadArg(t *testing.T) {
+	w := newWorld(t, "", nil)
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/brief on")
+	w.take(1)
+	w.line(1, "/brief maybe")
+	w.expect(1, "Brief mode is on.")
+	w.line(1, "n")
+	got := w.take(1)
+	if !strings.Contains(got, "Exits: ") || strings.Contains(got, "You are in") || strings.Contains(got, "\x1b") || !strings.Contains(got, "Lane") {
+		t.Errorf("visual brief move: %q", got)
+	}
+	w.line(1, "look")
+	w.expect(1, "south")
+}
+
+func TestWorldUnresolvedSpeciesIsNotErasedBySave(t *testing.T) {
+	w := areaWorld(t)
+	w.join(1, "alice", "alice", true)
+	w.line(1, "/quit")
+	w.pump()
+	rec := strings.Replace(w.docs["player/alice"], `"v":1`, `"v":1,"species":"ghost"`, 1)
+	if rec == w.docs["player/alice"] {
+		t.Skipf("record format changed: %q", rec)
+	}
+	w.docs["player/alice"] = rec
+	w.join(1, "alice", "alice", false)
+	w.line(1, "/quit")
+	w.pump()
+	if w.docs["player/alice"] != rec {
+		t.Errorf("record rewritten: %q", w.docs["player/alice"])
 	}
 }

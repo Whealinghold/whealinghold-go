@@ -16,7 +16,7 @@ gopher-lua (ADR 0003). The rest of the driver does not change when that happens.
 | `Heartbeat()` | Every heartbeat interval |
 
 **`vm.Host`: efuns (lib calls driver).** See `vm/vm.go` for the full list. New efuns
-are added to `Host` and documented in `contracts/efuns.md`.
+are added to `Host` and documented in `contracts/efuns.md`. Some efuns need an optional interface the Host may also implement: `vm.HTTPHost` for `http_request`, `vm.LLMHost` for `llm_complete` and `vm.DecideHost` for `decide` (a Host without them makes the call deliver `"disabled"`).
 
 `vm.Factory` builds a `Runtime` given a `Host`. `main` passes the factory to
 `loop.Run`, so `main` is the only place that picks the implementation.
@@ -52,7 +52,7 @@ are added to `Host` and documented in `contracts/efuns.md`.
 - `luart.Factory(luart.Config{LibDir, Timeout})` is what `main` passes to the
   loop. At startup it opens the lib directory (`os.Root`, so file access cannot
   leave it), opens only the safe Lua libraries, registers the efuns
-  (`contracts/efuns.md`), and creates the master object from `master.lua`.
+  (`contracts/efuns.md`), and creates the master object from the program named by `Config.Master` (`-master`, default `game/master`).
 - An apply calls a method on the master object under a context timeout
   (`SetContext`, default 1s). Lua errors, timeouts and Go panics come back as
   errors.
@@ -76,7 +76,7 @@ are added to `Host` and documented in `contracts/efuns.md`.
   indexed by object in luart (`sched` keeps its connection owner). `callMethod` is
   the one place callbacks for a dead object are dropped.
 - Per-file globals: if the master has `prelude(self, path)`, it returns a plain
-  table `L` for each program file (not for `master.lua`, nested loads from
+  table `L` for each program file (not for the master program, nested loads from
   `prelude`, or when absent). The file runs with an environment of its own: reads
   fall through `L` and then the shared globals; writes stay in the file. Closures
   inherit it. `L` must have no metatable.

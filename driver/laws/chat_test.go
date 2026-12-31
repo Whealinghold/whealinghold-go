@@ -3,6 +3,7 @@ package laws_test
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 // pump.
 type libHost struct {
 	sent    map[vm.ConnID]string
+	prompts map[vm.ConnID]string // prompts are kept apart: their format may change
 	secrets map[vm.ConnID]func(string) error
 	jobs    []func() error
 }
@@ -42,7 +44,13 @@ func (h *libHost) Work(run func() any, done func(any) error) error {
 	return nil
 }
 
-func (h *libHost) Send(id vm.ConnID, text string)                                { h.sent[id] += text }
+func (h *libHost) Send(id vm.ConnID, text string) { h.sent[id] += text }
+func (h *libHost) Prompt(id vm.ConnID, text string) {
+	if h.prompts == nil {
+		h.prompts = map[vm.ConnID]string{}
+	}
+	h.prompts[id] += text
+}
 func (h *libHost) Option(vm.ConnID, string) (string, error)                      { return "off", nil }
 func (h *libHost) SetOption(vm.ConnID, string, string) error                     { return nil }
 func (h *libHost) CallOut(vm.ConnID, time.Duration, func() error) (int64, error) { return 0, nil }
@@ -82,7 +90,7 @@ func (l *ChatLaw) Given() error {
 	if err := quietWorld(dir); err != nil {
 		return err
 	}
-	rt, err := luart.New(luart.Config{LibDir: dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
+	rt, err := luart.New(luart.Config{LibDir: dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1}}, l.host)
 	l.rt = rt
 	if err != nil {
 		return err
@@ -205,7 +213,7 @@ func (l *ChatLaw) Actions() []lexlegis.ActionDef {
 		}, func(id vm.ConnID, text string) error {
 			// "x" first: a line that starts with "/" is a command, not chat.
 			line := "x" + text
-			l.say(name(id) + ": " + strings.ReplaceAll(line, "{", "{{") + "\n")
+			l.say(name(id) + ": " + expandShortcodes(strings.ReplaceAll(line, "{", "{{")) + "\n")
 			return l.rt.Input(id, line)
 		}),
 		lexlegis.Action("disconnect", lexlegis.Inputs{lexlegis.In("id", gen.Choice(l.pick(true)))},
@@ -224,9 +232,25 @@ func (l *ChatLaw) Actions() []lexlegis.ActionDef {
 
 func name(id vm.ConnID) string { return fmt.Sprintf("user%d", id) }
 
+var shortcode = regexp.MustCompile(`:([a-z][a-z0-9_]*):`)
+
+// expandShortcodes is the model of lode/util/emoji.lua's expand, applied to text that is
+// already escaped: a :name: of at most 24 characters becomes {emoji:name}, anything else stays.
+func expandShortcodes(escaped string) string {
+	return shortcode.ReplaceAllStringFunc(escaped, func(m string) string {
+		if n := m[1 : len(m)-1]; len(n) <= 24 {
+			return "{emoji:" + n + "}"
+		}
+		return m
+	})
+}
+
 func (l *ChatLaw) Check(c *lexlegis.C) {
 	for _, id := range ids {
 		c.Verify(l.host.sent[id] == l.expect[id], "client %d was sent\n  %q\nwant\n  %q", id, l.host.sent[id], l.expect[id])
+		if l.expect[id] != "" { // a client that got in is prompted (the format is not fixed)
+			c.Verify(strings.Contains(l.host.prompts[id], ">"), "client %d got no prompt: %q", id, l.host.prompts[id])
+		}
 	}
 }
 

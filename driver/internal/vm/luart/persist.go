@@ -97,6 +97,12 @@ func (r *Runtime) efunList(ls *lua.LState) int {
 // that returns anything but true, or that fails, means no: it fails closed.
 // See doc/contracts/master-object.md.
 func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(string) error, args ...lua.LValue) error {
+	return r.checkAccessSkipping(ls, "", hook, key, valid, args...)
+}
+
+// checkAccessSkipping is checkAccess where the caller named to the hook is the first lib
+// file on the stack other than skip (a wrapper such as lode/daemons/llm.lua).
+func (r *Runtime) checkAccessSkipping(ls *lua.LState, skip, hook, key string, valid func(string) error, args ...lua.LValue) error {
 	if err := valid(key); err != nil {
 		return err
 	}
@@ -107,7 +113,7 @@ func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(strin
 	if !ok {
 		return nil
 	}
-	caller := callerFile(ls)
+	caller := callerFileExcept(ls, skip)
 	if args == nil {
 		args = []lua.LValue{lua.LString(key)} // the hook gets the key unless the caller passes something else, such as an object
 	}
@@ -127,17 +133,20 @@ func (r *Runtime) checkAccess(ls *lua.LState, hook, key string, valid func(strin
 	return nil
 }
 
-// callerFile is the lib file ("std/player.lua") of the nearest Lua function on
+// callerFile is the lib file ("lode/std/player.lua") of the nearest Lua function on
 // the stack, which is the code that called the efun. The driver sets that name
 // when it loads a file, and the lib has no load(), so lib code cannot forge it.
 // It looks past Go frames such as pcall. It returns "" if there is none.
-func callerFile(ls *lua.LState) string {
+func callerFile(ls *lua.LState) string { return callerFileExcept(ls, "") }
+
+// callerFileExcept is callerFile that skips frames from the file skip.
+func callerFileExcept(ls *lua.LState, skip string) string {
 	for level := 1; ; level++ {
 		dbg, ok := ls.GetStack(level)
 		if !ok {
 			return ""
 		}
-		if _, err := ls.GetInfo("S", dbg, lua.LNil); err == nil && dbg.Source != "" {
+		if _, err := ls.GetInfo("S", dbg, lua.LNil); err == nil && dbg.Source != "" && dbg.Source != skip {
 			return dbg.Source
 		}
 	}

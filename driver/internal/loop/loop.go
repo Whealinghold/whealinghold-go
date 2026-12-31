@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/Whealinghold/whealinghold-go/driver/internal/httpx"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/idp"
+	"github.com/Whealinghold/whealinghold-go/driver/internal/llm"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/metrics"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/render"
 	"github.com/Whealinghold/whealinghold-go/driver/internal/sched"
@@ -72,6 +74,10 @@ type Config struct {
 	Metrics *metrics.Set
 	// HTTP sends the lib's http_request calls. Nil means the efun fails: not configured.
 	HTTP *httpx.Client
+	// LLM serves the lib's llm_complete calls. Nil means every call is delivered as "disabled".
+	LLM *llm.Service
+	// IdP serves the idp_* efuns (doc/driver/idp.md). Nil means they fail: not configured.
+	IdP *idp.Service
 	// MSSP receives the server status snapshot (see mssp.go). Nil means MSSP is off.
 	MSSP *server.MSSP
 	// MSSPVars are the fixed MSSP variables (NAME, and HOSTNAME, WEBSITE if set). The
@@ -126,10 +132,14 @@ type game struct {
 	cdTick *time.Ticker // one tick a second while counting down
 	cdDue  bool         // a shutdown apply is due
 
-	ctx    context.Context
-	loaded chan func() error // finished loads and Work results, to run as applies
-	work   chan workItem     // queued Work, taken by the pool
-	httpq  chan httpJob      // queued http_request calls (http.go)
+	ctx     context.Context
+	loaded  chan func() error // finished loads and Work results, to run as applies
+	work    chan workItem     // queued Work, taken by the pool
+	httpq   chan httpJob      // queued http_request calls (http.go)
+	llmq    chan llmJob       // admitted llm_complete calls (llm.go)
+	decq    chan decideJob    // admitted decide calls (decide.go)
+	idpPool *sync.WaitGroup   // runs the idp_* goroutines; nil before Run starts them (idp.go)
+	op      *operatorState    // set only in operator mode (operator.go)
 
 	started   time.Time        // for MSSP UPTIME
 	msspExtra []telnet.MSSPVar // the lib's extra MSSP variables, bounded, from the last mssp apply
@@ -341,6 +351,7 @@ func (g *game) ended(cl *client, reason string) {
 func (g *game) drop(id vm.ConnID, cl *client, reason string) {
 	g.ended(cl, reason)
 	delete(g.conns, id)
+	g.cancelIdP(id)
 	cl.conn.Close()
 	g.drops = append(g.drops, id)
 }
@@ -382,14 +393,21 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	if cfg.Metrics == nil {
 		cfg.Metrics = metrics.NewSet()
 	}
+	// Made before the runtime: the lib may start a load while it boots, and the store
+	// worker reads g.ctx when it answers. It is cancelled when Run returns, so the
+	// workers started below end even on a finished countdown.
+	ctx, cancel := context.WithCancel(ctx)
 	g := &game{cfg: cfg, sched: sched.New(maxCallOuts), conns: make(map[vm.ConnID]*client),
 		ctx: ctx, loaded: make(chan func() error, maxLoaded), work: make(chan workItem, workQueue)}
+	g.initLLM()
+	g.initDecide()
 	g.initHTTP() // before the runtime exists: its efuns may queue calls at once
 	rt, err := newRuntime(g)
 	cfg.Metrics.Beat.Store(time.Now().UnixNano()) // a slow load must not look like a stall
 	cfg.Metrics.LibLoadedAt.Store(time.Now().Unix())
 	cfg.Metrics.Loading.Store(false) // loaded or failed, the lib is no longer loading
 	if err != nil {
+		cancel()
 		return err
 	}
 	g.rt = rt
@@ -405,29 +423,19 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 	g.refreshMSSP(true)
 	var pool sync.WaitGroup
 	defer pool.Wait() // deferred first, runs last: no worker outlives Run
-	// Workers watch g.ctx. Cancel it when Run returns on its own (a finished countdown), so they end.
-	var cancel context.CancelFunc
-	ctx, cancel = context.WithCancel(ctx)
-	g.ctx = ctx
-	defer cancel()
+	defer cancel()    // workers watch g.ctx: this ends them
 	for range workers {
 		pool.Go(g.workLoop)
 	}
 	g.startHTTP(&pool)
+	g.startLLM(&pool)
+	g.startIdP(&pool)
+	g.startDecide(&pool)
 	if c, ok := rt.(io.Closer); ok {
 		defer c.Close()
 	}
 	if sf, ok := rt.(vm.SaveFailer); ok && cfg.Store != nil {
-		cfg.Store.OnSaveFail(func(key string, err error) { // runs on the worker goroutine
-			reason := "database error"
-			if errors.Is(err, context.DeadlineExceeded) {
-				reason = "timeout"
-			}
-			select {
-			case g.loaded <- func() error { return sf.SaveFailed(key, reason) }:
-			case <-ctx.Done():
-			}
-		})
+		g.hookSaveFailures(sf)
 		defer cfg.Store.OnSaveFail(nil)
 	}
 
@@ -471,33 +479,63 @@ func Run(ctx context.Context, events <-chan server.Event, cfg Config, newRuntime
 			return nil // connection goroutines see ctx too and close themselves
 		case <-tick.C:
 			t0 = time.Now()
-			g.cfg.Metrics.Beat.Store(t0.UnixNano())
-			g.sampleOutput()
-			g.finish("heartbeat", 0, g.rt.Heartbeat())
-			g.sweepIdle(time.Now())
-			g.refreshMSSP(false)
+			g.beat(t0)
 		case ev := <-events:
 			t0 = time.Now()
 			g.handle(ev)
 		}
 		g.cfg.Metrics.LoopIter.Observe(time.Since(t0))
-		g.cfg.Metrics.WorkQueue.Store(int64(len(g.work)))
-		g.cfg.Metrics.LoadedQueue.Store(int64(len(g.loaded)))
-		g.cfg.Metrics.HTTPQueue.Store(int64(len(g.httpq)))
-		g.cfg.Metrics.Conns.Store(int64(len(g.conns)))
-		g.cfg.Metrics.CallOuts.Store(int64(g.sched.Len()))
-		g.cfg.Metrics.EventsQueue.Store(int64(len(events)))
-		if g.cdDue { // never inside another apply: the efun only sets this
-			g.cdDue = false
-			left := max(0, int((time.Until(g.stopAt)+time.Second-1)/time.Second))
-			if s, ok := g.rt.(vm.Shutdowner); ok {
-				g.finish("shutdown", 0, s.Shutdown(left))
-			}
-			if left == 0 {
-				return nil // the caller closes the store worker, which finishes the queued saves
-			}
+		g.sampleQueues(len(events))
+		if g.cdDue && g.countdownStep() { // never inside another apply: the efun only sets cdDue
+			return nil // the caller closes the store worker, which finishes the queued saves
 		}
 	}
+}
+
+// hookSaveFailures hands failed saves to the lib's save_failed apply, on the loop.
+func (g *game) hookSaveFailures(sf vm.SaveFailer) {
+	g.cfg.Store.OnSaveFail(func(key string, err error) { // runs on the worker goroutine
+		reason := "database error"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "timeout"
+		}
+		select {
+		case g.loaded <- func() error { return sf.SaveFailed(key, reason) }:
+		case <-g.ctx.Done():
+		}
+	})
+}
+
+// beat is one heartbeat tick: gauges, the lib's heart_beat, idle checks.
+func (g *game) beat(t0 time.Time) {
+	g.cfg.Metrics.Beat.Store(t0.UnixNano())
+	g.sampleOutput()
+	g.refreshLLMGauges() // the budget resets at the UTC day, with no call to notice it
+	g.finish("heartbeat", 0, g.rt.Heartbeat())
+	g.sweepIdle(time.Now())
+	g.refreshMSSP(false)
+}
+
+// sampleQueues records the queue depths after each wake-up.
+func (g *game) sampleQueues(events int) {
+	m := g.cfg.Metrics
+	m.WorkQueue.Store(int64(len(g.work)))
+	m.LoadedQueue.Store(int64(len(g.loaded)))
+	m.HTTPQueue.Store(int64(len(g.httpq)))
+	m.Conns.Store(int64(len(g.conns)))
+	m.CallOuts.Store(int64(g.sched.Len()))
+	m.EventsQueue.Store(int64(events))
+}
+
+// countdownStep calls the lib's shutdown apply with the seconds left. It reports true
+// when the countdown has ended and Run must return.
+func (g *game) countdownStep() bool {
+	g.cdDue = false
+	left := max(0, int((time.Until(g.stopAt)+time.Second-1)/time.Second))
+	if s, ok := g.rt.(vm.Shutdowner); ok {
+		g.finish("shutdown", 0, s.Shutdown(left))
+	}
+	return left == 0
 }
 
 // maxCountdown is the longest stop the lib may ask for.
@@ -589,6 +627,7 @@ func (g *game) handle(ev server.Event) {
 			g.ended(g.conns[id], reason)
 			g.conns[id].endSecret()
 			delete(g.conns, id)
+			g.cancelIdP(id)
 			g.sched.RemoveOwner(id)
 			ev.Conn.Close()
 			g.finish("disconnect", id, g.rt.Disconnect(id))

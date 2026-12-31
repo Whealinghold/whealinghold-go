@@ -78,7 +78,7 @@ function M:listed(prefix, keys, err) self:say(prefix, #keys, table.concat(keys, 
 }
 
 // valid_list guards listing as valid_restore guards reading, and the real lib's
-// policy hides player names from everything but std/player.lua.
+// policy hides player names from everything but lode/std/player.lua.
 func TestListProtection(t *testing.T) {
 	w := newWorld(t, "", map[string]string{"domains/evil.lua": `local E = {}; function E:peek(p) list_objects(p, self, "got") end; function E:got() end; return E`})
 	peek := func(prefix string) error {
@@ -177,13 +177,13 @@ func TestKeyProtection(t *testing.T) {
 		"master.lua": `
 function M:valid_save(caller, key)
   self.calls = (self.calls or "") .. caller .. ">" .. key .. ";"
-  if key:find("^player/") then return caller == "std/player.lua" end
+  if key:find("^player/") then return caller == "lode/std/player.lua" end
   return true
 end
 function M:valid_restore(caller, key)
-  return not key:find("^player/") or caller == "std/player.lua"
+  return not key:find("^player/") or caller == "lode/std/player.lua"
 end
-function M:create() self.id = 1; self.p = clone_object("std/player"); self.e = clone_object("domains/evil") end
+function M:create() self.id = 1; self.p = clone_object("lode/std/player"); self.e = clone_object("domains/evil") end
 function M:player() self.p:save("player/ann") end
 function M:evil() self:say(pcall(self.e.save, self.e, "player/ann")) end
 function M:evilpcall() self:say(pcall(save_object, "player/ann", {admin = true})) end
@@ -192,8 +192,8 @@ function M:evilrestore() self:say(pcall(self.e.restore, self.e, "player/ann")) e
 function M:playerrestore() self.p:restore("player/ann") end
 function M:got() self:say("got") end
 function M:seen() self:say(self.calls) end`,
-		"std/player.lua":   `local P = {}; function P:save(k) save_object(k, {admin = false}) end; function P:restore(k) restore_object(k, self, "got") end; function P:got() self.got_it = true end; return P`,
-		"domains/evil.lua": `local E = {}; function E:save(k) save_object(k, {admin = true}) end; function E:restore(k) restore_object(k, self, "got") end; function E:got() end; return E`,
+		"lode/std/player.lua": `local P = {}; function P:save(k) save_object(k, {admin = false}) end; function P:restore(k) restore_object(k, self, "got") end; function P:got() self.got_it = true end; return P`,
+		"domains/evil.lua":    `local E = {}; function E:save(k) save_object(k, {admin = true}) end; function E:restore(k) restore_object(k, self, "got") end; function E:got() end; return E`,
 	}
 	files["master.lua"] = masterWith(files["master.lua"])
 	rt, h, _ := newRT(t, files, time.Second)
@@ -207,7 +207,7 @@ function M:seen() self:say(self.calls) end`,
 	}
 
 	if say("player"); h.docs["player/ann"] != `{"admin":false}` {
-		t.Fatalf("std/player.lua could not save its own key: %v", h.docs)
+		t.Fatalf("lode/std/player.lua could not save its own key: %v", h.docs)
 	}
 	for _, cmd := range []string{"evil", "evilpcall"} {
 		if got := say(cmd); !strings.HasPrefix(got, "false|") || !strings.Contains(got, "permission denied") {
@@ -226,12 +226,12 @@ function M:seen() self:say(self.calls) end`,
 	}
 	say("playerrestore")
 	if len(h.loads) != 1 {
-		t.Errorf("std/player.lua should be allowed to restore, loads=%d", len(h.loads))
+		t.Errorf("lode/std/player.lua should be allowed to restore, loads=%d", len(h.loads))
 	}
 
 	// The hook saw the real file names, including through pcall.
 	if got := say("seen"); !strings.Contains(got, "domains/evil.lua>player/ann;") ||
-		!strings.Contains(got, "std/player.lua>player/ann;") {
+		!strings.Contains(got, "lode/std/player.lua>player/ann;") {
 		t.Errorf("hook calls: %q", got)
 	}
 }
@@ -321,11 +321,11 @@ function M:go() self.id = 5 end`)}, 0)
 func TestLibErrorApply(t *testing.T) {
 	rt, h, _ := newRT(t, map[string]string{"master.lua": masterWith(`
 function M:lib_error(file, line, msg, conn) self.id = 5; self:say("err", file, line, msg, conn) end`)}, 0)
-	err := errors.New("std/player.lua:12: boom: x")
+	err := errors.New("lode/std/player.lua:12: boom: x")
 	if e := rt.LibError(7, err); e != nil {
 		t.Fatal(e)
 	}
-	if got := h.sent[5]; got != "err|std/player.lua|12|boom: x|7;" {
+	if got := h.sent[5]; got != "err|lode/std/player.lua|12|boom: x|7;" {
 		t.Fatalf("sent %q", got)
 	}
 	// No position (a timeout): empty file, line 0. A long message is cut.

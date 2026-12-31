@@ -169,36 +169,15 @@ func emit(ctx context.Context, events chan<- Event, ev Event) bool {
 func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event, flood *Flood, opt Options) {
 	log := slog.With("conn", conn.ID, "remote", conn.Remote)
 	emit := func(ctx context.Context, events chan<- Event, ev Event) bool { return emitM(conn.m, ctx, events, ev) }
-	if tc, ok := c.(*tls.Conn); ok { // handshake here, so a failure is counted instead of looking like a read error
-		_ = tc.SetDeadline(time.Now().Add(tlsHandshakeWait))
-		if err := tc.HandshakeContext(ctx); err != nil {
-			if conn.m != nil {
-				conn.m.TLSFails.Add(1)
-			}
-			log.Info("tls handshake failed", "err", err)
-			tc.Close()
-			return
-		}
-		_ = tc.SetDeadline(time.Time{})
+	if !handshake(ctx, c, conn, log) {
+		return
 	}
 
 	// On shutdown, wake a Scan that is blocked on the socket.
 	stop := context.AfterFunc(ctx, func() { _ = c.SetReadDeadline(time.Now()) })
 	defer stop()
 
-	writerDone := make(chan struct{})
-	go func() {
-		defer close(writerDone)
-		writeLoop(c, conn, log)
-	}()
-	defer func() {
-		select {
-		case <-writerDone: // the loop closed conn after our Disconnect event
-		case <-ctx.Done(): // the loop may be gone: end the writer ourselves
-			conn.Close()
-			<-writerDone
-		}
-	}()
+	defer runWriter(ctx, c, conn, log)()
 
 	if opt.MCCP {
 		conn.sendCtl(telnet.GreetingMCCP())
@@ -215,23 +194,7 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 		bk = NewBucket(*flood, time.Now())
 	}
 	// charge takes one token for a line or GMCP frame; false means drop it (and kick on sustained overflow).
-	charge := func() bool {
-		if bk == nil || bk.Allow(time.Now()) {
-			return true
-		}
-		if bk.drops >= floodKick {
-			log.Warn("flooding, dropping client")
-			if flood.Kicks != nil {
-				flood.Kicks.Add(1)
-			}
-			conn.why.CompareAndSwap(nil, &flooding)
-			conn.Send(floodBye) // best effort: the writer flushes it before closing
-			conn.Close()
-		} else if bk.drops == 1 {
-			conn.Send(floodNotice)
-		}
-		return false
-	}
+	charge := func() bool { return chargeLine(bk, flood, conn, log) }
 	connected := false
 	var early []Event // GMCP sent during negotiation (often Core.Supports.Set): delivered right after Connect
 	var in io.Reader = c
@@ -317,6 +280,64 @@ func handleConn(ctx context.Context, c net.Conn, conn *Conn, events chan<- Event
 	}
 	log.Info("disconnected")
 	emit(ctx, events, Event{Kind: Disconnect, Conn: conn})
+}
+
+// handshake completes a TLS handshake here, so a failure is counted instead of looking
+// like a read error. It reports false when the connection is closed and must be dropped.
+func handshake(ctx context.Context, c net.Conn, conn *Conn, log *slog.Logger) bool {
+	tc, ok := c.(*tls.Conn)
+	if !ok {
+		return true
+	}
+	_ = tc.SetDeadline(time.Now().Add(tlsHandshakeWait))
+	if err := tc.HandshakeContext(ctx); err != nil {
+		if conn.m != nil {
+			conn.m.TLSFails.Add(1)
+		}
+		log.Info("tls handshake failed", "err", err)
+		tc.Close()
+		return false
+	}
+	_ = tc.SetDeadline(time.Time{})
+	return true
+}
+
+// runWriter runs the writer goroutine. The returned func waits for it to end, and
+// ends it first when the context is done and the loop may be gone.
+func runWriter(ctx context.Context, c net.Conn, conn *Conn, log *slog.Logger) func() {
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		writeLoop(c, conn, log)
+	}()
+	return func() {
+		select {
+		case <-writerDone: // the loop closed conn after our Disconnect event
+		case <-ctx.Done(): // the loop may be gone: end the writer ourselves
+			conn.Close()
+			<-writerDone
+		}
+	}
+}
+
+// chargeLine takes one token for a line or GMCP frame; false means drop it (and kick
+// on sustained overflow). A nil bucket never drops.
+func chargeLine(bk *Bucket, flood *Flood, conn *Conn, log *slog.Logger) bool {
+	if bk == nil || bk.Allow(time.Now()) {
+		return true
+	}
+	if bk.drops >= floodKick {
+		log.Warn("flooding, dropping client")
+		if flood.Kicks != nil {
+			flood.Kicks.Add(1)
+		}
+		conn.why.CompareAndSwap(nil, &flooding)
+		conn.Send(floodBye) // best effort: the writer flushes it before closing
+		conn.Close()
+	} else if bk.drops == 1 {
+		conn.Send(floodNotice)
+	}
+	return false
 }
 
 // awaitNegotiation reads from tr until negotiation settles, data arrives, the

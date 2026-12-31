@@ -2,7 +2,8 @@
 
 Status: the contract is `contracts/object-model.md`. Built: rooms, exits, items, simple NPCs,
 saving and rebuild of floors and belongings, the prelude with readable errors, and the commands
-`look`, `go`, `get`, `drop` and `i`. The example area is `lib/world/start/`. Not built yet: the
+`look`, `go`, `get`, `drop` and `i`. Your areas go in `lib/game/domains/<area>/` (see `layout.md`). An area may have an `area.lua` that says what it is (see
+`areas.md`). The example area is `lib/lode/examples/start/`. Not built yet: the
 `reset_room` admin command, the "did you mean" hint for a misspelt constructor (`romm {`), a
 `state size` cap of 4 KiB (the 1 MiB save limit still applies), and ambient NPC chatter (`talk`
 lines are said when a player arrives; `on_tick` is accepted but nothing calls it yet).
@@ -14,18 +15,18 @@ set up classes, call `setmetatable`, or `load_object` the standard classes.
 ## A room
 
 ```lua
--- areas/town/square.lua
+-- game/domains/town/square.lua
 return room {
   name  = "Town Square",
   desc  = "A cobbled square. A {cyan}fountain{/} bubbles in the middle.",
   exits = {
-    north = "gate",              -- areas/town/gate.lua, next to this file
+    north = "gate",              -- game/domains/town/gate.lua, next to this file
     east  = "inn",
     down  = { to = "cellar" },
-    out   = "/areas/start/road", -- a leading / starts at the lib root
+    out   = "/game/domains/start/road", -- a leading / starts at the lib root
   },
   spawn = {
-    { "areas/town/guard", max = 1 },   -- one guard, put back after a reset
+    { "game/domains/town/guard", max = 1 },   -- one guard, put back after a reset
   },
   reset = 300,                          -- seconds between resets (optional)
   on_enter = function(self, who, from)  -- optional code
@@ -40,10 +41,24 @@ return room {
 - Do not store things in the room's own fields at load time. The file holds the definition.
   Editing it and running `update` shows the change at once.
 
+## How a room is shown
+
+`Room:describe(viewer, opts)` is the one function that turns a room into text, and
+`player:see_room(full)` shows it to a player. `look` and login always show the full room: the
+title, the description, the exits and what lies here. Reader mode gets the same facts as
+sentences ("You are in Old Lane.", "Exits: north and south."). It never adds blank lines.
+
+Brief mode is a per-character setting, off by default: `/brief on`, `/brief off`, and `/brief`
+for the status. It is saved in the `player/<name>` record, so it survives logout and does not
+depend on reader mode. When it is on, a successful move shows only the room title and the exits line (no
+description or occupants). The player types `look` for the full room. A failed move shows
+only the reason. Login shows the full room. Call `who:see_room()` after a teleport, and it
+respects the setting. A reader who has never chosen is told about `/brief` once, at the first login (saved as `tipped`).
+
 ## An item
 
 ```lua
--- areas/town/items/brass_key.lua
+-- game/domains/town/items/brass_key.lua
 return item {
   name    = "brass key",
   ids     = { "key", "brass key" },
@@ -74,7 +89,7 @@ object. The driver refuses it and the error names the field.
 ## An NPC
 
 ```lua
--- areas/town/guard.lua
+-- game/domains/town/guard.lua
 return npc {
   name  = "town guard",
   ids   = { "guard", "town guard" },
@@ -87,19 +102,24 @@ return npc {
 
 NPCs are not saved. They are made again from the file at each reset.
 
+An NPC takes a body with `species = "centaur"` (a name) or an inline table
+such as `species = { base = "humanoid", add = { "wing*2" } }`. See
+`species.md`. An item that can be worn has `covers = { "head" }` and may carry
+your own data in `game = { ... }`. See `slots.md`. Both are built.
+
 ## What goes wrong, and what you see
 
 Errors name the file and the field:
 
 ```
-areas/town/square.lua: room.exits.north: expected a room path or { to = ... }, got number
-areas/town/square.lua: room: unknown field 'exit' (did you mean 'exits'?)
-areas/town/square.lua: room.on_entr: unknown field (did you mean 'on_enter'?)
+game/domains/town/square.lua: room.exits.north: expected a room path or { to = ... }, got number
+game/domains/town/square.lua: room: unknown field 'exit' (did you mean 'exits'?)
+game/domains/town/square.lua: room.on_entr: unknown field (did you mean 'on_enter'?)
 ```
 
 - Code goes only in the `on_*` hook fields. A function in `desc` or `exits` is an error.
-- An error inside a hook is logged as `areas/town/square.lua:7: ... (in on_enter of
-  areas/town/square)`. Players never see it.
+- An error inside a hook is logged as `game/domains/town/square.lua:7: ... (in on_enter of
+  game/domains/town/square)`. Players never see it.
 - If you break a file that is already loaded, `update` keeps the old version and shows the
   error. A new room that fails to load is reported once and retried after 30 seconds.
 
@@ -131,4 +151,4 @@ areas/town/square.lua: room.on_entr: unknown field (did you mean 'on_enter'?)
 
 The standard classes and what they provide are listed under LIB decisions in
 `contracts/object-model.md`. Write a new kind of thing by adding a constructor to
-`std/prelude.lua` and a schema to `std/schema.lua`, not by asking builders to do class setup.
+`lode/std/prelude.lua` and a schema to `lode/std/schema.lua`, not by asking builders to do class setup.

@@ -39,9 +39,10 @@ type bugReq struct {
 // bugHost is accHost that also records every send and plays outbound HTTP.
 type bugHost struct {
 	*accHost
-	log  []bugSend
-	mode string    // "ok": requests wait for a reply; "off": not configured; "busy": refused at once
-	reqs []*bugReq // accepted, not yet answered
+	log     []bugSend
+	prompts map[vm.ConnID]string // kept apart from log: the prompt format may change
+	mode    string               // "ok": requests wait for a reply; "off": not configured; "busy": refused at once
+	reqs    []*bugReq            // accepted, not yet answered
 	// events is every attempt of the lib to send, in order, with the time of the attempt.
 	events []bugEvent
 }
@@ -55,6 +56,13 @@ type bugEvent struct {
 func (h *bugHost) Send(id vm.ConnID, text string) {
 	h.accHost.Send(id, text)
 	h.log = append(h.log, bugSend{id, text})
+}
+
+func (h *bugHost) Prompt(id vm.ConnID, text string) {
+	if h.prompts == nil {
+		h.prompts = map[vm.ConnID]string{}
+	}
+	h.prompts[id] += text
 }
 
 func (h *bugHost) HTTPRequest(r vm.HTTPRequest, done func(vm.HTTPResponse, error) error) error {
@@ -133,11 +141,11 @@ function E:probe()
 end
 return E`
 
-// bugLibDir copies the real lib, with the builder file wired in and the given body of config/bugs.lua.
+// bugLibDir copies the real lib, with the builder file wired in and the given body of lode/defaults/bugs.lua.
 func bugLibDir(t *testing.T, bugsCfg string) string {
 	t.Helper()
 	dir := accLib(t, accCfg{configSrc: bugAccountsCfg})
-	for name, body := range map[string]string{"domains/evil.lua": bugEvilSrc, "config/bugs.lua": "return {" + bugsCfg + "}"} {
+	for name, body := range map[string]string{"domains/evil.lua": bugEvilSrc, "lode/defaults/bugs.lua": "return {" + bugsCfg + "}"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +176,7 @@ func (e *bugEnv) boot() error {
 	if e.h != nil {
 		h.mode = e.h.mode
 	}
-	rt, err := luart.New(luart.Config{LibDir: e.dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: e.dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return h.now }}, h)
 	if err != nil {
 		return err
@@ -315,6 +323,40 @@ var bugCtl = regexp.MustCompile("[\x00-\x09\x0b-\x1f\x7f]")
 // Tags a player could type. The lib never writes them itself, so one that is not doubled is a leak.
 var bugHostileTags = []string{"{red}", "{evil}", "{visual}", "{reader}", "{/visual}", "{x}"}
 
+// boxTag matches the decoration lode/util/box.lua writes: a {visual} block that holds only border
+// glyphs, spaces, newlines and colour tags, and a titled top line (corner, border, a plain-text title,
+// border, corner) followed by its {reader} twin. A player's {visual}text{/visual} has no corners round
+// its text, so it still does not match.
+var boxTag = func() *regexp.Regexp {
+	const glyph = `[ \n\x{250c}\x{2510}\x{2514}\x{2518}\x{2500}\x{2502}\x{2554}\x{2557}\x{255a}\x{255d}\x{2550}\x{2551}+|\-]`
+	const tag = `\{(?:#[0-9a-fA-F]{6}|c[0-9]{1,3}|black|red|green|yellow|blue|magenta|cyan|white|/)\}`
+	plain := `\{visual\}(?:` + glyph + `|` + tag + `)*\{/visual\}`
+	titled := `\{visual\}(?:` + tag + `)*[\x{250c}\x{2554}+](?:` + glyph + `|` + tag + `)*[A-Za-z0-9 ]+(?:` + glyph + `|` + tag + `)*` +
+		`[\x{2510}\x{2557}+](?:` + tag + `)*\{/visual\}\{reader\}[A-Za-z0-9 ]+:\{/reader\}`
+	return regexp.MustCompile(titled + `|` + plain)
+}()
+
+var (
+	readerHalf = regexp.MustCompile(`(?s)\{reader\}.*?\{/reader\}`)
+	visualHalf = regexp.MustCompile(`(?s)\{visual\}.*?\{/visual\}`)
+)
+
+// trustedScreens are the shipped screen files (welcome, goodbye, motd). The lib sends them as
+// written, and their author may use {visual} blocks, so the markup check skips them. Text a
+// player typed is never in a screen file, so nothing is hidden by this.
+var trustedScreens = func() []string {
+	var out []string
+	files, _ := filepath.Glob("../../lib/*/screens/*.txt")
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && strings.TrimSpace(string(b)) != "" {
+			text := strings.TrimRight(string(b), " \t\r\n")
+			// What Text.wrap_for sends: a client sees one half of each {visual}/{reader} pair.
+			out = append(out, text, readerHalf.ReplaceAllString(text, ""), visualHalf.ReplaceAllString(text, ""))
+		}
+	}
+	return out
+}()
+
 // bugVet is every rule about the bytes a client is sent that holds for any output.
 func bugVet(s bugSend) error {
 	if s.id == 0 {
@@ -332,6 +374,10 @@ func bugVet(s bugSend) error {
 		if strings.Contains(t, bad) {
 			return fmt.Errorf("conn %d was sent a bidi or invisible character: %q", s.id, t)
 		}
+	}
+	t = boxTag.ReplaceAllString(t, "")
+	for _, screen := range trustedScreens {
+		t = strings.ReplaceAll(t, screen, "")
 	}
 	for i := 0; i < len(t); i++ {
 		if t[i] != '{' {
@@ -378,7 +424,7 @@ func (e *bugEnv) setRole(acct, char, role string) error {
 }
 
 // ---------------------------------------------------------------------------
-// BugsLaw: the real lib/std/bugs.lua, std/accounts.lua, master.lua and the real
+// BugsLaw: the real lib/lode/daemons/bugs.lua, lode/daemons/accounts.lua, master.lua and the real
 // config, against a plain model of the reports.
 
 const bugCfg = `text_max = 100, comment_max = 60, resolution_text_max = 40, comments_max = 4, page_size = 3,
@@ -641,6 +687,9 @@ func (l *BugsLaw) login(ch bugChar) error {
 	i := strings.Index(out[ch.conn], marker)
 	rest := out[ch.conn][i+len(marker):]
 	out[ch.conn] = rest
+	if !strings.Contains(l.e.h.prompts[ch.conn], ">") { // the format is not fixed
+		return fmt.Errorf("%s got no prompt: %q", ch.name, l.e.h.prompts[ch.conn])
+	}
 	return l.compare("login of "+ch.name, o, out)
 }
 
@@ -1751,6 +1800,37 @@ func TestBugsLaw(t *testing.T) {
 		t.Logf("%s: %d", k, bugSeen.n[k])
 		if bugSeen.n[k] == 0 {
 			t.Errorf("the law never exercised %s, so it checks nothing about it", k)
+		}
+	}
+}
+
+// The law lets the box's own decoration through and still catches a player's tags.
+func TestBugVetAllowsBoxMarkupOnly(t *testing.T) {
+	ok := []string{
+		"{visual}┌──────┐\n{/visual}{visual}│ {/visual}hi{visual}    │{/visual}\n",
+		"{visual}{#ff0000}┌{#e00020}─{/}{/visual}",
+		"{visual}{cyan}╔═{/}{/visual}{visual}{c33}+-|{/}{/visual}",
+		"{visual}{#3b82f6}┌{#3d81f6}─{/} Your characters {#5e74f6}─{#a855f7}┐{/}{/visual}{reader}Your characters:{/reader}\n",
+		"{visual}+- Pick one -----+{/visual}{reader}Pick one:{/reader}\n",
+	}
+	bad := []string{
+		"{visual}hidden{/visual}",
+		"{visual}",
+		"{reader}x{/reader}",
+		"{visual}{red}text{/}{/visual}",
+		"{red}boom",
+		"{visual}hidden text{/visual}{reader}x:{/reader}",
+		"{visual}┌ evil{/}{/visual}",
+		"{visual}┌ evil ┐ {red}x{/visual}",
+	}
+	for _, s := range ok {
+		if err := bugVet(bugSend{id: 1, text: s}); err != nil {
+			t.Errorf("box markup refused %q: %v", s, err)
+		}
+	}
+	for _, s := range bad {
+		if err := bugVet(bugSend{id: 1, text: s}); err == nil {
+			t.Errorf("player markup allowed: %q", s)
 		}
 	}
 }

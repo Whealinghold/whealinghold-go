@@ -55,14 +55,17 @@ type world struct {
 }
 
 // newWorld copies lib/ to a temp dir, adds files (name -> source) and a
-// config/accounts.lua made of cfg (the inside of the returned table).
+// lode/defaults/accounts.lua made of cfg (the inside of the returned table).
 func newWorld(t *testing.T, cfg string, files map[string]string) *world {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "config/accounts.lua", "return {"+cfg+"}")
+	write(t, dir, "lode/defaults/accounts.lua", "return {"+cfg+"}")
+	// The shipped default is a prompt after every line. Most tests read exact output, so a
+	// test world turns it off, as a game would; a test of the default passes its own prefs file.
+	write(t, dir, "game/config/prefs.lua", "return { prompt = false }")
 	for n, src := range files {
 		write(t, dir, n, src)
 	}
@@ -71,7 +74,7 @@ func newWorld(t *testing.T, cfg string, files map[string]string) *world {
 		secrets: map[vm.ConnID]*secretWait{}, prompts: map[vm.ConnID][]string{},
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{},
 	}
-	rt, err := New(Config{LibDir: dir, Argon2: cheap, Now: func() time.Time { return w.now }}, w)
+	rt, err := New(Config{LibDir: dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,12 +394,12 @@ func (w *world) auditKinds() int {
 
 // ---------------------------------------------------------------------------
 
-func TestFirstAccountIsAdmin(t *testing.T) {
+func TestFirstAccountIsSiteOwner(t *testing.T) {
 	w := newWorld(t, "", nil)
 	w.register(1, "alice", "alice")
 	w.register(2, "bobby", "bobby")
-	if got := w.role("alice", "alice"); got != "admin" {
-		t.Errorf("first account: role %q, want admin", got)
+	if got := w.role("alice", "alice"); got != "site_owner" {
+		t.Errorf("first account: role %q, want site_owner", got)
 	}
 	if got := w.role("bobby", "bobby"); got != "player" {
 		t.Errorf("second account: role %q, want player", got)
@@ -569,7 +572,7 @@ func TestLockoutIsPerName(t *testing.T) {
 }
 
 func TestCharacterCreationAndRace(t *testing.T) {
-	w := newWorld(t, "", nil)
+	w := newWorld(t, `elevated_roles = { "site_owner" },`, nil)
 	w.register(1, "alice", "alice")
 	w.drop(1)
 	w.register(2, "carol", "carol")
@@ -626,7 +629,7 @@ func TestMaxCharacters(t *testing.T) {
 	w.line(3, "carol")
 	w.pass(3, pw)
 	w.line(3, "new")
-	w.expect(3, "most characters allowed")
+	w.expect(3, "No such choice") // "new" is not offered at the limit
 	w.line(3, "carol3")
 	if _, a := w.account("carol"); len(a.Characters) != 2 {
 		t.Errorf("characters: %+v", a.Characters)
@@ -725,7 +728,7 @@ func TestSameCharacterKicksTheOldConnection(t *testing.T) {
 }
 
 func TestElevatedRoleAsksAgain(t *testing.T) {
-	w := newWorld(t, "", nil)
+	w := newWorld(t, `elevated_roles = { "site_owner" },`, nil)
 	w.register(1, "alice", "alice")
 	w.drop(1)
 	w.connect(2)
@@ -1016,10 +1019,10 @@ function E:save(k) save_object(k, {pwned = true}) end
 function E:load(k) restore_object(k, self, "got") end
 function E:list(p) list_objects(p, self, "got") end
 function E:got() end
-function E:svc(name) local a = load_object("std/accounts"); return a end
+function E:svc(name) local a = load_object("lode/daemons/accounts"); return a end
 function E:call(...) local m = ...; return m:load_account(self, "00", "got") end
-function E:own(id) local a = clone_object("std/accounts"); return a:new_login(id) end
-function E:forge(...) local a = clone_object("std/accounts"); a.live[self] = true; return a:load_account(self, "00", "got") end
+function E:own(id) local a = clone_object("lode/daemons/accounts"); return a:new_login(id) end
+function E:forge(...) local a = clone_object("lode/daemons/accounts"); a.live[self] = true; return a:load_account(self, "00", "got") end
 return E`
 
 func TestBuilderCannotTouchAccounts(t *testing.T) {
@@ -1071,7 +1074,7 @@ func TestBuilderCannotTouchAccounts(t *testing.T) {
 	}
 }
 
-// A builder who clones std/accounts must not get a working service of their own.
+// A builder who clones lode/daemons/accounts must not get a working service of their own.
 func TestBuilderCannotCloneTheService(t *testing.T) {
 	w := newWorld(t, "", map[string]string{"domains/evil.lua": evilSrc})
 	w.register(1, "alice", "alice")
@@ -1109,7 +1112,7 @@ func TestReloadKeepsSessionsWorking(t *testing.T) {
 	w.line(3, "bobby")
 	w.pass(3, pw) // character menu
 	w.take(3)
-	for _, f := range []string{"std/login", "std/accounts", "std/settings", "std/player", "config/accounts"} {
+	for _, f := range []string{"lode/daemons/login", "lode/daemons/accounts", "lode/daemons/settings", "lode/std/player", "lode/defaults/accounts"} {
 		w.must(w.rt.Reload(f))
 	}
 	w.line(3, "bobby") // pick the character mid-login, after the reload
@@ -1171,7 +1174,7 @@ func TestCommandsAfterLogin(t *testing.T) {
 	w.line(2, "/saved")
 	w.expect(2, "1 saved under player/: player/bobby")
 	w.line(2, "/quit")
-	if len(w.kicked[2]) != 1 || !strings.Contains(w.kicked[2][0], "Goodbye") {
+	if len(w.kicked[2]) != 1 || !strings.Contains(w.kicked[2][0], "Thanks for playing!") {
 		t.Errorf("/quit: %q", w.kicked[2])
 	}
 	w.line(1, "/map")
@@ -1200,7 +1203,7 @@ func TestBusyDriver(t *testing.T) {
 
 // A guard for the tests above: they must be able to find the files they use.
 func TestWorldHasLib(t *testing.T) {
-	if _, err := os.Stat(filepath.Join("../../../../lib", "std", "login.lua")); err != nil {
+	if _, err := os.Stat(filepath.Join("../../../../lib", "lode", "daemons", "login.lua")); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/Whealinghold/whealinghold-go/driver/internal/vm"
 )
 
-// Tests for lib/std/mail.lua. The host is the bug-forward fake: it records every
+// Tests for lib/lode/daemons/mail.lua. The host is the bug-forward fake: it records every
 // http_request and answers when the test says so.
 
 const mailMaster = `local M = {}
@@ -24,18 +24,18 @@ function M:heartbeat() end
 -- "to|subject|body": \n in the text is a newline, \r a carriage return
 function M:input(id, line)
   if line == "status" then
-    local s = load_object("std/mail").status()
+    local s = load_object("lode/daemons/mail").status()
     return send(id, s.queued .. "/" .. s.sent .. "/" .. s.dropped .. ";")
   end
   local to, s, b = line:match("^(.-)|(.-)|(.*)$")
   local function raw(x) return (x:gsub("\\n", "\n"):gsub("\\r", "\r"):gsub("\\0", "\0")) end
   to, s, b = raw(to), raw(s), raw(b)
-  local ok, why = load_object("std/mail").send(to, s, b)
+  local ok, why = load_object("lode/daemons/mail").send(to, s, b)
   send(id, tostring(ok) .. "/" .. tostring(why) .. ";")
 end
 return M`
 
-// newMail starts a lib that holds only the mail service, with config/mail.lua = return {cfg}.
+// newMail starts a lib that holds only the mail service, with lode/defaults/mail.lua = return {cfg}.
 func newMail(t *testing.T, cfg string) *fwdWorld { return newMailHost(t, cfg, true) }
 
 // newMailHost is newMail; withHTTP false gives a host that has no outbound HTTP.
@@ -46,14 +46,14 @@ func newMailHost(t *testing.T, cfg string, withHTTP bool) *fwdWorld {
 		secrets: map[vm.ConnID]*secretWait{}, prompts: map[vm.ConnID][]string{},
 		kicked: map[vm.ConnID][]string{}, open: map[vm.ConnID]bool{}, dir: t.TempDir(),
 	}
-	for _, f := range []string{"std/mail.lua", "std/json.lua"} {
+	for _, f := range []string{"lode/daemons/mail.lua", "lode/util/json.lua", "lode/util/config.lua"} {
 		data, err := os.ReadFile("../../../../lib/" + f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		write(t, w.dir, f, string(data))
 	}
-	write(t, w.dir, "config/mail.lua", "return {"+cfg+"}")
+	write(t, w.dir, "lode/defaults/mail.lua", "return {"+cfg+"}")
 	write(t, w.dir, "master.lua", mailMaster)
 	f := &fwdWorld{world: w}
 	var host vm.Host = f
@@ -380,7 +380,7 @@ func TestMailHostWithoutHTTP(t *testing.T) {
 }
 
 func TestMailConfigHoldsNoSecretValues(t *testing.T) {
-	data, err := os.ReadFile("../../../../lib/config/mail.lua")
+	data, err := os.ReadFile("../../../../lib/lode/defaults/mail.lua")
 	if err != nil {
 		t.Fatal(err)
 	}

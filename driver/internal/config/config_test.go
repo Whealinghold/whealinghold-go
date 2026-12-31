@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +24,15 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		Addr: ":4000", LibDir: "lib", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
+		Addr: ":4000", LibDir: "lib", Master: "game/master", Database: "sqlite:whealinghold.db", Reader: "auto", LogFormat: "text",
 		ApplyTimeout: time.Second, ApplyMemoryMiB: 256, HeapMiB: 1024, MaxObjects: 100000, MaxContents: 1024,
 		MCCP: true, MSSP: true, MudName: "Wheal",
 		InputRate: 10, InputBurst: 30, ShutdownCountdown: 10 * time.Second,
 		HTTPTimeout: 10 * time.Second, HTTPMaxRequest: 64 << 10, HTTPMaxResponse: 1 << 20, HTTPConcurrency: 4, HTTPRate: 1, HTTPBurst: 5,
+		IdPTimeout: 10 * time.Second, IdPConcurrency: 4, IdPMaxFlows: 64, IdPMaxFlowsPerIP: 2, IdPFlowTimeout: 10 * time.Minute,
+		OperatorTimeout: 30 * time.Second,
 	}
-	if c != want {
+	if !reflect.DeepEqual(c, want) {
 		t.Errorf("defaults:\n got %+v\nwant %+v", c, want)
 	}
 }
@@ -203,6 +206,33 @@ func TestTelnetOptionSettings(t *testing.T) {
 	} {
 		if _, err := load(t, args, nil); err == nil {
 			t.Errorf("%v accepted", args)
+		}
+	}
+}
+
+func TestIdPBounds(t *testing.T) {
+	for _, args := range [][]string{
+		{"-idp-timeout", "1ms"}, {"-idp-concurrency", "0"}, {"-idp-concurrency", "33"}, {"-idp-max-flows", "0"},
+		{"-idp-max-flows-per-ip", "101"}, {"-idp-flow-timeout", "1s"}, {"-idp-flow-timeout", "1h"},
+		{"-idp-allow-ip", "10.0.0.0/8"}, {"-operator-timeout", "0s"}, {"-operator-timeout", "1h"},
+	} {
+		if _, err := load(t, args, nil); err == nil {
+			t.Errorf("%v was accepted", args)
+		}
+	}
+	if _, err := load(t, []string{"-idp-config", "/x", "-idp-allow-ip", "10.0.0.0/8", "-idp-flow-timeout", "15m"}, nil); err != nil {
+		t.Errorf("a good setup was refused: %v", err)
+	}
+}
+
+func TestOperatorCommand(t *testing.T) {
+	c, err := load(t, []string{"-db", "sqlite:x.db", "operator", "reset", "-ann", "--odd"}, nil)
+	if err != nil || !reflect.DeepEqual(c.Operator, []string{"reset", "-ann", "--odd"}) || c.Database != "sqlite:x.db" {
+		t.Fatalf("%v %+v", err, c)
+	}
+	for _, args := range [][]string{{"operator"}, {"serve"}, {"operator", strings.Repeat("a", 201)}} {
+		if _, err := load(t, args, nil); err == nil {
+			t.Errorf("%v was accepted", args)
 		}
 	}
 }

@@ -13,7 +13,7 @@ doc/
     gmcp.md              GMCP packages, JSON shapes, naming, limits, client messages
     accounts.md          accounts, characters, login, admin reset (phase 1 built)
     bugs.md              player bug reports: keys, lifecycle, forwarding (built)
-    object-model.md      object lifecycle: clone, blueprint, destruct, environment, inventory, saving and rebuild, decisions (designed)
+    object-model.md      object lifecycle: clone, blueprint, destruct, environment, inventory, saving and rebuild, decisions (built)
     lib-layout.md        required lib paths and file conventions
   driver/                how the driver works inside
     architecture.md      packages, goroutines, the single-threaded game loop
@@ -23,14 +23,29 @@ doc/
     persistence.md       Store interface, SQLite/Postgres portability rules
     runtime.md           the vm package interface and the runtime behind it (Lua)
     operations.md        metrics, health check, error reporting to a tracker, flags
+    idp.md               external identity (OIDC, LDAP) and the operator command: config, limits, flags
     http.md              the outbound http_request efun: policy, secrets, limits, flags
   lib/                   how the mudlib is organised
+    layout.md            lode/ (shipped) and game/ (yours): where code goes, how to extend, how to upgrade
     conventions.md       naming, directory structure, coding style
     domains.md           domain and wizard structure
     accounts.md          the standard accounts lib: settings, /quit, /reset, override points
     bugs.md              /bug /typo /idea and /bugs: wizard and operator guide (built)
     traits.md            traits (`uses`) and the persistent-state trait
+    texts.md             help topics and static screens as text files: game/ over lode/
+    emoji.md             emoji tags and :shortcodes:
+    box.md               bordered boxes with a title (lode/util/box.lua)
+    prefs.md             player preferences: Prefs, /pref, the prompt template
+    theme.md             colour roles, presets and /colour
+    modal.md             ask the player a question: Menu.pick and Modal (next line is the answer)
+    species.md           species and tags: a body and opaque tags, composed from a base (built)
+    slots.md             slots, layers and `covers`: what an item covers and how wearing works (wearing built)
+    commands.md          commands by role, one file each, the ancestor class
+    areas.md             `area.lua`: what an area is, its world and clock (built)
+    calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
+  prd/                   product requirements: what a feature should do for its users
+    tactical-combat.md   optional ranged and tactical combat (draft)
   contributing.md        working on Wheal: lint, hooks, tests, commits
   adr/                   one short file per decision: NNNN-title.md
     0001-own-language.md        superseded by 0003
@@ -43,6 +58,10 @@ doc/
     0008-llm-access.md
     0009-system-one-decision-models.md
     0010-object-model.md        driver owns identity and containment, lib owns policy
+    0011-lode-and-game-split.md Lode ships, the game owns lib/game/
+    0012-species-and-worn-gear.md species, opaque tags and worn gear in std
+    0013-calendar-and-clocks.md calendars as data, clocks as derived state (built)
+    0014-areas.md               areas and `area.lua` in std (built)
 ```
 
 ## Rules

@@ -1,0 +1,10 @@
+---
+exclude_paths:
+  # Test code: the laws and fixtures are long and random on purpose (seeded, so a
+  # failing run replays), which trips the size, complexity and math/rand rules.
+  - '**/*_test.go'
+  - 'driver/laws/**'
+  # One file on purpose: master.lua lets only this file use the bug/ key
+  # family, so splitting it means changing the key protection and the contract
+  # (see the note at the top of the file). Codacy's file-size limit does not fit.
+  - 'lib/lode/daemons/bugs.lua'

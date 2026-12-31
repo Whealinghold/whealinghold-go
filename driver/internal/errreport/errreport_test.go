@@ -30,14 +30,14 @@ func TestReportsErrorsOnlyAndScrubs(t *testing.T) {
 	log := slog.New(r.Handler(slog.DiscardHandler))
 	log.Info("fine", "err", "x")
 	log.Error("lib error", "apply", "input", "conn", 7, "remote", "203.0.113.9:5000",
-		"err", "std/login.lua:12: bad password=hunter2 from 203.0.113.9:4000 bob@example.com [::1] postgres://u:pw@db/x")
-	log.Error("lib error", "apply", "secret", "err", "std/login.lua:3: hunter2")
+		"err", "lode/daemons/login.lua:12: bad password=hunter2 from 203.0.113.9:4000 bob@example.com [::1] postgres://u:pw@db/x")
+	log.Error("lib error", "apply", "secret", "err", "lode/daemons/login.lua:3: hunter2")
 	r.Close(time.Second)
 	if len(c.ev) != 2 {
 		t.Fatalf("want 2 events, got %d", len(c.ev))
 	}
 	e := c.ev[0]
-	if e.Apply != "input" || e.File != "std/login.lua" {
+	if e.Apply != "input" || e.File != "lode/daemons/login.lua" {
 		t.Errorf("apply/file: %+v", e)
 	}
 	for _, bad := range []string{"hunter2", "203.0.113.9", "bob@", "::1", ":pw@"} {

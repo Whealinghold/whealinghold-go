@@ -271,7 +271,7 @@ func (f *flow) leave() error {
 	return f.err
 }
 
-// accCfg is the part of lib/config/accounts.lua the model needs.
+// accCfg is the part of lib/lode/defaults/accounts.lua the model needs.
 type accCfg struct {
 	order     []string
 	perms     map[string][]string
@@ -281,7 +281,7 @@ type accCfg struct {
 	lockout   int64
 	resetMax  int
 	maxChars  int
-	configSrc string // "" means the real lib/config/accounts.lua
+	configSrc string // "" means the real lib/lode/defaults/accounts.lua
 	multiplay string // "" means "characters"; "one" refuses a second character of an account
 	loginTmo  int64  // login_timeout in seconds; 0 means 120
 }
@@ -297,9 +297,12 @@ func (c accCfg) timeout() time.Duration {
 var accTally struct{ takeovers, joins, leaves, refusals, timeouts atomic.Int64 }
 
 var accDefaultCfg = accCfg{
-	order:    []string{"player", "wizard", "admin"},
-	perms:    map[string][]string{"admin": {"build", "account.reset", "role.set"}, "wizard": {"build"}},
-	elevated: []string{"admin"}, first: "admin", maxFail: 5, lockout: 300, resetMax: 5, maxChars: 5,
+	order: []string{"player", "moderator", "wizard", "arch_wizard", "admin", "site_owner"},
+	perms: map[string][]string{
+		"site_owner": {"build", "account.reset", "account.lock", "role.set"}, "admin": {"build", "account.reset", "account.lock"},
+		"arch_wizard": {"build"}, "wizard": {"build"}, "moderator": {"account.lock"},
+	},
+	first: "site_owner", maxFail: 5, lockout: 300, resetMax: 5, maxChars: 5,
 }
 
 // A MUD where every ordinary character may /reset, so equal and higher ranks matter.
@@ -311,6 +314,7 @@ var accRankCfg = accCfg{
   roles = { wizard = { "account.reset" }, admin = { "account.reset", "role.set" } },
   role_order = { "wizard", "admin" },
   max_failures = 3, lockout_seconds = 120, reset_limit = 3, max_characters = 2,
+  elevated_roles = { "admin" },
 }`,
 }
 
@@ -370,8 +374,8 @@ return E`
 // only its own text. The world itself is tested in luart/world_test.go.
 func quietWorld(dir string) error {
 	files := map[string]string{
-		"config/world.lua": `return { start = "quiet" }`,
-		"quiet.lua": `local Q = setmetatable({ name = "an unknown place", no_persist = true }, { __index = inherit("std/room") })
+		"lode/defaults/world.lua": `return { start = "quiet" }`,
+		"quiet.lua": `local Q = setmetatable({ name = "an unknown place", no_persist = true }, { __index = inherit("lode/std/room") })
 function Q:describe() return "" end
 function Q:tell_room() end
 function Q:_enter() end
@@ -397,7 +401,7 @@ func accLib(t *testing.T, cfg accCfg) string {
 	}
 	src := cfg.configSrc
 	if src == "" {
-		b, err := os.ReadFile("../../lib/config/accounts.lua")
+		b, err := os.ReadFile("../../lib/lode/defaults/accounts.lua")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +410,7 @@ func accLib(t *testing.T, cfg accCfg) string {
 	wrapped := "local function real()\n" + src + "\nend\nlocal cfg = real()\n" +
 		"return setmetatable({}, {__index = function(_, k)\n" +
 		"  pcall(function() load_object(\"domains/evil\"):probe() end)\n  return cfg[k]\nend})\n"
-	for name, body := range map[string]string{"config/accounts.lua": wrapped, "domains/evil.lua": accEvilSrc} {
+	for name, body := range map[string]string{"lode/defaults/accounts.lua": wrapped, "domains/evil.lua": accEvilSrc} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -417,7 +421,7 @@ func accLib(t *testing.T, cfg accCfg) string {
 	return dir
 }
 
-// AccountsLaw: the real lib/std/accounts.lua, std/login.lua and master.lua, in
+// AccountsLaw: the real lib/lode/daemons/accounts.lua, lode/daemons/login.lua and master.lua, in
 // the real Lua runtime with an in-memory store, match a model of accounts:
 // who can register and log in, the lockouts, roles, takeovers and /reset, and
 // no password is ever sent to a client or stored in plain text. Every action is
@@ -451,7 +455,7 @@ func (l *AccountsLaw) Given() error {
 	}
 	l.accts, l.owner, l.playing, l.online = map[string]*accRec{}, map[string]*accRec{}, map[vm.ConnID]*accSess{}, map[string]vm.ConnID{}
 	l.names, l.peers, l.resets = map[string]*accEnt{}, map[string]*accEnt{}, map[string][]int64{}
-	rt, err := luart.New(luart.Config{LibDir: l.dir, Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: l.dir, Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return l.h.now }}, l.h)
 	l.h.rt = rt
 	if err != nil {
@@ -771,7 +775,7 @@ func (l *AccountsLaw) menu(f *flow, a *accRec, pick int, elevWrong bool, charNam
 	}
 	lines := []string{"Your characters:"}
 	for i, ch := range a.chars {
-		lines = append(lines, fmt.Sprintf("  %d. %s (%s)\n", i+1, ch.name, ch.role))
+		lines = append(lines, fmt.Sprintf("%d. %s (%s)", i+1, ch.name, ch.role))
 	}
 	f.want(lines...)
 	n := len(a.chars)
@@ -779,11 +783,11 @@ func (l *AccountsLaw) menu(f *flow, a *accRec, pick int, elevWrong bool, charNam
 	switch sel {
 	case n + 1:
 		f.line("nosuchcharacter")
-		f.want("No such character.")
+		f.want("No such choice.")
 	case n:
 		f.line("new")
-		if n >= l.cfg.maxChars {
-			f.want("You already have the most characters allowed.")
+		if n >= l.cfg.maxChars { // "new" is not offered at the limit
+			f.want("No such choice.")
 			break
 		}
 		f.want("Name for your new character")

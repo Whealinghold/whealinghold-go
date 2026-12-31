@@ -171,6 +171,9 @@ func (r *Runtime) registerEfuns() {
 	r.registerObjectEfuns(efuns)
 	r.registerAccountEfuns(efuns)
 	r.registerHTTPEfuns(efuns)
+	r.registerLLMEfuns(efuns)
+	r.registerDecideEfuns(efuns)
+	r.registerIdPEfuns(efuns)
 	r.registerMetricEfuns(efuns)
 	for name, fn := range efuns {
 		r.L.SetGlobal(name, r.L.NewFunction(fn))
@@ -186,7 +189,7 @@ func (r *Runtime) efunLoad(ls *lua.LState) int {
 	return 1
 }
 
-// key normalizes a lib path ("/std/room", "std/room.lua") to "std/room".
+// key normalizes a lib path ("/lode/std/room", "lode/std/room.lua") to "lode/std/room".
 func key(path string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(path, "/"), ".lua")
 }
@@ -375,7 +378,7 @@ func (r *Runtime) callMethod(what string, obj *lua.LTable, method string, args .
 // returned and then the shared globals. It is nil (the shared globals) for the master,
 // before there is a master, while prelude itself runs, and when there is no prelude.
 func (r *Runtime) fileEnv(k string) (*lua.LTable, error) {
-	if r.master == nil || k == "master" || r.inPrelude {
+	if r.master == nil || k == r.masterKey || r.inPrelude {
 		return nil, nil
 	}
 	fn, ok := r.L.GetField(r.master, "prelude").(*lua.LFunction)

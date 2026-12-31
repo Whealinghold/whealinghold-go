@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- seeded on purpose, so a failing law replays
 	"net/http"
 	"os"
 	"strings"
@@ -35,7 +35,7 @@ func (f *fwdWorld) reply(i int, status int, headers map[string]string, err error
 	f.pump()
 }
 
-// newFwd is bugWorld with an HTTP host. cfg is the inside of config/bugs.lua; old, if set, is a database to restart on.
+// newFwd is bugWorld with an HTTP host. cfg is the inside of lode/defaults/bugs.lua; old, if set, is a database to restart on.
 func newFwd(t *testing.T, cfg string, old *fwdWorld) *fwdWorld {
 	t.Helper()
 	w := &world{
@@ -53,11 +53,11 @@ func newFwd(t *testing.T, cfg string, old *fwdWorld) *fwdWorld {
 		if err := os.CopyFS(w.dir, os.DirFS("../../../../lib")); err != nil {
 			t.Fatal(err)
 		}
-		write(t, w.dir, "config/accounts.lua", "return {}")
-		write(t, w.dir, "config/bugs.lua", "return {"+cfg+"}")
+		write(t, w.dir, "lode/defaults/accounts.lua", "return {}")
+		write(t, w.dir, "lode/defaults/bugs.lua", "return {"+cfg+"}")
 	}
 	f := &fwdWorld{world: w}
-	rt, err := New(Config{LibDir: w.dir, Argon2: cheap, Now: func() time.Time { return w.now }}, f)
+	rt, err := New(Config{LibDir: w.dir, Master: "game/master", Argon2: cheap, Now: func() time.Time { return w.now }}, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,9 +97,9 @@ const disc = `forward = { kind = "discord" },`
 
 func TestBugErrorRingAttachesAndDedups(t *testing.T) {
 	f := newFwd(t, `auto_report = false,`, nil)
-	f.libError(2, "std/room.lua:12: boom 17 'x'")
-	f.libError(2, "std/room.lua:12: boom 99 'y'") // same fingerprint: digits and quotes are normalised
-	f.libError(2, "std/room.lua:40: other")
+	f.libError(2, "lode/std/room.lua:12: boom 17 'x'")
+	f.libError(2, "lode/std/room.lua:12: boom 99 'y'") // same fingerprint: digits and quotes are normalised
+	f.libError(2, "lode/std/room.lua:40: other")
 	f.want(2, "/bug the room is broken", filed)
 	errs := errorsOf(f.report(1))
 	if len(errs) != 2 {
@@ -111,13 +111,13 @@ func TestBugErrorRingAttachesAndDedups(t *testing.T) {
 			boom = e
 		}
 	}
-	if boom == nil || boom["count"] != float64(2) || boom["file"] != "std/room.lua" || len(boom["fp"].(string)) != 16 {
+	if boom == nil || boom["count"] != float64(2) || boom["file"] != "lode/std/room.lua" || len(boom["fp"].(string)) != 16 {
 		t.Errorf("deduplicated entry: %v", errs)
 	}
 	if _, bad := boom["char"]; bad {
 		t.Error("the character name is copied into the report")
 	}
-	f.want(3, "/bugs show 1", "Errors in that place: 2.", "std/room.lua line 12, seen 2 times")
+	f.want(3, "/bugs show 1", "Errors in that place: 2.", "lode/std/room.lua line 12, seen 2 times")
 	// Another character has no errors of its own; an old error is not attached.
 	f.want(3, "north", "Old Lane") // carol is in another room now; the errors belong to the square
 	f.want(3, "/bug mine is fine", "Report 2 filed")
@@ -154,19 +154,19 @@ func (f *fwdWorld) ringLen() int { return f.bugs().RawGetString("ring").(*lua.LT
 
 func TestBugAutoReport(t *testing.T) {
 	f := newFwd(t, `auto_rate = 2, auto_max_open = 10, auto_reopen_after = 3600,`, nil)
-	f.libError(2, "std/room.lua:12: boom 1")
+	f.libError(2, "lode/std/room.lua:12: boom 1")
 	r := f.report(1)
 	if r["kind"] != "error" || r["auto"] != true || r["reporter"].(map[string]any)["name"] != "system" ||
-		r["text"] != "Error in std/room.lua line 12." || r["notified"] != true {
+		r["text"] != "Error in lode/std/room.lua line 12." || r["notified"] != true {
 		t.Fatalf("auto report: %v", r)
 	}
 	// A repeat adds to the count of the open report; it files nothing new.
-	f.libError(2, "std/room.lua:12: boom 2")
+	f.libError(2, "lode/std/room.lua:12: boom 2")
 	if f.docs["bug/r/00000002"] != "" {
 		t.Error("a repeat filed a second report")
 	}
 	f.advance(61 * time.Second)
-	f.libError(2, "std/room.lua:12: boom 3")
+	f.libError(2, "lode/std/room.lua:12: boom 3")
 	if c := f.report(1)["count"]; c != float64(3) {
 		t.Errorf("count %v", c)
 	}
@@ -178,14 +178,14 @@ func TestBugAutoReport(t *testing.T) {
 	}
 	// Closing it: a repeat files again only after auto_reopen_after.
 	f.want(3, "/bugs close 1 fixed", "Report 1 closed.")
-	f.libError(2, "std/room.lua:12: boom 4")
+	f.libError(2, "lode/std/room.lua:12: boom 4")
 	f.advance(11 * time.Minute) // the window is over
-	f.libError(2, "std/room.lua:12: boom 5")
+	f.libError(2, "lode/std/room.lua:12: boom 5")
 	if f.docs["bug/r/00000003"] != "" {
 		t.Error("filed again too soon")
 	}
 	f.advance(2 * time.Hour)
-	f.libError(2, "std/room.lua:12: boom 6")
+	f.libError(2, "lode/std/room.lua:12: boom 6")
 	if f.report(3)["auto"] != true {
 		t.Error("not filed again after auto_reopen_after")
 	}
@@ -557,14 +557,14 @@ func TestJSONEncodeRoundTrip(t *testing.T) {
 		cases = append(cases, luaBytes([]byte(string(rs))))
 	}
 	dir := t.TempDir()
-	data, err := os.ReadFile("../../../../lib/std/json.lua")
+	data, err := os.ReadFile("../../../../lib/lode/util/json.lua")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "std/json.lua", string(data))
+	write(t, dir, "lode/util/json.lua", string(data))
 	write(t, dir, "master.lua", masterWith(`
 function M:go()
-  local j, bad = load_object("std/json"), 0
+  local j, bad = load_object("lode/util/json"), 0
   for _, s in ipairs({`+strings.Join(cases, ",")+`}) do
     local d = json_decode(j.encode({s = s, n = {1, 2.5, true}}))
     if d.s ~= s or d.n[2] ~= 2.5 then bad = bad + 1 end

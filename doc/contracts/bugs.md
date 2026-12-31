@@ -1,19 +1,19 @@
 # Player bug reports
 
-Status: **built** (`lib/std/bugs.lua`, `lib/std/json.lua`): filing, the `/bugs` verbs, notification, persistence, protection, the `lib_error` capture, automatic reports and forwarding. This is the contract the code must meet. Change it
-first if the code forces a change. It lives in the lib (`lib/std/bugs.lua`). The
+Status: **built** (`lib/lode/daemons/bugs.lua`, `lib/lode/util/json.lua`): filing, the `/bugs` verbs, notification, persistence, protection, the `lib_error` capture, automatic reports and forwarding. This is the contract the code must meet. Change it
+first if the code forces a change. It lives in the lib (`lib/lode/daemons/bugs.lua`). The
 driver is unchanged. The operator and wizard guide is `doc/lib/bugs.md`.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `lib/std/bugs.lua` | The one trusted service. Owns the `bug/` key family. Loaded like accounts. |
-| `lib/std/json.lua` | A small JSON encoder: `encode(value)` returns a string. See "JSON encoder". |
-| `lib/config/bugs.lua` | Settings. Every key optional, typed defaults (same loader pattern as accounts settings). |
-| `lib/master.lua` | Four small edits: `PROTECTED["bug/"] = "std/bugs.lua"`; dispatch of `/bug /typo /idea /bugs`; a `lib_error` apply that calls `bugs:on_error`; a call to `bugs:boot()` at start and `bugs:greet(...)` when a character enters. |
-| `lib/std/accounts.lua` | One new method `Accounts:audit(kind, by, fields)` wrapping the existing `audit/` save. `bugs.lua` may not write `audit/` itself. |
-| `lib/config/accounts.lua` | New permissions in `roles`: `bug.manage` and `bug.admin`. |
+| `lib/lode/daemons/bugs.lua` | The one trusted service. Owns the `bug/` key family. Loaded like accounts. |
+| `lib/lode/util/json.lua` | A small JSON encoder: `encode(value)` returns a string. See "JSON encoder". |
+| `lib/lode/defaults/bugs.lua`, `lib/game/config/bugs.lua` | Settings: shipped defaults, and the game's override laid over them. Every key optional, typed defaults (same loader pattern as accounts settings). |
+| `lib/lode/master.lua` | Four small edits: `PROTECTED["bug/"] = "lode/daemons/bugs.lua"`; dispatch of `/bug /typo /idea /bugs`; a `lib_error` apply that calls `bugs:on_error`; a call to `bugs:boot()` at start and `bugs:greet(...)` when a character enters. |
+| `lib/lode/daemons/accounts.lua` | One new method `Accounts:audit(kind, by, fields)` wrapping the existing `audit/` save. `bugs.lua` may not write `audit/` itself. |
+| `lib/lode/defaults/accounts.lua` | New permissions in `roles`: `bug.manage` and `bug.admin`. |
 
 No Go change. `json_encode` is not an efun. The lib encoder is a stopgap that a
 future efun can replace.
@@ -303,7 +303,7 @@ here. The lib never sees a URL or a token: it names secrets (`doc/driver/http.md
 - `forward.url_secret` (default `"bug_webhook"`) is the secret that holds the whole
   URL. `forward.auth_secret` (default none) is an optional secret for an
   `Authorization` header, sent as `{secret = ..., prefix = "Bearer "}`. A literal
-  `url` or token key in `config/bugs.lua` is **rejected at load** with a log line, so
+  `url` or token key in `game/config/bugs.lua` is **rejected at load** with a log line, so
   a token cannot be committed.
 - Only creation is forwarded. Close, comment and reopen are not.
 - Which reports: `forward.kinds` (default `{"bug", "error"}`).
@@ -372,7 +372,7 @@ Headers: `Content-Type: application/json`, plus `Authorization` through the secr
 
 ### JSON encoder
 
-`std/json.lua` `encode(v)`: strings, numbers, booleans, arrays (dense integer keys),
+`lode/util/json.lua` `encode(v)`: strings, numbers, booleans, arrays (dense integer keys),
 objects (string keys, sorted). It escapes `"`, `\`, bytes below 0x20, DEL, U+2028 and
 U+2029 as `\uXXXX`, and replaces invalid UTF-8 with U+FFFD. It refuses functions,
 cycles and NaN or infinity. The test round-trips random strings through `json_decode`.
@@ -397,7 +397,7 @@ The audit entry holds no report text.
 
 ## Config
 
-`lib/config/bugs.lua`. A missing or wrongly typed key uses its default.
+`lib/lode/defaults/bugs.lua`. A missing or wrongly typed key uses its default.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -489,7 +489,7 @@ in the style of the accounts tests.
 4. A stale restore reply (`rev` moved) is dropped; a comment and a close racing both land.
 5. Permissions and rank: no `bug.manage` means "You may not do that."; a lower rank
    cannot release or take over; every wizard action writes an audit entry; accounts not ready denies.
-6. Protection: no caller but `std/bugs.lua` can save, restore or list `bug/`, `bug/r/`,
+6. Protection: no caller but `lode/daemons/bugs.lua` can save, restore or list `bug/`, `bug/r/`,
    or the probes `""`, `"b"`, `"bug"`.
 7. Escaping: report text, comments, resolution text, names, locations and error
    messages containing `{`, `@everyone`, `<@123>`, ESC sequences and a 100 KB paste never
@@ -562,4 +562,4 @@ site exists yet), a `json_encode` efun.
 - `/bugs show` prints `Forwarding: <state>, <n> attempts.` and the last problem.
 - Discord: the cap is `min(forward.max, 2000)` bytes of escaped content. `forward.names`
   adds a `From:` line (not for automatic reports).
-- `json_encode` stays absent. `lib/std/json.lua` is tested by a round trip through `json_decode`.
+- `json_encode` stays absent. `lib/lode/util/json.lua` is tested by a round trip through `json_decode`.

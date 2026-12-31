@@ -1,13 +1,13 @@
 # Outbound mail
 
-Status: **built** (`lib/std/mail.lua`, `lib/config/mail.lua`). It is a lib service. The driver is
+Status: **built** (`lib/lode/daemons/mail.lua`, `lib/lode/defaults/mail.lua`). It is a lib service. The driver is
 unchanged: it sends through `http_request` (`doc/contracts/efuns.md`). The operator guide is
 `doc/lib/mail.md`.
 
 ## Interface
 
 ```lua
-local ok, why = load_object("std/mail").send(to, subject, body)
+local ok, why = load_object("lode/daemons/mail").send(to, subject, body)
 ```
 
 `send` checks the message and queues it. It never blocks and never raises. It returns `true`, or
@@ -23,7 +23,7 @@ local ok, why = load_object("std/mail").send(to, subject, body)
 | `full` | `queue_max` messages are waiting. |
 | `rate` | The recipient already has `per_recipient` accepted messages inside `rate_window`. |
 
-`load_object("std/mail").valid_address(s)` is the address check alone. `status()` returns
+`load_object("lode/daemons/mail").valid_address(s)` is the address check alone. `status()` returns
 `{queued, sent, dropped, busy, off}`.
 
 Text that is far over its cap (four times) is refused with `subject` or `body` before it is scanned.
@@ -42,8 +42,8 @@ Text that is far over its cap (four times) is refused with `subject` or `body` b
 - **Body.** `\r\n` and lone `\r` become `\n`. Other control characters (not `\n`), C1 controls, the BOM
   are removed. U+2028 and U+2029 become `\n`.
 - **Not cut.** A message over a cap is refused, never shortened.
-- **Encoding.** The request body is built by `std/json`, so text cannot break the JSON.
-- **Secrets.** The URL and the token are never in `config/mail.lua`. They are named secrets
+- **Encoding.** The request body is built by `lode/util/json`, so text cannot break the JSON.
+- **Secrets.** The URL and the token are never in `game/config/mail.lua`. They are named secrets
   (`url_secret`, `auth_secret`), sent as `{secret = name}` in `http_request`, as the bug forwarding does
   (`doc/contracts/bugs.md`). A literal `url` key is ignored. Logs and `status()` never hold an address,
   a subject, a body, a URL or a token. The reply body is never kept.
@@ -71,7 +71,7 @@ seconds after an answer.
 
 ## Providers
 
-A provider is a row of data in `PRESETS` in `lib/std/mail.lua`: the JSON field names, whether the
+A provider is a row of data in `PRESETS` in `lib/lode/daemons/mail.lua`: the JSON field names, whether the
 recipient is a list, extra fixed fields, and the header that carries the token.
 
 | `kind` | Body fields | Token |
@@ -82,7 +82,7 @@ recipient is a list, extra fixed fields, and the header that carries the token.
 
 To add a provider, add a row. No other code changes.
 
-## Settings (`config/mail.lua`)
+## Settings (`game/config/mail.lua` over `lode/defaults/mail.lua`)
 
 Missing or wrongly typed keys use the default. Numbers are whole and at least 1.
 

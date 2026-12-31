@@ -80,7 +80,7 @@ func (l *AccountsLockLaw) Given() error {
 		open: map[vm.ConnID]bool{}, used: map[vm.ConnID]bool{}, disc: map[vm.ConnID]int{},
 	}
 	l.names, l.pairs, l.peers, l.locked = map[string]*accEnt{}, map[string]*accEnt{}, map[string]*accEnt{}, map[string]bool{}
-	rt, err := luart.New(luart.Config{LibDir: l.dirs[l.mode], Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
+	rt, err := luart.New(luart.Config{LibDir: l.dirs[l.mode], Master: "game/master", Argon2: secret.Params{Memory: 64, Time: 1, Threads: 1},
 		Now: func() time.Time { return l.h.now }}, l.h)
 	l.h.rt = rt
 	if err != nil {

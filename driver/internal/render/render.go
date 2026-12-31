@@ -26,6 +26,8 @@ type Profile struct {
 	Colour Colour
 	UTF8   bool
 	Reader bool // screen-reader mode: no colour, drop {visual}, keep {reader}
+	// NoEmoji draws the ASCII stand-in for {emoji:NAME} even on a UTF-8 client.
+	NoEmoji bool
 }
 
 // Escape makes s safe to embed in markup: it renders as the literal text s.
@@ -52,6 +54,13 @@ func Render(s string, p Profile) string {
 			i++
 			continue
 		}
+		if !r.p.UTF8 {
+			if n := emojiRun(s[i:]); n > 0 { // one glyph, not one "?" per rune
+				r.str("[emoji]")
+				i += n
+				continue
+			}
+		}
 		c, n := utf8.DecodeRuneInString(s[i:])
 		if c == utf8.RuneError && n == 1 {
 			c = '\uFFFD'
@@ -70,6 +79,7 @@ type renderer struct {
 	b              strings.Builder
 	visual, reader bool // inside {visual} / {reader}
 	styled         bool // an SGR sequence is active
+	emojis         int  // {emoji:NAME} tags drawn so far, for the cap
 }
 
 func (r *renderer) hidden() bool {
@@ -98,6 +108,10 @@ func (r *renderer) text(c rune) {
 
 // tag applies a tag and reports whether name was one.
 func (r *renderer) tag(name string) bool {
+	if after, ok := strings.CutPrefix(name, "emoji:"); ok && validEmojiName(after) {
+		r.emoji(after)
+		return true
+	}
 	switch name {
 	case "visual":
 		r.visual = true
@@ -252,11 +266,11 @@ func ascii(c rune) string {
 }
 
 // Options are the names Get and Set accept.
-var Options = []string{"colour", "utf8", "reader"}
+var Options = []string{"colour", "utf8", "reader", "emoji"}
 
 var colourNames = [...]string{None: "none", ANSI16: "16", ANSI256: "256", TrueColour: "truecolor"}
 
-// Get returns the value of option name ("colour", "utf8" or "reader").
+// Get returns the value of option name ("colour", "utf8", "reader" or "emoji").
 func (p Profile) Get(name string) (string, error) {
 	switch name {
 	case "colour":
@@ -265,6 +279,8 @@ func (p Profile) Get(name string) (string, error) {
 		return onOff(p.UTF8), nil
 	case "reader":
 		return onOff(p.Reader), nil
+	case "emoji":
+		return onOff(!p.NoEmoji), nil
 	}
 	return "", fmt.Errorf("unknown option %q", name)
 }
@@ -280,14 +296,17 @@ func (p *Profile) Set(name, value string) error {
 			}
 		}
 		return fmt.Errorf("colour must be one of none, 16, 256, truecolor")
-	case "utf8", "reader":
+	case "utf8", "reader", "emoji":
 		if value != "on" && value != "off" {
 			return fmt.Errorf("%s must be on or off", name)
 		}
-		if name == "utf8" {
+		switch name {
+		case "utf8":
 			p.UTF8 = value == "on"
-		} else {
+		case "reader":
 			p.Reader = value == "on"
+		default:
+			p.NoEmoji = value == "off"
 		}
 		return nil
 	}

@@ -243,6 +243,7 @@ field, one line in `Load`, and its rule in `Validate`, with a test.
 |---|---|---|---|
 | `-addr` | `LISTEN_ADDR` | `:4000` | Where to listen. |
 | `-lib-dir` | `LIB_DIR` | `lib` | Directory of the Lua lib. |
+| `-master` | `MASTER` | `game/master` | The master object inside the lib, without `.lua`. It inherits `lode/master`. |
 | `-log-format` | `LOG_FORMAT` | `text` | `json` for production logs on stdout; anything else is readable text on stderr. |
 | `-reader` | `READER_POLICY` | `auto` | Screen-reader policy (above). |
 | `-timeout` | `APPLY_TIMEOUT` | `1s` | Time limit for one run of lib code. |

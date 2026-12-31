@@ -18,15 +18,17 @@ which side it lives on, so we do not drift (see `driver/architecture.md`).
 - Lib traits and the persistent-state trait.
 - Startup banner option.
 - lexlegis laws for the loop, store, protection and keys.
-- **Accounts, phase 1** (ADR 0006): one account with several characters, roles on characters, hidden password prompt, argon2id hashing, reconnect rules, admin `/reset`, per-address connection limits, `std/accounts` and `std/login`.
+- **Accounts, phase 1** (ADR 0006): one account with several characters, roles on characters, hidden password prompt, argon2id hashing, reconnect rules, admin `/reset`, per-address connection limits, `lode/daemons/accounts` and `lode/daemons/login`.
 - **Driver safety and operations**: optional master applies `lib_error` (file, line, message, connection), `valid_connect` (ban hook) and `shutdown`/`valid_shutdown`; slow-apply statistics (`-slow-apply`); per-connection input flood control (`-input-rate`, `-input-burst`); idle timeout (`-idle-timeout`, `set_idle_timeout` efun); `shutdown` efun with a countdown (`-shutdown-countdown`); Prometheus `/metrics` and `/healthz` (`-metrics-addr`); error reporting to Sentry (`-tracker-dsn`). See `operations.md`.
 - **Outbound HTTP efun** (`http_request`): off by default; operator allow-list, named secrets, SSRF-safe dialer, size/time/rate limits, one log line per call. See `driver/http.md`.
 - **Client protocols** (see `driver/networking.md`): EOR/GA prompt markers (`prompt(id, text)` efun ends with `IAC EOR`, or `IAC GA` for telnet clients without EOR); NAWS (`get_option(id, "width"/"height")`, optional `resize(self, id, width, height)` apply, coalesced and flood-limited); CHARSET (raises UTF-8); MCCP2 output compression (`-mccp`, on by default); MSSP (`-mssp`, `-mud-name`, `-mssp-hostname`, `-mssp-website`, optional `mssp(self)` apply, bounded and sanitized).
 - **Client-to-lib GMCP**: optional master apply `gmcp(self, id, pkg, data)`, the `json_decode` efun, and the conventions doc `doc/contracts/gmcp.md`. The driver keeps `Core.Supports.*`.
-- **Player bug reports** (lib, `lib/std/bugs.lua`; see `doc/lib/bugs.md`, `doc/contracts/bugs.md`): `/bug`, `/typo` and `/idea` file a saved report with location and recent errors; `/bugs` lets holders of `bug.manage` list, claim, release, comment, close and reopen, and `bug.admin` purge and run `/bugs forward`; the reporter is told when it is closed, online or at next login. `lib_error` files automatic reports. Forwarding to Discord or a JSON endpoint goes through `http_request` and named secrets. Settings are in `config/bugs.lua`; reports live under the protected `bug/` keys. Covered by `BugsLaw` and `ForwardLaw`.
+- **Player bug reports** (lib, `lib/lode/daemons/bugs.lua`; see `doc/lib/bugs.md`, `doc/contracts/bugs.md`): `/bug`, `/typo` and `/idea` file a saved report with location and recent errors; `/bugs` lets holders of `bug.manage` list, claim, release, comment, close and reopen, and `bug.admin` purge and run `/bugs forward`; the reporter is told when it is closed, online or at next login. `lib_error` files automatic reports. Forwarding to Discord or a JSON endpoint goes through `http_request` and named secrets. Settings are in `lode/defaults/bugs.lua`; reports live under the protected `bug/` keys. Covered by `BugsLaw` and `ForwardLaw`.
 - **Editor support for Lua** (see `doc/lib/editor.md`): `lib/.luarc.json`, `---@` stubs for every efun in `lib/stubs/efuns.lua` checked against the runtime and `efuns.md` by `TestEfunStubs`, and `just lua-check` (syntax and whitespace over `lib/`; not luacheck).
 - **Object model, `destruct` and the declarative builder layer** (ADR 0010, ADR 0007; see `doc/contracts/object-model.md`, `doc/lib/objects.md`): environment, inventory and exits, saved objects rebuilt at boot, `destruct` with call_out cleanup by object, and `room { ... }` style builder files with readable errors. Covered by `ObjectModelLaw`, `ObjectPersistLaw` and the object model end-to-end tests.
-- **Mail sender** (`lib/std/mail.lua`, `Mail.send`; see `doc/contracts/mail.md`, `doc/lib/mail.md`): off by default. Recovery and notifications that use it are not built.
+- **LLM access** (`llm_complete`; see `driver/llm.md`, `contracts/llm.md`, `lib/llm.md`): off by default (`-llm-config`); operator aliases, endpoint and key; limits for concurrency, queue, prompt, tokens, timeout, reply size and rates per user, per file and overall; a daily token budget saved in `driver_llm_usage`; the `valid_model` hook; reply sanitising; `wheal_llm_*` metrics; `lode/daemons/llm.lua` escapes replies and gives a fallback. Covered by `LLMBudgetLaw`, `LLMRateLaw`, `LLMSanitizeLaw` and the LLM end-to-end tests.
+- **Lode and game split** (ADR 0011; see `doc/lib/layout.md`): the shipped lib is `lib/lode/` (std, daemons, cmds, util, defaults, examples, master), the game is `lib/game/` (master, config, std, cmds, domains). The driver takes `-master` (default `game/master`). Config overlay (`lode/util/config.lua`), command registries (`Master:command`, `Cmd.add`) and a `requires_lode` version check. Not done: a public/internal list for `lode`, a migration runner for Lode's saved data, and moving the demo commands out of `lode/master.lua`.
+- **Mail sender** (`lib/lode/daemons/mail.lua`, `Mail.send`; see `doc/contracts/mail.md`, `doc/lib/mail.md`): off by default. Recovery and notifications that use it are not built.
 - **Accessibility, done rows**: the `{visual}`/`{reader}` lint and checklist, `Text.wrap` and `Text.wrap_for`, predictable prompts (`/prompt`), and the GMCP plain-text fallbacks. See the Accessibility section for what is left.
 - **Slow-client drop and write-timeout tests** in `server` and `loop`; `ProtoLaw`, `ProtoMSSPLaw`, `ProtoFloodLaw`, `TelnetSplitLaw` and `MCCPLaw` cover the new protocol surface.
 
@@ -54,9 +56,10 @@ protocol beyond the MTTS screen-reader flag, so most of it is lib work and testi
 | Item | What for | Size |
 |---|---|---|
 | **Use the tags in the lib, and lint for them** | Today only the `/map` demo uses `{visual}`, and nothing uses `{reader}`. Add a checklist to `doc/lib/conventions.md` and a check that flags a `{visual}` block with no `{reader}` alternative where the content carries information. Can share the Lua style check | S. **Built:** checklist in `doc/lib/conventions.md`, and `driver/internal/render/a11y_lint_test.go` flags a `{visual}` with no `{reader}` within 3 lines in `lib/`; `-- a11y:decorative` waives |
-| **Line wrapping to the client's width** | Needs NAWS (client protocol batch). A `wrap(text, width)` helper, so narrow terminals do not break words oddly | S. **Built:** `Text.wrap` and `Text.wrap_for(id, text)` in `lib/std/text.lua`; callers must use them (nothing wraps automatically yet) |
-| **Predictable prompts** | Needs EOR/GA. Short, consistent prompts the player can turn off or change | S. **Built:** `lib/std/prompt.lua`: `/prompt on|off|set|reset`, saved per character, off by default |
-| **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S. **Waits for standard rooms.** `Text.pair` and `Text.of` (spelled-out numbers) are built |
+| **Line wrapping to the client's width** | Needs NAWS (client protocol batch). A `wrap(text, width)` helper, so narrow terminals do not break words oddly | S. **Built:** `Text.wrap` and `Text.wrap_for(id, text)` in `lib/lode/util/text.lua`; callers must use them (nothing wraps automatically yet) |
+| **Predictable prompts** | Needs EOR/GA. Short, consistent prompts the player can turn off or change | S. **Built:** `lib/lode/cmds/prompt.lua`: `/prompt on|off|set|reset`, saved per character, on by default |
+| **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S. **Built:** one `Room:describe`, with a spoken exits sentence and no padding; `Text.pair`, `Text.of` and `Text.list` for numbers and lists |
+| **Brief mode for travel** | Moving from room to room should not read every description. `/brief on` shows only the room title when you move; `look` is always full | S. **Built:** `/brief on\|off`, saved per character, off by default; offered once to readers at login |
 | **GMCP plain-text fallbacks, and the `{reader}` question** | In `doc/contracts/gmcp.md`: for each package, what text the lib sends when the client did not subscribe. Decide whether GMCP replaces `{reader}` text for clients that support it | S. **Built:** decided: GMCP never replaces text or `{reader}`; per-package table in `doc/contracts/gmcp.md` |
 | **Channel and tell history** (`/last`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S. **Not started: needs channels** |
 | **Test with real screen-reader players** | A short beta with a few blind players. Code review cannot judge how the output sounds | S |
@@ -84,7 +87,9 @@ providers. Runs on a worker pool, never on the game loop. Safety rules from the 
 
 Size: M. Several features below depend on it.
 
-### LLM access
+### LLM access (built, see `driver/llm.md`)
+Status: **built** December 2026: `llm_complete`, the `-llm-config` file, the pool, per-call limits, the daily budget with `driver_llm_usage`, `valid_model`, sanitising, metrics, and the `lode/daemons/llm.lua` helper. Not built: streaming, tool calling, caching, reply moderation. The original plan:
+
 The driver connects to an OpenAI-compatible endpoint, for example a LiteLLM gateway, and
 offers the lib an efun such as `llm_complete(request, obj, "method")`. A dedicated efun, not just
 the HTTP one, because the driver can then enforce things the lib should not control:
@@ -105,19 +110,23 @@ operator config, pool and budgets of the LLM efun, adds a `local_only` option to
 sensitive text on the server, and fits chat moderation, bug-report triage and matching
 loose text to commands. The decision is in ADR 0009. Before building, read the provider's
 own API reference (our sources were secondary and disagree) and build a small labelled
-evaluation set to measure any model on MUD text. Size: M, after the LLM efun's shared
-machinery exists.
+evaluation set to measure any model on MUD text. Size: M.
+Status: **built, adapter unverified.** The efun, limits, shared budget, `local_only`, strict reply
+checking and a fake provider exist (`contracts/decide.md`, `driver/decide.md`). The wire format
+is a guess behind one table and was never tried against Jev or Kev. Not built: the lib wrapper,
+caching, other adapters.
 
 ### Structured API and web client
 Covered by the transports discussion: WebSockets plus a small browser client first, then a
 JSON API (not gRPC) once a real consumer exists. Both depend on accounts and login. Sizes: M and L.
 
 ### External identity (accounts phase 2)
-OIDC and OAuth2 by device-code flow, LDAP bind, the `idp_*` efuns, and the operator command
-(`driver operator ...`) that lets a locked-out admin back in. See ADR 0006. Size: L.
+Status: **built**. OIDC by device-code flow, LDAP bind, the `idp_*` efuns and the `wheal operator`
+command. Guide: `doc/driver/idp.md`. Not built: plain OAuth2 with no ID token, `elevated_providers`,
+and cancelling a sign-in while it waits.
 
 ### Mail and notifications
-Status: **sender built** (`lib/std/mail.lua`, `Mail.send`). It is off by default. Contract:
+Status: **sender built** (`lib/lode/daemons/mail.lua`, `Mail.send`). It is off by default. Contract:
 `doc/contracts/mail.md`; guide: `doc/lib/mail.md`. Not built: password recovery and
 notifications that use it (recovery needs a design first, see the guide), and a queue that
 survives a restart.
@@ -129,7 +138,7 @@ These live in `lib/`, built on the efuns above.
 - **Bug reports, not done.** LLM or System One triage of reports, a retention sweep, and a `/bugs mine` command.
 - **Communications.** Channels, tell, who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
 - **Moderation and support.** Reports on players, an audit trail, and session transcripts (snoop) for wizards if we decide privacy allows it. Needs a policy first.
-- **LLM-backed content.** NPC dialogue, help search, moderation assistance. Only after the LLM efun exists and its rules are decided.
+- **LLM-backed content.** NPC dialogue, help search, moderation assistance. The efun and `lode/daemons/llm.lua` exist (see `lib/llm.md`); no feature uses them yet.
 - Standard rooms, items and NPCs now that the object model is built.
 
 ## Tooling and project
@@ -144,8 +153,8 @@ These live in `lib/`, built on the efuns above.
 2. The client protocol batch: done (see Built). MSDP stays optional.
 3. The outbound HTTP efun: done (see Built).
 4. Player bug reports with forwarding: done (see Built). Object model, `destruct`, the builder layer, editor support and the mail sender are done too (see Built).
-5. Next: the LLM efun and the System One `decide` efun (they share their machinery), after
-   the evaluation set exists.
+5. The LLM efun: done (see Built). The System One `decide` efun is built too (adapter unverified). Next: check
+   the adapter against Jev or Kev, and the evaluation set.
 6. TLS-fronted web: WebSockets and a browser client, then the JSON API.
-7. Accounts phase 2: external identity and the operator command.
+7. Accounts phase 2: external identity and the operator command (built).
 8. Deployment: metrics and the health check are built. Wire them into your deployment.

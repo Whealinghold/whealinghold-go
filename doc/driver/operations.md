@@ -52,6 +52,9 @@ series (they appear after the first apply of that key) and the tracker series
 | `wheal_http_in_flight` | gauge | outbound calls being made now |
 | `wheal_http_request_duration_seconds` | histogram | outbound call time, denied and failed ones included; buckets 10 ms to 10 s |
 | `wheal_http_rejected_total{reason}` | counter | refused by the driver's own limits: `rate` (per host), `concurrency`, `queue` (wait queue full). `rate` and `concurrency` are also in `wheal_http_failures_total` |
+| `wheal_llm_calls_total{alias,outcome}`, `wheal_llm_purpose_total`, `wheal_llm_tokens_total{alias,kind}`, `wheal_llm_in_flight`, `wheal_llm_queue_depth`, `wheal_llm_budget_used_tokens`, `wheal_llm_budget_tokens`, `wheal_llm_call_duration_seconds`, `wheal_llm_upstream_errors_total{api,alias,kind}`, `wheal_llm_usage_flush_failures_total` | mixed | LLM access, only non-zero with `-llm-config`. Meaning of each is in `llm.md`. Settings: `-llm-config` / `LLM_CONFIG` (the file is described in `llm.md`) |
+| `wheal_idp_flows_total{provider,outcome}`, `wheal_idp_requests_total{provider,step,class}`, `wheal_idp_ldap_binds_total{outcome}`, `wheal_idp_rejected_total{reason}`, `wheal_idp_flows_active` | mixed | External identity, only non-zero with `-idp-config`. Flags and meaning in `idp.md` |
+| `wheal_decide_calls_total{alias,outcome}`, `wheal_decide_input_tokens_total{alias}`, `wheal_decide_in_flight`, `wheal_decide_queue_depth`, `wheal_decide_queue_capacity`, `wheal_decide_call_duration_seconds` | mixed | `decide` access, only non-zero with a `decide` section in the `-llm-config` file. Budget gauges are the LLM's. See `decide.md` |
 | `wheal_flood_disconnects_total`, `wheal_idle_disconnects_total` | counter | clients dropped for flooding, or idling |
 | `wheal_slow_client_disconnects_total` | counter | clients dropped because their output buffer was full |
 | `wheal_mccp_connections_total` | counter | MCCP2 sessions started |
@@ -66,6 +69,27 @@ series (they appear after the first apply of that key) and the tracker series
 | `wheal_heap_bytes`, `wheal_heap_limit_bytes` | gauge | Go heap in use, and the `-heap` setting in bytes |
 | `wheal_goroutines`, `wheal_gc_pause_seconds_total` | gauge, counter | goroutines now (a climb is a leak), and total collector pause |
 | `wheal_loop_heartbeat_age_seconds` | gauge | seconds since the last heartbeat tick: 0 up to the tick period (2 s), so it shows a stuck loop, not loop latency |
+
+Metrics the lib makes with `metric_count`, `metric_gauge` and `metric_observe`
+appear as `wheal_lib_<name>{label="..."}` (`contracts/efuns.md`). Every command
+that runs is counted by the base command class (`lib/lode/cmds/command.lua`,
+`doc/lib/commands.md`):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `wheal_lib_command{label}` | counter | runs of each command; the label is the file name, so an alias counts with its command |
+| `wheal_lib_command_role{label}` | counter | command runs by the role of the player |
+| `wheal_lib_command_denied{label}` | counter | slash commands refused to a role below the command's folder |
+
+The calendar and clocks (`lib/lode/daemons/time.lua`) make 18 more names, all
+starting `time_`: state and save gauges, config errors, queries, staff changes,
+and boundary events. `doc/lib/calendar.md` ("Metrics") lists each one. Watch
+`wheal_lib_time_state` (2 is degraded), `wheal_lib_time_unsaved` (1 for long
+means the store is failing) and `wheal_lib_time_config_errors`.
+
+The label is a command name or a role, a small fixed set. Lib metrics are
+limited to 64 names and 512 series in all, so a game with very many commands may
+hit that limit. The lib ignores the error and the extra commands go uncounted.
 
 Label cardinality: `apply` (the lib file and function) is bounded by the
 apply-time table, at most 256 keys plus `(other)` (see `contracts/applies.md`).

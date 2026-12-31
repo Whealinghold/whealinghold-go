@@ -196,14 +196,14 @@ Load the program at `path` and return its class table. The file runs the first
 time only. Later calls return the same table. `inherit` is the same function,
 named for how it is used.
 
-- `path` is relative to the lib root: `"std/room"`, `"/std/room"` and
-  `"std/room.lua"` are the same program.
+- `path` is relative to the lib root: `"lode/std/room"`, `"/lode/std/room"` and
+  `"lode/std/room.lua"` are the same program.
 - Errors: bad path (`..`, absolute, symlink out of the lib), file not found,
   syntax or runtime error in the file, the file does not return a table, an
   inherit cycle.
 
 ```lua
-local Living = inherit("std/living")
+local Living = inherit("lode/std/living")
 local Player = setmetatable({}, {__index = Living})
 ```
 
@@ -221,11 +221,11 @@ the program path and the calling file (`object_path`, `object_maker`).
   no half-built object survives. `create` and `remove` may nest 16 deep
   (`apply nesting too deep`).
 - At most `-max-objects` live objects (a soft cap: dropped clones leave the count
-  after a garbage collection): `too many objects (100000); most are std/item`.
+  after a garbage collection): `too many objects (100000); most are lode/std/item`.
 - The master cannot be cloned after boot. Other errors are those of `load_object`.
 
 ```lua
-local p = clone_object("std/player")
+local p = clone_object("lode/std/player")
 ```
 
 ## `get_object(path)`
@@ -259,6 +259,53 @@ build a key from it. Works on a destructed object. Raises for a non-object.
 `true` if the lib has a program file for `path` (a regular file inside the lib
 root). It reveals nothing `load_object` would not. Use it to check exits.
 
+## `read_text(path)`
+
+Read a text file (`.txt` or `.md`) from the lib: help topics and screens
+(`doc/lib/texts.md`). Returns the contents as a string, or `nil, reason`
+where `reason` is `"not found"` (no such file, not a regular file, or a
+symlink out of the lib) or `"too big"` (over 64 KiB). It is read-only and
+confined to the lib directory, like `load_object`. Nothing is cached: each
+call reads the file, so an edit shows at once.
+
+- `path` is relative to the lib root, as for `load_object` (a leading `/` is
+  allowed), and must end in `.txt` or `.md`.
+- Errors: a path that does not end in `.txt` or `.md`, or is bad (`..`, an
+  empty element).
+- The text is the author's, so it is trusted as markup. Never build `path`
+  from player text without checking it first (`lode/util/texts.lua` does this
+  for you).
+
+```lua
+local text, why = read_text("game/screens/welcome.txt")
+```
+
+## `list_text(dir)`
+
+The names of the `.txt` and `.md` files directly in `dir` (a lib path with no
+trailing slash), with the extension, as a sorted array. A missing directory
+gives an empty array. Only regular files are listed. At most 1000 names come
+back. Errors: a bad `dir` (`..`, an empty element).
+
+```lua
+for _, name in ipairs(list_text("game/help/player")) do ... end
+-- "magic.md", ...
+```
+
+## `list_programs(dir)`
+
+The program names in `dir` (a lib path with no trailing slash): the regular
+`.lua` files directly in it, without the extension, as a sorted array. Each
+name joined to `dir` is a path `load_object` takes. A missing directory gives an
+empty array. Only regular files are listed, so a symlink out of the lib is
+skipped. At most 1000 names come back. Errors: a bad `dir` (`..`, an empty
+element). It reveals what `has_program` would, so it needs no hook.
+
+```lua
+for _, name in ipairs(list_programs("lode/cmds/players")) do ... end
+-- "drop", "get", "look", ...
+```
+
 ## `destruct(obj)`
 
 Destroy an object. Returns `true`, or `false` if `obj` is not a live object or is
@@ -276,10 +323,10 @@ already being destructed. Raises for the master, and when the master's
    are cleared and it becomes a tombstone.
 
 The wipe is immediate: after `destruct(self)` a method must not touch `self`.
-Reading or writing a field of a tombstone raises `destructed object std/item#41`,
-`tostring` gives `<destructed std/item#41>`, and `setmetatable` on it fails.
+Reading or writing a field of a tombstone raises `destructed object lode/std/item#41`,
+`tostring` gives `<destructed lode/std/item#41>`, and `setmetatable` on it fails.
 Callbacks that arrive for a destructed object (`restore_object`, `list_objects`,
-`hash_password`, `http_request`, `read_secret`, `call_out`) are dropped with a debug
+`hash_password`, `http_request`, `llm_complete`, `decide`, `read_secret`, `call_out`) are dropped with a debug
 log.
 
 ## `environment(obj)`
@@ -307,16 +354,16 @@ Nothing changes on failure; no applies run (the lib does vetoes and notices, see
 
 ## `object_path(obj)`
 
-Returns the program path the driver made `obj` from (`"std/player"`), or `nil` if
+Returns the program path the driver made `obj` from (`"lode/std/player"`), or `nil` if
 `obj` is not an object. It also works on a destructed object, for logs. The driver
-records it, so lib code cannot fake it. `std/persistent.lua` uses it to keep each
+records it, so lib code cannot fake it. `lode/std/persistent.lua` uses it to keep each
 program's saved state in its own key namespace.
 
 ## `object_maker(obj)`
 
-Returns the lib file (`"master.lua"`) whose code called `clone_object` or
+Returns the lib file (`"lode/master.lua"`) whose code called `clone_object` or
 `get_object` for `obj`, or `nil`. The driver records it, so lib code cannot fake it.
-`std/accounts.lua` serves records only when it was cloned by `master.lua`, so a
+`lode/daemons/accounts.lua` serves records only when it was cloned by `lode/master.lua`, so a
 builder who clones it gets nothing.
 
 ## `update(path)`
@@ -327,7 +374,7 @@ the new code at once. If the new file fails, the old code stays and the error is
 raised. Object fields survive. File-level locals do not.
 
 ```lua
-update("std/player")
+update("lode/std/player")
 ```
 
 ## `log(text)`
@@ -517,6 +564,103 @@ http_request({
 function Reporter:posted(res) if res.err then log("webhook: " .. res.err) end end
 ```
 
-## Planned
+## `llm_complete(request, obj, "method")`
 
-The `idp_*` family is specified in `accounts.md` (phase 2). It is not built yet.
+Ask a language model, off the game loop. Later, as its own apply, the driver calls
+`obj:method(result, err)`. **Off unless the operator set `-llm-config`**: then `err` is
+`"disabled"`. `request` has `model` (an alias), `messages`, `max_tokens`, `purpose`
+(required) and `user`. `result` is `{text, finish, usage = {prompt, completion}}`; `err` is
+`nil` or `"disabled"`, `"busy"`, `"budget"`, `"rate"`, `"timeout"`, `"too_large"`,
+`"bad_request"`, `"refused"` or `"unavailable"`. Full rules are in `llm.md`.
+
+- Errors raised at once: bad arguments (unknown field, no `purpose`, bad role), `obj` has
+  no `method`, or the call is made from inside a `valid_*` hook. Every policy refusal is
+  delivered through the callback instead.
+- **`result.text` is untrusted.** Pass it through `escape()` before `send`, and never use
+  it to decide a rule or a permission.
+
+```lua
+llm_complete({model = "chat", purpose = "npc-dialogue", user = name,
+  messages = {{role = "system", content = "You are a gruff innkeeper."},
+              {role = "user", content = line}}}, self, "answered")
+function Innkeeper:answered(res, err)
+  send(self.id, err and "He grunts.\n" or escape(res.text) .. "\n")
+end
+```
+
+## `decide(request, obj, "method")`
+
+Ask a fast decision model typed questions, off the game loop. Later, as its own apply, the
+driver calls `obj:method(result, err)`. **Off unless the operator added a `decide` section to
+the `-llm-config` file**: then `err` is `"disabled"`. `request` has `model` (an alias),
+`state`, `questions`, `purpose` (required), `user` and `local_only`. `result` is
+`{answers = {id = {value, probs | p | confidence}}, usage = {input}}`; `err` is `nil` or one
+of the codes of `llm_complete`, or `"not_local"`. Full rules are in `decide.md`.
+
+- Errors raised at once: bad arguments (unknown field, a bad question, no `purpose`), `obj`
+  has no `method`, or the call is made from inside a `valid_*` hook. Every policy refusal is
+  delivered through the callback instead.
+- **An answer is advice.** Never use it to decide a permission or a ban.
+
+```lua
+decide({model = "judge", purpose = "chat-check", state = line,
+  questions = {abuse = {type = "boolean"}}}, self, "checked")
+function Chat:checked(res, err)
+  if not err and res.answers.abuse.value then flag_for_a_human(self) end
+end
+```
+
+## `idp_providers()`
+
+Returns the identity providers the operator configured, as an array of `{name, kind}`
+with `kind` `"oidc"` or `"ldap"`. It holds no URL, client id or secret. **Empty unless the
+operator set `-idp-config`** (`driver/idp.md`). `local` is never listed: it is the lib's own.
+
+## `idp_begin(provider, id, obj, "method")`
+
+Start a device-code sign-in with the OIDC provider `provider` for connection `id`. Later,
+as its own apply, the driver calls `obj:method(info, err)`. `info` is
+`{url, code, expires_in, ticket}`: show the player `url` and `code`. `ticket` is an opaque
+string for `idp_wait`. On failure `info` is `nil` and `err` is `"denied"`, `"expired"`,
+`"timeout"` or `"unavailable"`. `id` ties the flow to a connection: the driver counts flows
+per address, and cancels the flow when the connection closes, so the method is then never
+called.
+
+- Needs the master's `valid_idp(caller, provider)` to return `true`. **No hook means no.**
+- Errors raised at once: bad arguments, `obj` has no `method`, no providers are configured,
+  unknown provider, a provider that is not OIDC, a connection that is gone, the call is made
+  from inside a `valid_*` hook, permission denied, or `"busy"` when a cap or queue is full
+  (all flows, flows per address, the job queue).
+- `url` and `code` are cleaned by the driver: `https` only, on a host of that provider,
+  no control characters.
+
+## `idp_wait(ticket, obj, "method")`
+
+Wait until the player finishes the sign-in that `ticket` names. Later `obj:method(claims, err)`
+runs. `claims` is `{issuer, subject, name}` after the driver checked signature, issuer,
+audience and expiry. `issuer` is the configured provider issuer, `subject` is at most 255
+printable bytes, `name` has control characters removed and is at most 64 bytes (still pass it
+through `escape()`). `err` is `"denied"` (the player refused, or the token did not verify),
+`"expired"`, `"timeout"` or `"unavailable"`. A ticket works once, only for the lib file that
+began the flow, and only until it expires. Errors raised at once: bad arguments, a ticket that
+is unknown, used, expired or owned by another file, `obj` has no `method`, or the call is made
+from inside a `valid_*` hook.
+
+## `idp_password(provider, id, username, password, obj, "method")`
+
+Check a username and password against the LDAP provider `provider` (a search, then a bind
+as the DN found; the driver never builds a DN from the username). Later
+`obj:method(claims, err)` runs, `claims` as for `idp_wait`. `username` is 1 to 64 bytes with no
+control characters; `password` is 1 to 1024 bytes with no NUL byte. An empty password is refused
+at once, because many directories treat it as an anonymous bind that succeeds. A wrong
+password and an unknown user are both `err = "denied"`; a directory that cannot be reached is
+`"unavailable"` and a slow one `"timeout"`. Same hook, caps and raised errors as `idp_begin`,
+and the provider must be LDAP. The password is not logged and not kept after the call.
+
+## `operator_result(text, ok)`
+
+Only in operator mode (`wheal ... operator ARG...`, `applies.md`): give the result of the
+`operator` apply and end the run. `text` is printed to standard output, `ok` (default `true`)
+picks exit code 0 or 1. In a normal run it raises `"not in operator mode"`.
+
+Read receipt: NPFDPM8Y

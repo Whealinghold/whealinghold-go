@@ -29,6 +29,11 @@ Run `just hooks` once per clone. It sets `core.hooksPath` to `.githooks`, so
 on purpose and rarely (for example a push that only moves a docs branch while
 the tools are broken), and say why in the pull request. CI runs the same checks.
 
+Codacy reviews every pull request through its GitHub app. A quality gate in
+Codacy sets what counts as a failure, and the "Codacy Static Code Analysis"
+status is a required check on `main`. The test job also sends the coverage
+profile to Codacy when the repository secret `CODACY_PROJECT_TOKEN` is set.
+
 ## Commits
 
 - Small, logical commits. Tests and laws pass before you commit.
@@ -41,3 +46,12 @@ the tools are broken), and say why in the pull request. CI runs the same checks.
 
 `doc/contracts/` is the source of truth; change the contract first, then the
 code. See `doc/README.md`.
+
+- Documents are markdown (`.md`). This includes the help topics in
+  `lib/*/help/`.
+- The longest line is 80 characters. Wrap prose at 80. A table row, a code
+  block or a URL that cannot be split may go over.
+- New and changed documents follow this. Older documents are wrapped when
+  someone next edits them. A test checks the shipped help files.
+
+Read receipt: VUNT5QU9
