@@ -70,8 +70,16 @@ local LIB_DIRS = {
   "game/std/", "game/cmds/", "game/config/", "game/master",
 }
 
--- Builder files get room { }, item { } and npc { } (lode/std/prelude.lua). The lib itself gets none.
+-- Command files in a role folder (lode/cmds/players/wave) get command { }, checked before the
+-- list above. The ancestor and the finder sitting directly in cmds/ do not.
+local function is_role_command(path)
+  return path:match("^[%w_]+/cmds/[%w_]+/[^/]+$") ~= nil
+end
+
+-- Builder files get room { }, item { }, npc { } and command { } (lode/std/prelude.lua). The lib
+-- itself gets none.
 function Master:prelude(path)
+  if is_role_command(path) then return load_object("lode/std/prelude").env(path) end
   for _, skip in ipairs(LIB_DIRS) do
     if path:sub(1, #skip) == skip then return nil end
   end
@@ -204,6 +212,8 @@ Master.valid_idp = function(_, caller, _) return caller == "lode/daemons/login.l
 
 -- `wheal operator ARG...` (doc/contracts/accounts.md): manage accounts with no players online.
 function Master:operator(args)
+  -- `check`: the check for a game (lode/util/lint.lua, `just check-game`); it needs no account.
+  if args[1] == "check" then return load_object("lode/util/lint").operator() end
   return self.accounts:operator(args)
 end
 

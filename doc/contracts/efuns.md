@@ -306,6 +306,20 @@ for _, name in ipairs(list_programs("lode/cmds/players")) do ... end
 -- "drop", "get", "look", ...
 ```
 
+## `list_dirs(dir)`
+
+The names of the directories directly in `dir` (a lib path with no trailing
+slash), as a sorted array. A missing directory gives an empty array. Only real
+directories are listed, so a symlink out of the lib is skipped. At most 1000
+names come back. Errors: a bad `dir` (`..`, an empty element). The check for a
+game (`lode/util/lint.lua`) uses it to find every area. It reveals what
+`list_programs` would, so it needs no hook.
+
+```lua
+for _, name in ipairs(list_dirs("game/domains")) do ... end
+-- "town", "harbour", ...
+```
+
 ## `destruct(obj)`
 
 Destroy an object. Returns `true`, or `false` if `obj` is not a live object or is

@@ -3,6 +3,8 @@
 You describe rooms, items and NPCs in files under `game/domains/<area>/`.
 Players see the topics under `help` too. These are for builders.
 
+- `help first-hour`: build a small game in an hour.
+- `help check`: find the mistakes in your game (`just check-game`).
 - `help rooms`, `help items`, `help npcs`: what to write in each file.
 - `help exits`: how exits and paths work.
 - `help errors`: what the error messages mean, and how to reload.

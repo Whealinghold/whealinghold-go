@@ -239,7 +239,7 @@ func (r *Runtime) exec(k string) (*lua.LTable, error) {
 		r.L.SetFEnv(fn, env)
 	}
 	if err := r.L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}); err != nil {
-		return nil, err
+		return nil, r.hintConstructor(err, env)
 	}
 	ret := r.L.Get(-1)
 	r.L.Pop(1)

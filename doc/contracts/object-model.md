@@ -359,15 +359,20 @@ L11. **Persistence rules 1 to 8 above are lib policy**, implemented in `lode/dae
     `lode/std/player.lua`. Item hooks: `save_state()` returns plain data, `load_state(t)` restores
     it. Room path must match `[a-z0-9_/-]` and fit 110 bytes, or the room is not persistent and
     the problem is logged at creation.
-L12. **Prelude** (`lode/std/prelude.lua`): `room`, `item`, `npc` constructors. Each validates against
+L12. **Prelude** (`lode/std/prelude.lua`): `room`, `item`, `npc`, `area` and `command`
+    constructors (`command` only in a command file in a role folder, see `lib/commands.md`). Each validates against
     `lode/std/schema.lua`, then returns a class table that inherits the std class and carries the
     checked fields as class data. Unknown fields raise with a "did you mean" suggestion (edit
     distance 2). Functions are allowed only in whitelisted hook fields (`on_enter`, `on_leave`,
     `on_reset`, `on_get`, `on_drop`, `on_greet`, `on_tick`), anything else raises, so data stays
     data. Message form: `game/domains/town/square.lua: room.exits.north: expected a room path or
     {to = ...}, got number`. Use `error(msg, 2)` so Lua's own position is the builder's call line.
-    A typo such as `romm {` is explained by matching `attempt to call global 'romm'` against
-    prelude names in `lib_error`.
+    A typo such as `romm {` is explained by the driver: a builder file that fails with
+    `attempt to call a non-function object` gets "(did you mean 'room'?)" when a name called
+    on that line is near a constructor the prelude gave it (edit distance 2). A field in a
+    schema's `unused` table is accepted but never used by the lib: the constructor logs
+    `<file>.lua: warning: <sentence>` once for each load and keeps it in
+    `Prelude.warnings[path]` for `lode/util/lint.lua`.
 L13. **`call_out` for the reset and the flush.** Cancelled by destruct for free.
 L14. **Reload:** `update` keeps identity. Definitions are class data, so no migration. `lode/daemons/world`
     offers `reset_room(path)`: move players out, destruct, `get_object`. A migration of instances

@@ -11,7 +11,8 @@ call them with no `require`. They run on the game loop and never block.
   `update`, `inherit`, `load_object`.
 - **Saving:** `save_object`, `restore_object`, `list_objects`.
 - **Time:** `call_out`, `remove_call_out`, `remove_call_outs`, `time`.
-- **Text files:** `read_text`, `list_text`.
+- **Text files and folders:** `read_text`, `list_text`, `list_programs`,
+  `list_dirs`.
 - **Services, off unless the operator turns them on:** `http_request`,
   `llm_complete`, `decide`, `idp_*`.
 - **Other:** `log`, `json_decode`, `digest`, `random_secret`, `metric_*`.

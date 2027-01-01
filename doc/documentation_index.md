@@ -1,6 +1,6 @@
 # Documentation index
 
-Every document under `doc/`, with what it holds and when to read it. Paths are relative to `doc/`.
+Every document under `doc/` (the root `README.md` is the front door), with what it holds and when to read it. Paths are relative to `doc/`.
 For the folder layout and the Wheal/Lode names, see `README.md`.
 
 | Filename | Summary | Questions it answers, and when to read it |
@@ -49,6 +49,8 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [driver/laws.md](driver/laws.md) | Laws (lexlegis): rules checked over random call sequences. | How do I write a law? What does a pass mean? Read when you test the loop, store or protection code. |
 | **Lib (lib/): how the standard lib is built and used** | | |
 | [lib/conventions.md](lib/conventions.md) | Lib rules: programs, inheritance, state, paths, what `std` may and may not own, output, the accessibility checklist, bug reports. | How do I write lib code? What belongs in `std`? Read before you write or review lib code. |
+| [lib/first-hour.md](lib/first-hour.md) | Built. A tutorial for a new author: start the server, add rooms, an item, an NPC and a command, change a setting, check the game. A test plays it. | How do I make my first game? What is possible? Read first, when you start a game on Lode. |
+| [lib/lint.md](lib/lint.md) | Built. `just check-game`: what the game check loads and reports, and the small registry other systems use to add their own checks. | How do I find the mistakes in my game? How does a system add a linter? Read when you check a game or add a system with settings. |
 | [lib/layout.md](lib/layout.md) | The `lode/` (shipped) and `game/` (yours) split, how a game extends Lode, and how to upgrade. | Where does my game code go? How do I change a setting or add a command without editing Lode? Read before you start a game on Lode. |
 | [lib/traits.md](lib/traits.md) | Traits (`uses`) versus `inherit`, and the `lode/std/persistent` trait. | How do I share behaviour? How do I save an object's state? Read when you add a class or saved state. |
 | [lib/objects.md](lib/objects.md) | Builder guide to rooms, items and NPCs in the `room { ... }` style. | How do I make a room, item or NPC? Read when you build an area. |

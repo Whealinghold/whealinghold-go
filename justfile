@@ -51,6 +51,14 @@ hooks:
 lua-check:
     go test -count=1 -run 'TestLuaCheck|TestEfunStubs' ./driver/internal/vm/luart
 
+# Check your game: load every room, item, NPC, area, setting and command of lib/game (lib/lode/examples while it is empty) and list each problem. Exits 1 when there are any (capped CPU and RAM)
+check-game:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    scripts/capped go run ./driver/cmd/wheal -db "sqlite:$tmp/check.db" operator check
+
 # New random read-receipt tokens in every doc listed in AGENTS.md
 receipts-regen:
     scripts/receipts.sh regen
