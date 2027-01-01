@@ -49,6 +49,16 @@ Rules:
 - Never weaken `.golangci.yml`. Every `//nolint` names the linter and gives a reason.
 - `doc/contracts/` is the source of truth. Change the contract first, then the code.
 - Reports (findings, audits, summaries) go in chat, not in repo files.
+- Never run a heavy command bare. The full `luart` tests, `go test -race ./...`,
+  `just laws`, `just lint` and any mutation run can take every CPU core and all
+  the RAM, and they have crashed the developer's machine. Run one at a time
+  under a kernel cap with `scripts/capped <command>` (4 CPUs, 16G of RAM, no
+  swap, and a lock so two never run at once; it skips itself when already
+  capped).
+  A prompt that says "use fewer cores" is not a cap. Narrow with `-run` while
+  you work, run the whole `luart` package once at the end, never in the
+  background, and never from several agents or subagents at the same time.
+  Run `gomu` only in a capped Docker container.
 
 ## Commands
 
