@@ -8,6 +8,10 @@
 local Schema = load_object("lode/std/schema")
 local Prelude = {}
 
+-- Warnings for the files loaded so far: path -> { sentence, ... }. A file's entry is made again each
+-- time it loads, so a fixed file has none. lode/util/lint.lua reads it for `just check-game`.
+Prelude.warnings = {}
+
 local Species = load_object("lode/util/species")
 local Covers = load_object("lode/util/covers")
 local suggest = load_object("lode/util/suggest").hint
@@ -149,7 +153,13 @@ local function build(kind, dir, spec)
   for f, t in pairs(def.fields) do
     if t:sub(-1) == "!" and class[def.keep and def.keep[f] or f] == nil then error(kind .. "." .. f .. ": required", 0) end
   end
-  return setmetatable(class, { __index = load_object(def.base) })
+  -- Something the builder layer accepts but the lib never uses: say so, once, in plain words.
+  local warns = {}
+  for f, why in pairs(def.unused or {}) do
+    if spec[f] ~= nil then warns[#warns + 1] = kind .. "." .. f .. ": " .. why end
+  end
+  table.sort(warns)
+  return setmetatable(class, { __index = load_object(def.base) }), warns
 end
 
 -- species { ... } for game/species files: checks the shape and returns the table. Bases are
@@ -169,9 +179,11 @@ function Prelude.env(path)
   for kind, def in pairs(Schema) do
     if type(def) == "table" and def.base then -- (the driver adds an __index field to the file's table)
     env[kind] = function(spec)
-      local ok, res = pcall(build, kind, dir, spec)
+      local ok, res, warns = pcall(build, kind, dir, spec)
       -- Lua's own position would point at a tail call, so the message names the file itself.
       if not ok then error(path .. ".lua: " .. res, 0) end
+      Prelude.warnings[path] = #warns > 0 and warns or nil
+      for _, w in ipairs(warns) do log(path .. ".lua: warning: " .. w) end
       return res
     end
     end

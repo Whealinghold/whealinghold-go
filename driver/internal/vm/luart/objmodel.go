@@ -491,4 +491,20 @@ func (r *Runtime) registerFileEfuns(efuns map[string]lua.LGFunction) {
 		ls.Push(out)
 		return 1
 	}
+	// list_dirs(dir): the directories directly in dir.
+	efuns["list_dirs"] = func(ls *lua.LState) int {
+		dir := strings.TrimPrefix(ls.CheckString(1), "/")
+		if !fs.ValidPath(dir) {
+			ls.RaiseError("list_dirs: bad path %q", dir)
+		}
+		out := ls.NewTable()
+		ents, _ := fs.ReadDir(r.root.FS(), dir) // a missing directory is an empty list
+		for _, e := range ents {
+			if e.IsDir() && out.Len() < maxTextNames {
+				out.Append(lua.LString(e.Name()))
+			}
+		}
+		ls.Push(out)
+		return 1
+	}
 }

@@ -21,4 +21,5 @@ return npc {
 - NPCs are not saved. They are made again from the file at each reset.
 - Put the file in a room's `spawn` list to place it.
 - `species` gives an NPC a body and tags (`help species`).
-- Ambient chatter and `on_tick` are not built yet.
+- Ambient chatter and `on_tick` are not built yet. `on_tick` is accepted, but
+  nothing calls it, so the file gets a warning when it loads.

@@ -26,6 +26,8 @@ doc/
     idp.md               external identity (OIDC, LDAP) and the operator command: config, limits, flags
     http.md              the outbound http_request efun: policy, secrets, limits, flags
   lib/                   how the mudlib is organised
+    first-hour.md        tutorial: your first game in an hour (built)
+    lint.md              `just check-game` and the linter registry (built)
     layout.md            lode/ (shipped) and game/ (yours): where code goes, how to extend, how to upgrade
     conventions.md       naming, directory structure, coding style
     domains.md           domain and wizard structure

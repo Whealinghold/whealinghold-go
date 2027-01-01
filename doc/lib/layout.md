@@ -48,6 +48,34 @@ Start the driver with `-master game/master` (the default) and `-lib-dir lib`.
 | Change behaviour of a class | A file in `game/std/` that inherits the Lode class (`inherit("lode/std/room")`) and overrides what it needs. Call the parent for the rest. |
 | Hook the master | Define the method on `Game` and call `Base.method(self, ...)` when you still want the shipped one. |
 
+### Big settings: merge by id
+
+Some settings are a table of entries keyed by id, such as a list of measures
+or gods. A daemon that reads one asks `Config.get(name, { by_id = { "key" } })`
+(`lode/util/config.lua`). Then your file changes one entry and leaves the
+rest as shipped:
+
+```lua
+-- game/config/<name>.lua
+return { things = {
+  axe = { weight = 6 },     -- changes one field of the shipped "axe"
+  saw = false,              -- removes the shipped "saw"
+  awl = { weight = 1 },     -- adds a new entry
+} }
+```
+
+- An id only in your file is added.
+- An id in both is merged one level down: each field you give replaces the
+  shipped field, and the other fields stay. A table inside an entry replaces
+  the shipped table as a whole.
+- An id set to `false` removes the shipped entry.
+- Every other key in the file keeps the rule above: your value replaces the
+  shipped one.
+- A key named in `by_id` that is not a table is an error that names the key.
+
+`Config.merge_by_id(base, over)` does the same for any two tables. It does
+not change its arguments. `Config.get` with no second argument is unchanged.
+
 A *code* file under `game/` never replaces a file under `lode/` (help and
 screens are text and do replace by name, see `texts.md`), and you cannot add a
 verb or slash command with the name of a shipped one. That is deliberate: it

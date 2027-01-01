@@ -20,6 +20,11 @@ dev cert. Connect with `telnet localhost 4000`.
 - `just test-postgres`: the store tests and laws against a throwaway Postgres in
   Docker (capped CPU and memory). Needs Docker.
 - `just vuln`: govulncheck.
+- Heavy commands (the full `luart` tests, `go test -race ./...`, any
+  mutation run) can take every core and all the RAM. Run them one at
+  a time as `scripts/capped <command>`, which holds a kernel cap of 4 CPUs and
+  16G (`WHEAL_CPUS`, `WHEAL_MEM`) and a lock.
+  `WHEAL_CAP=off` turns it off, for CI.
 
 ## Git hooks
 
