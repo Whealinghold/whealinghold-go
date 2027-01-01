@@ -34,7 +34,7 @@ func init() {
 
 type TimeFeatureLaw struct{ tfLaw }
 
-func (l *TimeFeatureLaw) Runs() int       { return 9 }
+func (l *TimeFeatureLaw) Runs() int       { return 30 } // the rare asks (an hour-level far clock) need many runs
 func (l *TimeFeatureLaw) MaxActions() int { return 40 }
 
 func (l *TimeFeatureLaw) Given() error {
