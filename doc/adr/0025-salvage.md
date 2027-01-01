@@ -106,9 +106,9 @@ and not a habit.
   ..."). One short sentence. No countdown.
 - The preview warns on a valuable item: a high grade, a set piece, an item
   with sockets in use (ADR 0026), or anything a game tags `valuable`: "This
-  sword has a gem set in it. Salvaging destroys the sword. The gem is
-  returned." (Gems and other **socketed** things always come back whole, see
-  ADR 0026.)
+  sword has 1 fitted thing in it. Salvaging destroys the sword. The fitted
+  thing is returned." (Socketed things always come back whole, see
+  ADR 0026. The game's `texts` name them, so a cyberpunk game says "chip".)
 - A bulk form, `salvage all <kind>`, asks once for the whole list and names
   the count and the total. It never skips the preview. It is the game's to
   turn on with `salvage.bulk = true`, default off.

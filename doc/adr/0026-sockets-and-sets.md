@@ -7,8 +7,9 @@ Status: proposed. Nothing is built. Owner: Andy.
 The owner decided that **sockets and sets must be supported**. Both are
 common in RPGs:
 
-- A **socket** is a slot in an item that holds another item (a gem, a rune, a
-  chip, a module). Some games let a player put one in and take it out.
+- A **socket** is a slot in an item that holds another item: a gem or a rune in
+  fantasy, a chip or a module in science fiction, a cyberware mod in
+  cyberpunk. Some games let a player put one in and take it out.
 - A **set** is a group of items. Wearing several of them gives a bonus that
   the pieces do not give alone.
 - Some games also let a player **enchant** or **reroll** an item. That is
@@ -36,7 +37,8 @@ cyberware mods. All are the same mechanism.
 An item file may set `sockets`, a list of **socket kinds**, one entry per
 socket:
 
-    sockets = { "gem", "gem", "rune" }
+    sockets = { "chip", "chip", "module" }      -- cyberpunk
+    sockets = { "gem", "gem", "rune" }         -- fantasy
 
 - A **socket kind** is an opaque word. It matches `^[a-z][a-z0-9_]{0,31}$`.
   Lode ships none. The game names them.
@@ -62,7 +64,7 @@ socket:
 
 ### What a socketed thing does
 
-Lode does not decide what a gem does. A socketed thing **adds to the
+Lode does not decide what a fitted thing does. A socketed thing **adds to the
 pipeline** through the same hooks as any item (ADR 0020). The item's own
 `hooks` run, and so do the hooks of each socketed thing, in socket order.
 
@@ -118,9 +120,10 @@ A **set** is one file, `game/sets/<id>.lua`, in the style of `room { }`
 
 ### Sockets and sets together
 
-- A gem in a socket **does not** count as a set piece unless its file sets
-  `set` too. Then it counts as a piece of the set while its carrier is worn.
-  This is allowed and is the game's choice, and a lint notes it.
+- A fitted thing (gem, chip, module) **does not** count as a set piece
+  unless its file sets `set` too. Then it counts as a piece of the set
+  while its carrier is worn. This is allowed and is the game's choice, and a
+  lint notes it.
 - A set piece that is also salvaged (ADR 0025) gives a **warning** in the
   preview (ADR 0025), since it may end a set bonus.
 
@@ -143,14 +146,15 @@ report: a `sockets` kind that no item fits; an item with `socket` for a kind
 that no item has a socket for; a set with a piece that does not exist; a set
 with a bonus at `k` greater than its pieces; a set whose two pieces are the
 same class; a set bonus with no hook file; an item with both `stack` and
-`sockets` (ADR 0023); and a gem that names a set.
+`sockets` (ADR 0023); and a fitted thing that names a set.
 
 ### The optional kit
 
 `lode/kits/fantasy/` ships sample socket kinds (`gem`, `rune`) and one sample
 set, so an author can read a working one. A game opts in with `kit =
-"fantasy"`. A science-fiction game writes `module` and `chip`, and Lode does
-not care.
+"fantasy"`. A cyberpunk game writes `chip` and `mod`, a science-fiction game
+`module`, and Lode does not care. Lode's own code, help text and messages say
+"fitted" and "socket", never "gem": the word comes from the game's `texts`.
 
 ## Consequences
 
@@ -175,8 +179,9 @@ not care.
 
 - **Enchanting and rerolling** an item (ADR 0021 names grades; affixes are
   not modelled). It needs its own ADR.
-- **Gem cutting and upgrading** (combine three of a kind to make a better
-  one). A recipe (ADR 0024) can do it with `item` inputs.
+- **Upgrading a fitted thing** (combine three of a kind to make a better
+  one, cut a gem, flash a chip). A recipe (ADR 0024) can do it with `item`
+  inputs.
 - **Set bonuses across a party.** A bonus that depends on who else is
   present is the game's. A hook can read the room.
 - **Socket limits by level,** and sockets that a player adds to an item.
