@@ -70,6 +70,9 @@ jobs:
         with:
           project-token: ${{ env.CODACY_PROJECT_TOKEN }}
           coverage-reports: coverage.out
+          # Without this the reporter guessed LCOV for a Go profile, found no data and failed.
+          force-coverage-parser: go
+          language: Go
 
   build:
     runs-on: ubuntu-latest
