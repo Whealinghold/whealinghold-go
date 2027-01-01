@@ -3,6 +3,8 @@
 You describe rooms, items and NPCs in files under `game/domains/<area>/`.
 Players see the topics under `help` too. These are for builders.
 
+- `help first-hour`: build a small game in an hour.
+- `help check`: find the mistakes in your game (`just check-game`).
 - `help rooms`, `help items`, `help npcs`: what to write in each file.
 - `help exits`: how exits and paths work.
 - `help errors`: what the error messages mean, and how to reload.
@@ -10,7 +12,8 @@ Players see the topics under `help` too. These are for builders.
 - `help slots`: make armour and clothes that cover parts of the body.
 - `help areas`: say what an area is: its world, owner and clock.
 - `help calendar`: set up one calendar or many, and how exact the time is.
-- `help encounters`: a player's pace, and a fighter whose player is gone.
+- `help encounters`: a player's pace, round reports, and a fighter whose
+  player is gone.
 - `help rules`: limits and traps to know about.
 - `help saving`: what is saved, and how to save your own state.
 - `help commands`: add a command for a role, one file each.

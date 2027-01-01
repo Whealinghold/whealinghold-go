@@ -26,9 +26,10 @@ function Player:name() return nameof(self) end
 function Player:short() return nameof(self) end
 function Player:long() return escape(nameof(self)) .. " is here." end
 
-function Player:tell(text) send(self.id, text) end
+-- A link-dead player (kept by the master in a fight) has no connection: say nothing.
+function Player:tell(text) if not self.linkdead then send(self.id, text) end end
 -- Long text: wrapped to the client's width, and only the half of {visual}/{reader} it shows.
-function Player:show(text) send(self.id, Text.wrap_for(self.id, text)) end
+function Player:show(text) if not self.linkdead then send(self.id, Text.wrap_for(self.id, text)) end end
 
 -- For bug reports: where the player is (two strings).
 function Player:location()

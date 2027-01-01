@@ -146,6 +146,11 @@ function list_text(dir) end
 ---@return string[]
 function list_programs(dir) end
 
+---The names of the directories directly in `dir`, sorted. A missing directory gives `{}`.
+---@param dir string
+---@return string[]
+function list_dirs(dir) end
+
 ---Destroy an object: runs `remove()`, moves its contents out, then wipes it.
 ---@param obj Obj
 ---@return boolean

@@ -1,4 +1,5 @@
--- The starting room. Written with the builder prelude (doc/lib/objects.md).
+-- The starting room. Written with the builder prelude (doc/lib/objects.md). This folder is a small
+-- complete game: two rooms, an item and an NPC. doc/lib/first-hour.md builds one of your own.
 return room {
   name  = "Town Square",
   desc  = "A cobbled square. A {cyan}fountain{/} bubbles in the middle, and a worn road leads off to the north.",

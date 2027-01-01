@@ -26,6 +26,8 @@ doc/
     idp.md               external identity (OIDC, LDAP) and the operator command: config, limits, flags
     http.md              the outbound http_request efun: policy, secrets, limits, flags
   lib/                   how the mudlib is organised
+    first-hour.md        tutorial: your first game in an hour (built)
+    lint.md              `just check-game` and the linter registry (built)
     layout.md            lode/ (shipped) and game/ (yours): where code goes, how to extend, how to upgrade
     conventions.md       naming, directory structure, coding style
     domains.md           domain and wizard structure
@@ -43,7 +45,8 @@ doc/
     commands.md          commands by role, one file each, the ancestor class
     areas.md             `area.lua`: what an area is, its world and clock (built)
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
-    encounter.md         the encounter clock: the saved pace and a fighter whose player is gone (built)
+    encounter.md         the encounter clock: the saved pace, /pace and link dead (built)
+    report.md            round reports: the word budget, order, cuts, wrapping and the reader kit (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)
@@ -66,6 +69,8 @@ doc/
     0015-player-stats.md        player stats and achievements as a lib daemon (proposed)
     0016-timed-actions.md       spells and skills that take ticks, in std (proposed)
     0017-pulses-and-item-heartbeats.md  regen ticks, item heartbeats, gear contributions (proposed)
+    0018-reputation.md          reputation measures, places and titles as a lib daemon (proposed)
+    0019-religion.md            pantheons, gods, favor, rites and clergy ranks as a lib daemon (proposed)
 ```
 
 ## Rules

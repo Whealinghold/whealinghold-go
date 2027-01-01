@@ -11,7 +11,23 @@
 -- master, doc/lib/prefs.md), unless pace(f) is overridden. A fighter whose link is dead (present(f)
 -- answers false) holds position, stops counting toward the pace floor, and drops out after a few
 -- missed rounds (R60, and "Leaving or disconnecting" in U3).
+-- The round report (doc/lib/report.md, U8): act calls self:event{...} for what happened, and at the end of each
+-- round, before on_round, report(n) sends every fighter one report. A round with no events says "No actions."
+-- Ending: finish() on a fight that is not running frees its fighters and tells nobody (R98); a round
+-- that breaks ends the fight with "error" through a guard call_out (R99). calm_rounds under 1 counts as 1 (R97).
 local Prefs = load_object("lode/util/prefs")
+local Report = load_object("lode/util/report")
+local Text = load_object("lode/util/text")
+
+-- One notice line to a fighter: a player gets it wrapped to their window (R71), the same as a report.
+-- A line is still sent at once and whole: the word budget never touches it (R88).
+local function say(f, text)
+  if f.is_player and f.id ~= nil then
+    local ok, w = pcall(Text.wrap_for, f.id, text)
+    if ok and type(w) == "string" then text = w end
+  end
+  f:tell(text)
+end
 local Enc = {}
 
 -- Metrics (doc/lib/encounter.md, "Metrics"). Labels come from fixed sets, never a name.
@@ -37,7 +53,7 @@ end
 
 -- Hooks. A game overrides these.
 function Enc:length(speed) return speed == "fast" and 2 or 6 end -- seconds per round
-function Enc:calm_rounds() return 3 end -- rounds without melee before the fight slows
+function Enc:calm_rounds() return 3 end -- rounds without melee before the fight slows (under 1 counts as 1, R97)
 function Enc:pace_cap() return 20 end -- the longest pace anyone may ask for (R28)
 function Enc:in_melee(f) return false end
 -- Seconds this fighter's player wants a round to last at least: the player's saved pace, or nil.
@@ -54,9 +70,16 @@ function Enc:act(f, action) end -- the game resolves one fighter's action
 function Enc:on_join(f) end
 -- f may not join: it is in another fight (R55). The player is told, in plain words.
 function Enc:on_refused(f, other)
-  if objectp(f) and f.tell then f:tell("You are already in a fight.\n") end
+  if objectp(f) and f.tell then say(f, "You are already in a fight.\n") end
 end
 function Enc:on_round(n) end
+-- Send the round's report, one message to each fighter (R63). A game may override it. Presence and other
+-- notice lines are not part of it: they are sent at once, whole (R88).
+function Enc:report(n)
+  local r = self.rep or Report.new{ round = n, secs = self.secs or 0 }
+  r.round, r.secs = n, self.secs or 0 -- events from on_round or a join were filed under the round before
+  for _, f in ipairs(self.fighters) do r:send(f) end
+end
 -- Nobody is named: the others hear one short line each time (no timers, no countdown).
 function Enc:on_absent(f) self:tell_others(f, "A fighter has gone quiet.\n") end
 function Enc:on_back(f) self:tell_others(f, "A fighter is back.\n") end
@@ -75,18 +98,24 @@ end
 
 function Enc:tell_all(text)
   for _, f in ipairs(self.fighters) do
-    if objectp(f) and f.tell then f:tell(text) end
+    if objectp(f) and f.tell then say(f, text) end
   end
 end
 
 function Enc:tell_others(who, text)
   for _, f in ipairs(self.fighters) do
-    if f ~= who and objectp(f) and f.tell then f:tell(text) end
+    if f ~= who and objectp(f) and f.tell then say(f, text) end
   end
 end
 
+-- Something happened this round. e is what Report:add takes (doc/lib/report.md); a bad one raises.
+function Enc:event(e)
+  self.rep = self.rep or Report.new{ round = self.round + 1, secs = self.secs or 0 }
+  self.rep:add(e)
+end
+
 -- Set a player's pace (whole seconds, 0 for none, up to the PRD cap of 20). true and a message, or
--- false and why. A fight picks it up with its next round (R62). No command uses it yet.
+-- false and why. A fight picks it up with its next round (R62).
 function Enc.set_pace(f, secs)
   if not (objectp(f) and f.is_player) then return false, "Only players have a pace." end
   if type(secs) ~= "number" then return false, "Use a whole number from 0 to 20." end
@@ -183,7 +212,7 @@ function Enc:start()
   count("encounter_started")
   self.speed = self.mode == "fast" and "fast" or "slow"
   self.round, self.quiet, self.floor = 0, 0, 0 -- a fight that ended can start again
-  self.pending, self.fresh, self.missed = {}, {}, {}
+  self.pending, self.fresh, self.missed, self.rep = {}, {}, {}, nil
   local gen = self.gen
   self:refloor()
   if self.running and self.gen == gen then self:schedule() end
@@ -194,12 +223,25 @@ end
 -- It drops a timer still pending, so a round called by hand on a running fight keeps one timer.
 function Enc:arm()
   if self.timer then remove_call_out(self.timer) end
-  self.timer = call_out(self, "resolve", math.max(1, self:round_len(self.speed)))
+  self.secs = math.max(1, self:round_len(self.speed)) -- kept for the report's word budget: no second call of the hooks
+  self.timer = call_out(self, "resolve", self.secs)
 end
 function Enc:schedule() try(self, "arm") end
 
+-- An ended fight holds nobody (R55).
+function Enc:release_all()
+  local reg = registry()
+  for _, f in ipairs(self.fighters) do
+    if reg then reg:release(f, self) end
+  end
+  self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {}
+end
+
 function Enc:finish(reason)
-  if not self.running then return end
+  if not self.running then -- never started, or over: let the fighters go, silently (R98)
+    self:release_all()
+    return
+  end
   self.running = false
   self.gen = self.gen + 1
   if self.timer then remove_call_out(self.timer) end
@@ -212,20 +254,30 @@ function Enc:finish(reason)
     count("encounter_hook_errors", "on_end")
   end
   if self.running then return end -- on_end started the fight again: it keeps its fighters
-  local reg = registry()
-  for _, f in ipairs(self.fighters) do
-    if reg then reg:release(f, self) end
-  end
-  self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {} -- an ended fight holds nobody (R55)
+  self:release_all()
 end
 
 -- The round's time is up: everyone acts, once. The hooks may add, remove, choose or end the
 -- fight, so each loop walks a copy, and every step checks the fight is still the same one.
+-- A guard call_out stands behind the round. If play dies (the apply time limit, or an error outside
+-- try) nothing below runs, the guard stays pending and ends the fight (R99). pcall cannot do this:
+-- a time limit is not caught by it.
 function Enc:resolve()
   if not self.running then return end
   self.resolving = true
+  local guard = call_out(self, "broke", 0)
   self:play()
+  remove_call_out(guard)
   self.resolving = false
+end
+
+-- The guard of a round that did not come back (R99). A round that did is not in progress: no-op.
+function Enc:broke()
+  if not self.resolving then return end
+  self.resolving = false
+  log("encounter round failed in " .. object_name(self))
+  count("encounter_hook_errors", "round")
+  self:finish("error")
 end
 
 function Enc:play()
@@ -283,6 +335,9 @@ function Enc:play()
   end
   self.pending, self.fresh = {}, {}
   self.round = self.round + 1
+  try(self, "report", self.round)
+  self.rep = nil
+  if self.gen ~= gen then return end
   try(self, "on_round", self.round)
   if self.gen ~= gen then return end
   local melee = false
@@ -299,7 +354,7 @@ function Enc:play()
     elseif from == "fast" then
       local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
       if self.gen ~= gen then return end
-      if type(calm) == "number" and self.quiet >= calm then to = "slow" end
+      if type(calm) == "number" and self.quiet >= math.max(1, calm) then to = "slow" end -- R97
     end
     if to then
       self.speed = to

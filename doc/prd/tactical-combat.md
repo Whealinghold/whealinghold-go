@@ -229,7 +229,11 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   seconds from 0 to 20. 0 means no pace, and it is the default. Anything
   else is refused with a short reason: a fraction, a string, a number out of
   range. Only players have a pace, and the game's cap (R60) can cut it
-  further. **[assumption]**
+  further. The limit of 20 is one setting for the whole game. It does not
+  follow the game's cap: the cap cuts a pace for one fight, and the limit is
+  checked when a player sets it, with no fight in sight. A game that wants a
+  longer pace changes both, and a number that is spoken badly stays the
+  game's choice (R100). **[assumption]**
 - R85. A pace that a game's own rule gives is taken as it is when it is a
   number of 1 second or more. Anything else (nothing, a string, a truth
   value, a table, a number under 1) is no pace, and a string that holds a
@@ -249,7 +253,8 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   goes quiet ("A fighter has gone quiet."), when it is back ("A fighter is
   back.") and when it drops out ("A fighter has left the fight."). The lines
   name nobody, carry no time or count (R65, R69), and go to the others, not
-  to the fighter. **[assumption]**
+  to the fighter. Each line is sent at once as its own message, outside the
+  round report, and the word budget never cuts it. **[decided]**
 - R89. When a fighter is removed or destroyed by a rule during its own turn,
   for example from the hook that asks for its action or from the hook that
   tells it is back, its turn ends at once: its action does not happen, and
@@ -263,7 +268,8 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   as the next whole second. A length that is not a number ends the fight as
   a failing rule does (S17). A cap that is not a number is noticed only when a
   pace has to be cut to it, and then ends the fight the same way. A cap of 0
-  or less gives no floor. **[assumption]**
+  or less gives no floor. The number of quiet rounds before a fast fight
+  slows counts as 1 when the game gives less than 1 (R97). **[assumption]**
 - R92. A mode other than the three of R32 (or no mode set on purpose) runs
   as always slow and never changes speed. Only a mode never set at all
   defaults to two-speed (S22). **[assumption]**
@@ -281,6 +287,44 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   when the game is told (R31, R61). **[assumption]**
 - R96. A rule of the game that fails leaves one line in the log that names
   the rule and the encounter, so an author can find it (S17). **[assumption]**
+- R97. The number of rounds without melee before a fast fight slows is at
+  least 1. A game that gives 0, a fraction under 1 or a negative number gets
+  1: the fight slows after the first round with no melee, and a round with
+  melee keeps it fast. It never flips every round, so nobody hears "The
+  fight quickens." and "The fight slows." again and again. A game that wants
+  a fight that never slows uses the mode "fast" (R32) or answers with
+  something that is not a number (S84). **[assumption]**
+- R98. Ending a fight that is not running frees the fighters it holds, and
+  says nothing: there is no "The fight is over.", no reason is counted and the
+  fight is not marked as ended. No fight began, or it ended before, so there
+  is nothing to tell a listener. A join rule that fails while the fight is
+  not running does the same, and the answer of add is "ended" (R94). No timer
+  ends a fight by itself (R65), so this is the way out for a fight that was
+  filled and never started (S85). **[assumption]**
+- R99. A round that itself breaks, for example on the apply time limit or on
+  an error outside the rules that the clock guards, ends the fight with the
+  reason "error" (R93). The fighters are freed, they hear "The fight is
+  over." once, and the log has one line that names the encounter (R96). The
+  clock does not try the next round: a round that ran out of time would run
+  out of time again and stall the game. It never stops with the fighters
+  locked in (S86). **[assumption]**
+- R100. A game that wants a pace above 20 defines the `pace` setting again
+  with a larger limit and answers the same number from its cap (R84). The
+  limit and the cap of the shipped defaults agree (S87). **[assumption]**
+- R101. A player reads and sets the pace with the slash command `/pace`
+  (names: Q18). `/pace` says the player's pace and, in a fight, the
+  shortest round of that fight. `/pace 8` sets it, `/pace off` (or `none`
+  or 0) clears it. A number out of range, a fraction or anything else is
+  refused with one line that shows the forms, and nothing is stored (R84).
+  In a fight, setting it also says that it takes effect from the next round
+  (R62). The words name nobody and carry no countdown (R65). **[assumption]**
+- R102. A player whose connection drops (or who quits) while in a fight
+  keeps the character, marked gone (R86). It stays in the fight, and a new
+  login of that name takes the same character back, with no second object
+  (S89). It is let go when its fight no longer holds it, or after
+  `linkdead_seconds` (default 120, 0 for never kept). A character not in a
+  fight is not kept. A take-over by a second connection never keeps the old
+  object. **[assumption]**
 
 **Opting in**
 
@@ -348,8 +392,8 @@ report something a listener can take in and act on.
 
 - R63. Each round report is sent as one message, in one piece. It starts
   with a short fixed line that names the round ("Round 5."). Chat, room text
-  and other output arrive before it or after it, never inside it.
-  **[assumption]**
+  and other output arrive before it or after it, never inside it. A round
+  with no events still has a report: "Round 5. No actions." **[decided]**
 - R64. The order of a report is fixed. First what happened to the listener
   (what hit them, what changed for them, whether their own action worked).
   Then the other fighters, group by group, front row to back row, nearest
@@ -357,12 +401,16 @@ report something a listener can take in and act on.
 - R65. A report has a **word budget** that follows the round length: the
   shorter the round, the shorter the report. In the reference kit the budget
   is about 3 words for each second of the round, and never under 12 words.
-  A player's report-length setting (see Accessibility) changes it. Events
-  about the listener are cut last. **[assumption]** (the numbers: they are
-  a guess to test with real listeners, including fast-speech users)
+  A player's report-length setting (see Accessibility) scales the words for
+  each second, never the floor of 12. The header ("Round 5.") and the tail
+  of R66 count toward the budget. Events about the listener are cut last.
+  **[decided]** (the numbers: they are a guess to test with real
+  listeners, including fast-speech users)
 - R66. When a report is cut to its budget, it ends by saying how many events
   were left out and how to hear them ("2 more events. Say report."). The
-  `report` command gives the full detail of the latest round. **[assumption]**
+  `report` command gives the full detail of the latest round. The words
+  "Say report." are sent only when the game turns them on, because the
+  command is not built yet (U3). **[assumption]**
 - R67. A player can hear reports again. `last` repeats the latest report in
   full. `last 3` repeats the latest three, oldest first, up to 10. The
   reports are kept for each player while the fight lasts and until their
@@ -503,7 +551,8 @@ The user is mid-fight and usually short of time. Clarity beats detail.
 - Joining a fight in progress: the newcomer gets the opening summary and
   acts from the next round.
 - Leaving or disconnecting: the fighter holds position, then drops out
-  after 3 rounds (R86, R87). **[assumption]**
+  after 3 rounds (R86, R87). The character is kept for that (R102).
+  **[assumption]**
 - A member who leaves a group in a fight keeps their position and becomes
   a group of one. **[assumption]**
 - A player who types while a report is being sent still gets the report in
@@ -553,7 +602,7 @@ players can run a full fight without sighted help.
 |---|---|---|---|---|
 | U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36, R70 | none | Medium: wording must hold up for readers |
 | U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43, R58, R59 | U1 | Medium: fairness of cover |
-| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69, R80-R96 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
+| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69, R80-R102 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
 | U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39, R53 | U2, U3, U7 | Medium: must stay genre-neutral |
@@ -655,6 +704,14 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S81 | U3 | R94, R55 | unit | Given a fighter already in another fight, then add answers "already here"; given a join rule that ends the fight, then add answers "ended". |
 | S82 | U3 | R95 | unit | Given a floor of 1 second, then the message says "1 second"; given 8, then "8 seconds". |
 | S83 | U3 | R96 | unit | Given any rule that fails, then the log has one line that names the rule and the encounter. |
+| S84 | U3 | R97 | law | Given a game that answers 0, 0.5 or -3 for the quiet rounds, then a fast fight with melee never slows, nobody hears the fight slow and quicken again, and with no melee it slows after one round. |
+| S85 | U3 | R98 | unit | Given a fight that was filled and never started, when it is ended, then its fighters are free for another fight, nobody is told, and nothing is counted. |
+| S86 | U3 | R99 | unit | Given a round that breaks outside the rules, or runs out of time, then the fight ends with "error", the fighters are free, hear "The fight is over." once, and the log names the encounter. A round that does not break leaves no timer behind. |
+| S87 | U3 | R84, R100 | unit | Given the shipped defaults, then the game's cap and the setting's limit are both 20. Given a game that raises both to 60, then a pace of 45 is taken and held. With the default cap it is cut to 20. |
+| S88 | U3 | R101 | unit | Given a player with and without a pace, in and out of a fight, then `/pace` reads it, `/pace 8`, `/pace 20`, `/pace 0` and `/pace off` set it, and `21`, `-1`, `7.5` and `abc` are refused with the usage line and store nothing. A pace of 1 says "1 second". The fight's minimum is shown only in a fight and names nobody. |
+| S89 | U3 | R102 | law | Given any run of connect, drop, reconnect, second login, quit, fight start and end and time passing, then a character name has at most one object, and at most one connection. A kept character is always in a fight and younger than the limit, or is let go at the next heartbeat. After a return it is present in its fight. |
+| S90 | U8 | R63 | unit | Given a round in which nothing happens, then every fighter is sent the report "Round 5. No actions." |
+| S91 | U8 | R88, R65 | unit | Given a fighter goes quiet in a round with a full report, then the others hear the presence line at once as its own message, and the report never holds or cuts it. |
 
 ## Open questions
 
@@ -713,13 +770,20 @@ Each one needs the owner's call. They are listed in the order I would ask.
 16. **Word budget.** Are 3 words per second and a floor of 12 words right?
     Fast-speech users take in more, new listeners less. Test with real
     listeners and set the numbers from that. (U8)
+    **Decided for now:** the numbers are data (`doc/lib/report.md`), the
+    floor of 12 is fixed, and the report-length setting scales only the
+    rate. They still need real listeners.
 17. **Shared history.** Should combat reports and the roadmap's channel
     history share one replay buffer, and what is kept across a logout? (U3)
 18. **Command names.** Are `report`, `last`, `row` and `where` the right
     words, and how do they sit with the lib's other commands and aliases?
     (U3, U7, U8)
+    **Partly decided:** the pace is `/pace`, a slash command with no alias (R101).
+    A plain `pace` would be taken for chat. `report`, `last`, `row` and
+    `where` stay open.
 19. **Spoken cues.** Should a short cue mark the start of each round, for
     listeners who want one, as a player setting? (U8)
+    **Open, not built:** "Round N." already opens every report (R63).
 20. **Damage and interrupts.** Does a hit interrupt a cast by default, or only
     when the game says so? Is there a shipped concentration rule? (U9)
 21. **Busy and choosing.** While a fighter is busy, can they still choose
@@ -727,16 +791,29 @@ Each one needs the owner's call. They are listed in the order I would ask.
     confirmation line enough (R68)? (U9, U3)
 22. **Faster heartbeat.** Outside fights the tick is 2 seconds and not a
     setting. Do games need a setting for it? (U9)
-23. **calm_rounds of 0.** With 0, a fast fight slows in every round and
+23. ~~calm_rounds of 0.~~ With 0, a fast fight slows in every round and
     quickens again in the next round that has melee, so it flips every round.
     Should 0 be refused, or mean "never slows"? (U3)
-24. **A fight that never started, or that breaks mid-round.** Should ending an
-    unstarted fight free its fighters? What should happen when a round itself
+    **Decided:** neither. A number under 1 counts as 1 (R97). It needs no
+    new error, and it hides no second way to say "always fast". A flip in
+    every round is the worst case for a listener, who hears two lines each
+    round.
+24. ~~A fight that never started, or that breaks mid-round.~~ Should ending
+    an unstarted fight free its fighters? What should happen when a round itself
     fails, for example on the apply time limit, so that the clock does not
     stop with the fighters locked in? (U3)
-25. **Real disconnects.** Presence (R86 to R88) is built and tested, but a
-    disconnect still removes the player from the game. The login work must keep
-    the character and mark it gone. (U3)
-26. **Large paces.** A game that raises the cap above 20 must also change the
-    pace setting's own limit (R84), and a very large number is spoken badly.
+    **Decided:** yes to both. Ending a fight that is not running frees its
+    fighters and says nothing (R98). A round that breaks ends the fight with
+    "error" (R99): ending is better than trying again, because a round that
+    ran out of time would do so every round. No timer is added (R65).
+25. ~~Real disconnects.~~ Presence (R86 to R88) is built and tested.
+    **Decided and built (R102):** a disconnect in a fight keeps the character
+    and marks it gone. A take-over still makes a new object that is not in
+    the old object's fight; that stays open.
+26. ~~Large paces.~~ A game that raises the cap above 20 must also change
+    the pace setting's own limit (R84), and a very large number is spoken badly.
     Should the limit follow the cap? (U3, U8)
+    **Decided:** no. The limit stays 20 and the cap only cuts it (R84). A
+    game that wants more changes both (R100). The limit is stored once for a
+    player across fights, and a long pace is also a way to stall other
+    players (question 7, still open).

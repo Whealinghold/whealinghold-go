@@ -127,9 +127,9 @@ func (l *EncounterLaw) ev(src string) string {
 // To stay fast, a second in which no round is due compares only the round numbers and the timers.
 //
 // Pinned in the last pass, where the PRD was silent (now R84 to R96 and open questions 23 to 26):
-//   - calm_rounds 0: a fast fight slows in any round, melee or not (quiet 0 is at least 0), and the next
-//     round that sees melee quickens it again. The model and the lib agree; the PRD does not say whether
-//     0 should mean "never slows" or be refused. Scenario calm0.
+//   - calm_rounds 0: decided since (R97, question 23): a number under 1 counts as 1, so a fast fight with
+//     melee stays fast and one without slows after a round. Scenario calm0, key calm0/held.
+//   - finish() on a fight that is not running frees its fighters and tells nobody (R98). Scenario unstarted.
 //   - finish() with no reason: on_end is given nil. Not "end" or "unknown". Action finishbare.
 //   - A pace hook that answers a string (also '5'), true, a table, a number below 1 or nothing is no pace
 //     (R28): the law offers all of them. A numeric string is not read as a number.
@@ -198,7 +198,10 @@ function E:calm_rounds()
   if self.failcalm then error("calm hook") end
   if self.calmnil then return nil end -- an answer that is not a number
   local n = self.calm or Base.calm_rounds(self)
-  if self.re == "finishc" then self:finish("rule") end -- the rule ends the fight from inside this hook, and answers on
+  if self.re == "finishc" then -- the rule ends the fight from inside this hook, and answers on
+    self:finish("rule")
+    self.quiet = 9 -- a fight that started again has quiet rounds the round must not act on (R97 leaves no answer that slows a fresh one)
+  end
   return n
 end
 function E:pace_cap()
@@ -340,6 +343,7 @@ const encLawMute = `return {}`
 
 const encLawFighter = `local F = {}
 function F:tell(s)
+  if s:find("^Round %d") then return end -- the round report: the model is about the other lines
   local k = s:find("gone quiet") and "a" or s:find("is back") and "b" or s:find("left the fight") and "d"
     or s:find("already") and "r" or s:find("quickens") and "q" or s:find("slows") and "s"
     or s:find("no longer") and "n" or s:find("Rounds") and "p" or "o"
@@ -679,7 +683,11 @@ func (l *EncounterLaw) tellOthers(m *encM, who, kind int) {
 // finish ends a running fight: everyone is told, then the fight holds nobody (R55). A failing
 // on_end is only logged. An on_end that starts the fight again keeps the fighters.
 func (l *EncounterLaw) finish(m *encM, reason string) {
-	if !m.running {
+	if !m.running { // never started, or over: the fighters go, and nobody is told (R98)
+		if len(m.list) > 0 {
+			l.st.hit("end/unstarted")
+		}
+		l.release(m)
 		return
 	}
 	m.running = false
@@ -699,6 +707,11 @@ func (l *EncounterLaw) finish(m *encM, reason string) {
 	if m.running {
 		return
 	}
+	l.release(m)
+}
+
+// release lets every fighter of an ended fight go, dead ones too.
+func (l *EncounterLaw) release(m *encM) {
 	for _, u := range m.list {
 		if l.books[u] == m.idx+1 { // the daemon releases dead ones too
 			delete(l.books, u)
@@ -1198,7 +1211,7 @@ func (l *EncounterLaw) resolve(m *encM) {
 	if m.mode != "two-speed" { // R32: melee and calm change nothing
 		if melee {
 			l.st.hit("mode/" + m.mode + "-melee-held")
-		} else if m.mode == "fast" && m.quiet >= m.calm {
+		} else if m.mode == "fast" && m.quiet >= max(1, m.calm) {
 			l.st.hit("mode/fast-calm-held")
 		}
 	}
@@ -1216,17 +1229,17 @@ func (l *EncounterLaw) resolve(m *encM) {
 			if m.re == "finishc" { // the hook ends the fight and answers on: the round stops, whatever it said
 				l.st.hit("reenter/finishc")
 				l.finish(m, "rule")
+				m.quiet = 9 // the hook left it so
 				return
 			}
-			if m.quiet >= m.calm {
+			if m.quiet >= max(1, m.calm) { // a number under 1 counts as 1 (R97)
 				if m.calmNil { // not a number: the fight never slows
 					l.st.hit("speed/calm-nil")
 				} else {
 					to = "slow"
-					if m.calm == 0 && melee { // calm_rounds 0: slows in the middle of a brawl
-						l.st.hit("calm0/melee-slows")
-					}
 				}
+			} else if m.calm < 1 {
+				l.st.hit("calm0/held") // the old flip: 0 slowed the fight in the middle of a brawl
 			}
 		}
 		if to != "" {
@@ -1427,12 +1440,12 @@ func (l *EncounterLaw) addEffect(i, uid int) string {
 		delete(l.freed, uid)
 	}
 	l.st.hit("add")
-	if m.failJ && !m.plain { // on_join raises: logged, and a running fight ends
+	if m.failJ && !m.plain { // on_join raises: logged, and the fight ends
 		l.logHook(m, "on_join")
 		if m.running {
 			l.st.hit("fail/join")
-			l.finish(m, "error")
 		}
+		l.finish(m, "error")     // a fight that is not running lets everyone go, silently (R98)
 		if !l.memberOf(m, uid) { // that ended the fight, and an ended fight holds nobody
 			l.st.hit("add/ended")
 			return "false:ended"
@@ -1639,7 +1652,7 @@ var encAligned = map[string]bool{"suppressed": true, "cap": true, "fraction": tr
 	"prestart": true, "chooselost": true, "rfinishr": true, "rfinishm": true, "rfinishmr": true, "rfinishp": true,
 	"bogusmode": true, "nilmode": true, "chosenraise": true, "badmeleepace": true, "dact": true, "dround": true, "dmelee": true, "readd": true, "cooldown": true, "held": true,
 	"rfinishpr": true, "rfinishcr": true, "badlengthds": true, "badlengthone": true, "badcapone": true, "calmnil": true, "rfinishadd": true,
-	"chosenfalse": true, "pacejunk": true, "calm0": true, "bare": true, "neglen": true, "capneg": true,
+	"chosenfalse": true, "pacejunk": true, "calm0": true, "unstarted": true, "bare": true, "neglen": true, "capneg": true,
 	"lennil": true, "lenstr": true, "capnil": true, "capstr": true, "capjunkfree": true, "foreignremove": true,
 	"prefpace": true, "prefmid": true, "prefhook": true, "prefplain": true, "prefcap": true, "prefrange": true,
 	"awaydrop": true, "awayback": true, "awaypace": true, "awayprefpace": true, "awaydestroy": true, "awayjoin": true,
@@ -1695,7 +1708,7 @@ func (l *EncounterLaw) scenario(i int, full string) {
 		l.setPace(i, s, "nil")
 		l.resetPres(l.slot[i][s])
 	}
-	if !m.running && kind != "prestart" && kind != "badpresstart" {
+	if !m.running && kind != "prestart" && kind != "badpresstart" && kind != "unstarted" {
 		mode := "two-speed"
 		if md, ok := encModes[kind]; ok {
 			mode = md
@@ -2030,12 +2043,17 @@ func (l *EncounterLaw) scenario(i int, full string) {
 		l.setPace(i, 0, "-3")
 		l.setPace(i, 1, "'x'")
 		l.tick(7)
-	case "calm0": // calm_rounds 0: the fight slows in a round with melee, then quickens again, round after round
+	case "calm0": // calm_rounds 0 counts as 1: a fight with melee stays fast, and slows after one quiet round
 		l.knob(i, "calm", 3)
 		l.flag(i, 0, true)
 		l.tick(8)
 		l.flag(i, 0, false)
 		l.tick(8)
+	case "unstarted": // filled and never started, then ended: the fighters go, nobody is told (R98)
+		l.finishNow(i)
+		l.tick(2)
+		l.startF(i, "two-speed") // and it starts again, empty
+		l.tick(7)
 	case "bare": // finish() with no reason: on_end is given nil
 		l.tick(3)
 		l.finishBare(i)
@@ -2354,11 +2372,11 @@ var encOldKinds = []string{"brawl", "newcomer", "paced", "capped", "badmelee", "
 	"rfinishm", "rfinishmr", "rfinishp", "rfinishpr", "rfinishcr", "badlengthds", "badlengthone", "badcapone", "calmnil", "rfinishadd", "badlengthds+r", "badlengthone+r", "badcapone+r",
 	"badlength+r", "badlengthd+r", "badcap+r", "badcalm+r", "baddefault+r", "badspeed+r", "badop+r", "badmelee+r",
 	"badround+r", "badjoin+r", "badpace+r", "badact+r", "bogusmode", "nilmode", "chosenraise", "badmeleepace", "dact", "dround", "dmelee", "readd", "dact+r", "dround+r", "dmelee+r", "readd+r",
-	"plain", "deffalse", "defnil", "chosenfalse", "pacejunk", "calm0", "bare", "neglen", "capneg",
+	"plain", "deffalse", "defnil", "chosenfalse", "pacejunk", "calm0", "unstarted", "bare", "neglen", "capneg",
 	"lennil", "lenstr", "capnil", "capstr", "capjunkfree", "foreignremove", "foreignremove", "lennil+r", "lenstr+r", "capnil+r", "capstr+r",
 	// the ones a random run reaches too seldom to be sure of
 	"readd+r", "readd+r", "rkill", "rkill", "dround+r", "dround+r", "quiet2", "plain",
-	"chosenfalse", "pacejunk", "calm0", "bare", "tinylen", "tinylen", "rfinishp", "rfinishp", "rfinishadd", "rfinishadd",
+	"chosenfalse", "pacejunk", "calm0", "calm0", "unstarted", "unstarted", "bare", "tinylen", "tinylen", "rfinishp", "rfinishp", "rfinishadd", "rfinishadd",
 	"neglen", "capneg", "lennil", "lenstr", "capnil", "capstr", "capjunkfree",
 	// more of the older ones that the new kinds would otherwise crowd out
 	"badact", "badact", "badmelee", "badmelee", "badpace", "badpace", "badround", "badround", "chooselost", "chooselost",
@@ -2883,7 +2901,7 @@ func TestEncounterLaw(t *testing.T) {
 		"scenario/badact": 10, "scenario/badmelee": 10, "scenario/badpace": 10, "scenario/badround": 10,
 		// the last pass: each is a mutant's only way to be killed, so each must be reached on every run
 		"act/chosen-false": 10, "scenario/chosenfalse": 10, "pace/junk": 10, "scenario/pacejunk": 10,
-		"scenario/calm0": 10, "calm0/melee-slows": 10, "end/bare": 10, "scenario/bare": 10,
+		"scenario/calm0": 10, "calm0/held": 10, "scenario/unstarted": 10, "end/unstarted": 10, "end/bare": 10, "scenario/bare": 10,
 		"scenario/tinylen": 10, "scenario/rfinishp": 10, "scenario/rfinishadd": 10,
 		"length/junk": 10, "fail/cap-junk": 10, "cap/junk-unseen": 10, "length/clamped": 10, "pace/cap-nonpositive": 10,
 		"scenario/neglen": 10, "scenario/capneg": 10, "scenario/lennil": 10, "scenario/lenstr": 10,
@@ -2920,7 +2938,7 @@ func TestEncounterLaw(t *testing.T) {
 		"reenter/readd", "start/bogus", "start/nil", "scenario/dact+r", "scenario/dround+r", "scenario/dmelee+r", "scenario/readd+r",
 		"scenario/deffalse", "scenario/defnil", "plain/act",
 		"scenario/bogusmode", "scenario/nilmode", "scenario/chosenraise", "scenario/badmeleepace", "mode/bogus-melee-held", "mode/nil-melee-held",
-		"act/chosen-false", "scenario/chosenfalse", "pace/junk", "scenario/pacejunk", "scenario/calm0", "calm0/melee-slows",
+		"act/chosen-false", "scenario/chosenfalse", "pace/junk", "scenario/pacejunk", "scenario/calm0", "calm0/held", "scenario/unstarted", "end/unstarted",
 		"end/bare", "scenario/bare", "length/junk", "fail/cap-junk", "cap/junk-unseen", "length/clamped", "pace/cap-nonpositive",
 		"scenario/neglen", "scenario/capneg", "scenario/lennil", "scenario/lenstr", "scenario/capnil", "scenario/capstr",
 		"scenario/capjunkfree", "choose/lost-on-readd", "remove/foreign", "scenario/foreignremove",

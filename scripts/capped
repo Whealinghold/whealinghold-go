@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run a heavy command under a kernel CPU and memory cap, one at a time on this machine.
+#   scripts/capped <command> [args...]
+# Why: the full luart tests and the mutant runs can take every core and all the RAM, and have
+# crashed the developer's machine (AGENTS.md, Hard Prohibitions).
+# WHEAL_CPUS (default 4) and WHEAL_MEM (default 16G) set the cap. WHEAL_CAP=off runs the command
+# as it is (for CI). A command that is already capped (WHEAL_CAPPED=1) is not capped twice, so a
+# recipe may call this inside a capped shell without waiting on its own lock.
+if [ "${WHEAL_CAPPED:-}" = 1 ] || [ "${WHEAL_CAP:-}" = off ]; then exec "$@"; fi
+if ! command -v systemd-run >/dev/null 2>&1 || ! command -v flock >/dev/null 2>&1; then
+  echo "capped: systemd-run or flock not found, running without a cap" >&2
+  exec "$@"
+fi
+cpus=${WHEAL_CPUS:-4}
+mem=${WHEAL_MEM:-16G}
+exec flock /tmp/wheal-heavy.lock systemd-run --user --scope --quiet --collect \
+  -p "CPUQuota=$((cpus * 100))%" -p "MemoryMax=$mem" -p MemorySwapMax=0 -p TasksMax=4096 \
+  env WHEAL_CAPPED=1 "GOMAXPROCS=$cpus" nice -n 10 "$@"

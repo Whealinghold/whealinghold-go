@@ -4,9 +4,10 @@ Status: the contract is `contracts/object-model.md`. Built: rooms, exits, items,
 saving and rebuild of floors and belongings, the prelude with readable errors, and the commands
 `look`, `go`, `get`, `drop` and `i`. Your areas go in `lib/game/domains/<area>/` (see `layout.md`). An area may have an `area.lua` that says what it is (see
 `areas.md`). The example area is `lib/lode/examples/start/`. Not built yet: the
-`reset_room` admin command, the "did you mean" hint for a misspelt constructor (`romm {`), a
+`reset_room` admin command, a
 `state size` cap of 4 KiB (the 1 MiB save limit still applies), and ambient NPC chatter (`talk`
-lines are said when a player arrives; `on_tick` is accepted but nothing calls it yet).
+lines are said when a player arrives; `on_tick` is accepted but nothing calls it yet, so a file
+that sets it gets a warning when it loads).
 Spawn paths (`spawn = {{ "path", max = n }}`) start at the lib root; exit paths are relative to the file.
 
 You describe things. A file returns one call that says what kind of thing it is. You do not
@@ -115,8 +116,14 @@ Errors name the file and the field:
 game/domains/town/square.lua: room.exits.north: expected a room path or { to = ... }, got number
 game/domains/town/square.lua: room: unknown field 'exit' (did you mean 'exits'?)
 game/domains/town/square.lua: room.on_entr: unknown field (did you mean 'on_enter'?)
+game/domains/town/square.lua:1: attempt to call a non-function object (did you mean 'room'?)
+game/domains/town/guard.lua: warning: npc.on_tick: nothing calls this hook yet, so it never runs.
 ```
 
+- The last two lines are a misspelt constructor (`romm {`) and a warning. A
+  warning is not an error: the file loads. It says a field or hook is accepted
+  but nothing in the lib uses it (the list is `unused` in `lode/std/schema.lua`).
+  `just check-game` collects them.
 - Code goes only in the `on_*` hook fields. A function in `desc` or `exits` is an error.
 - An error inside a hook is logged as `game/domains/town/square.lua:7: ... (in on_enter of
   game/domains/town/square)`. Players never see it.

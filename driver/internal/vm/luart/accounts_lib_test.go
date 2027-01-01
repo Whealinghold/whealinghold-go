@@ -69,6 +69,9 @@ func newWorld(t *testing.T, cfg string, files map[string]string) *world {
 	for n, src := range files {
 		write(t, dir, n, src)
 	}
+	if arMutate != nil { // a mutation proof breaks this copy of lib/ (linkdead_mutants_test.go)
+		arMutate(dir)
+	}
 	w := &world{
 		t: t, dir: dir, now: fixedNow, docs: map[string]string{}, sent: map[vm.ConnID]string{},
 		secrets: map[vm.ConnID]*secretWait{}, prompts: map[vm.ConnID][]string{},

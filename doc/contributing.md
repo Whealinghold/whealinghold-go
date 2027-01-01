@@ -15,11 +15,19 @@ dev cert. Connect with `telnet localhost 4000`.
   and gives a reason.
 - `go test -race ./...`: all tests. Driver and lib tests sit next to the code
   (for example `driver/internal/vm/luart/accounts_*_test.go` for the accounts lib).
+- `just check-game`: loads every room, item, NPC, setting and command of
+  `lib/game` (the example game while it is empty) and lists each problem
+  (`doc/lib/lint.md`). Exit 1 when there is one.
 - `just laws`: the lexlegis laws, random call sequences that must never break a
   rule. They live in `driver/laws/`; see `doc/driver/laws.md`.
 - `just test-postgres`: the store tests and laws against a throwaway Postgres in
   Docker (capped CPU and memory). Needs Docker.
 - `just vuln`: govulncheck.
+- Heavy commands (the full `luart` tests, `go test -race ./...`, the
+  `just mutate-*` recipes) can take every core and all the RAM. Run them one at
+  a time as `scripts/capped <command>`, which holds a kernel cap of 4 CPUs and
+  16G (`WHEAL_CPUS`, `WHEAL_MEM`) and a lock. The mutate recipes already do.
+  `WHEAL_CAP=off` turns it off, for CI.
 
 ## Git hooks
 

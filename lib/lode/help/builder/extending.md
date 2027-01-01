@@ -3,7 +3,9 @@
 Your files live in `game/`. Never edit `lode/`: an upgrade replaces it.
 
 - **Change a setting:** create `game/config/<name>.lua` that returns only the
-  keys you change. A key you set replaces the whole shipped value.
+  keys you change. A key you set replaces the whole shipped value. A setting
+  that is a table of entries by id may be changed one entry at a time, if
+  its doc says so (`doc/lib/layout.md`, "Big settings").
 - **Set where players start:** `game/config/world.lua` with
   `return { start = "game/domains/town/square" }`.
 - **Add a slash command:** in `create()` on your master, call

@@ -3,6 +3,7 @@ package luart
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,15 +70,21 @@ end
   end`,
 		`end`},
 	{"finish_no_clear", "lode/std/encounter.lua",
-		`self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {} -- an ended`,
-		`self.missed = {} -- an ended`},
+		`self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {}
+end
+
+function Enc:finish`,
+		`self.missed = {}
+end
+
+function Enc:finish`},
 	{"finish_gen_not_bumped", "lode/std/encounter.lua",
 		`self.gen = self.gen + 1`,
 		`self.gen = self.gen`},
 	{"finish_timer_kept", "lode/std/encounter.lua",
 		`if self.timer then remove_call_out(self.timer) end
-  -- Not through try`,
-		`-- Not through try`},
+  count("encounter_ended"`,
+		`count("encounter_ended"`},
 	{"finish_on_end_unprotected", "lode/std/encounter.lua",
 		`local ok, err = pcall(self.on_end, self, reason)`,
 		`local ok, err = true, self:on_end(reason)`},
@@ -91,9 +98,10 @@ end
 		`self.round, self.quiet, self.floor = 0, 0, 0`,
 		`self.quiet, self.floor = 0, 0`},
 	{"start_pending_kept", "lode/std/encounter.lua",
-		`self.pending, self.fresh, self.missed = {}, {}, {}
+		`self.pending, self.fresh, self.missed, self.rep = {}, {}, {}, nil
   local gen`,
-		`local gen`},
+		`self.rep = nil
+  local gen`},
 	{"add_fresh_always", "lode/std/encounter.lua",
 		`if self.running and not self.resolving then`,
 		`if self.running then`},
@@ -161,9 +169,9 @@ end
 		`self.pending[f], self.fresh[f], self.missed[f] = nil, nil, nil`,
 		`self.fresh[f], self.missed[f] = nil, nil`},
 	{"resolving_not_reset", "lode/std/encounter.lua",
-		`self:play()
+		`remove_call_out(guard)
   self.resolving = false`,
-		`self:play()`},
+		`remove_call_out(guard)`},
 	{"on_round_gen_unchecked", "lode/std/encounter.lua",
 		`try(self, "on_round", self.round)
   if self.gen ~= gen then return end`,
@@ -178,8 +186,9 @@ end
 		`if self.running and self.gen == gen then self:schedule() end`,
 		`self:schedule()`},
 	{"try_no_finish", "lode/std/encounter.lua",
-		`self:finish("error")`,
-		``},
+		`count("encounter_hook_errors", m)
+  self:finish("error")`,
+		`count("encounter_hook_errors", m)`},
 	{"has_inverted", "lode/std/encounter.lua",
 		`if g == f then return true end`,
 		`if g ~= f then return true end`},
@@ -214,16 +223,18 @@ end
 		`if false then self.map[k] = nil end`},
 	{"d_claim_no_store", "lode/daemons/encounters.lua",
 		`self.map[f] = enc
+  gauge(self)
   return true`,
-		`return true`},
+		`gauge(self)
+  return true`},
 	{"d_claim_no_other", "lode/daemons/encounters.lua",
 		`return false, e end`,
 		`return false end`},
 	{"calm_off_by_one", "lode/std/encounter.lua",
-		`self.quiet >= calm`,
-		`self.quiet > calm`},
+		`self.quiet >= math.max(1, calm)`,
+		`self.quiet > math.max(1, calm)`},
 	{"calm_hardcoded", "lode/std/encounter.lua",
-		`self.quiet >= calm`,
+		`self.quiet >= math.max(1, calm)`,
 		`self.quiet >= 3`},
 	{"calm_unprotected", "lode/std/encounter.lua",
 		`local calm = try(self, "calm_rounds")`,
@@ -354,8 +365,10 @@ end
 		`return self:finish("empty")`,
 		`return self:finish("x")`},
 	{"reason_error", "lode/std/encounter.lua",
-		`self:finish("error")`,
-		`self:finish("x")`},
+		`count("encounter_hook_errors", m)
+  self:finish("error")`,
+		`count("encounter_hook_errors", m)
+  self:finish("x")`},
 	{"reason_dropped", "lode/std/encounter.lua",
 		`pcall(self.on_end, self, reason)`,
 		`pcall(self.on_end, self)`},
@@ -494,10 +507,10 @@ end
 	{"cap_abs", "lode/std/encounter.lua",
 		`math.max(top, math.min(p, cap))`,
 		`math.max(top, math.min(p, math.abs(cap)))`},
-	// calm_rounds 0 slows a fast fight in the round it sees melee: the lib's behaviour, pinned.
+	// calm_rounds 0 is read as never slowing: the law must fail (0 counts as 1, R97).
 	{"calm_zero_ignored", "lode/std/encounter.lua",
-		`type(calm) == "number" and self.quiet >= calm`,
-		`type(calm) == "number" and calm > 0 and self.quiet >= calm`},
+		`type(calm) == "number" and self.quiet >= math.max(1, calm)`,
+		`type(calm) == "number" and calm > 0 and self.quiet >= math.max(1, calm)`},
 
 	// The saved pace, the gone fighter and the line each is told in (U3: R28, R60, R62, "Leaving or disconnecting").
 	{"pace_pref_ignored", "lode/std/encounter.lua",
@@ -547,9 +560,9 @@ end
 		`self.missed[f] = 1`},
 	{"absent_told_every_round", "lode/std/encounter.lua",
 		`if self.missed[f] == 1 then
-          try(self, "on_absent", f)`,
+          count("encounter_presence", "absent")`,
 		`if self.missed[f] >= 1 then
-          try(self, "on_absent", f)`},
+          count("encounter_presence", "absent")`},
 	{"absent_not_told", "lode/std/encounter.lua",
 		`          try(self, "on_absent", f)
           if self.gen ~= gen then return end
@@ -560,25 +573,27 @@ end
       elseif`},
 	{"back_not_told", "lode/std/encounter.lua",
 		`        self.missed[f] = nil
+        count("encounter_presence", "back")
         try(self, "on_back", f)`,
-		`        self.missed[f] = nil`},
+		`        self.missed[f] = nil
+        count("encounter_presence", "back")`},
 	{"back_count_kept", "lode/std/encounter.lua",
 		`        self.missed[f] = nil
+        count("encounter_presence", "back")
         try(self, "on_back", f)`,
-		`        try(self, "on_back", f)`},
+		`        count("encounter_presence", "back")
+        try(self, "on_back", f)`},
 	{"drop_off_by_one", "lode/std/encounter.lua",
 		`(self.missed[f] or 0) >= most then`,
 		`(self.missed[f] or 0) > most then`},
 	{"drop_not_removed", "lode/std/encounter.lua",
 		`          self:remove(f)
-          try(self, "on_dropped", f)`,
-		`          try(self, "on_dropped", f)`},
+          count("encounter_presence", "dropped")`,
+		`          count("encounter_presence", "dropped")`},
 	{"drop_not_told", "lode/std/encounter.lua",
-		`          self:remove(f)
-          try(self, "on_dropped", f)
+		`          try(self, "on_dropped", f)
           if self.gen ~= gen then return end`,
-		`          self:remove(f)
-          if self.gen ~= gen then return end`},
+		`          if self.gen ~= gen then return end`},
 	{"drop_limit_type_unchecked", "lode/std/encounter.lua",
 		`if type(most) == "number" and (self.missed[f] or 0) >= most then`,
 		`if (self.missed[f] or 0) >= (most or 0) then`},
@@ -604,8 +619,10 @@ end
 		`if not f.is_player then return false, "Only players have a pace." end`},
 	{"h37_back_before_clear", "lode/std/encounter.lua",
 		`        self.missed[f] = nil
+        count("encounter_presence", "back")
         try(self, "on_back", f)`,
-		`        try(self, "on_back", f)
+		`        count("encounter_presence", "back")
+        try(self, "on_back", f)
         self.missed[f] = nil`},
 	{"drop_limit_hardcoded", "lode/std/encounter.lua",
 		`local most = try(self, "absent_rounds")`,
@@ -617,8 +634,14 @@ end
 		`self.pending[f], self.fresh[f], self.missed[f] = nil, nil, nil`,
 		`self.pending[f], self.fresh[f] = nil, nil`},
 	{"finish_missed_kept", "lode/std/encounter.lua",
-		`self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {} -- an ended`,
-		`self.fighters, self.pending, self.fresh = {}, {}, {} -- an ended`},
+		`self.fighters, self.pending, self.fresh, self.missed = {}, {}, {}, {}
+end
+
+function Enc:finish`,
+		`self.fighters, self.pending, self.fresh = {}, {}, {}
+end
+
+function Enc:finish`},
 	{"tell_others_tells_self", "lode/std/encounter.lua",
 		`if f ~= who and objectp(f) and f.tell then`,
 		`if objectp(f) and f.tell then`},
@@ -659,6 +682,53 @@ end
 		`        local most = try(self, "absent_rounds")`},
 }
 
+// Mutants of the last pass (R97 to R100), killed by the unit tests named in encUnitTests as well as by the law.
+// Not listed, because the lib does the same with or without them: the guard's remove_call_out alone, and the
+// check of self.resolving in broke alone. A guard left pending runs after the round and finds it not in
+// progress; each one covers for the other, so they are mutated together (guard_kept_and_unchecked).
+const encUnitTests = "^TestEncounter(BrokenRound|TimedOutRound|FinishUnstarted|CalmZero|PaceLimitRaised)$"
+
+var encUnitMutants = []encMutant{
+	{"calm_zero_unclamped", "lode/std/encounter.lua",
+		`self.quiet >= math.max(1, calm)`,
+		`self.quiet >= calm`},
+	{"unstarted_finish_noop", "lode/std/encounter.lua",
+		`if not self.running then -- never started, or over: let the fighters go, silently (R98)
+    self:release_all()
+    return
+  end`,
+		`if not self.running then return end`},
+	{"unstarted_finish_tells", "lode/std/encounter.lua",
+		`  if not self.running then -- never started, or over: let the fighters go, silently (R98)
+    self:release_all()`,
+		`  if not self.running then -- never started, or over: let the fighters go, silently (R98)
+    pcall(self.on_end, self)
+    self:release_all()`},
+	{"guard_not_armed", "lode/std/encounter.lua",
+		`local guard = call_out(self, "broke", 0)`,
+		`local guard = call_out(self, "broke", 1e9)`},
+	{"broke_without_finish", "lode/std/encounter.lua",
+		`  count("encounter_hook_errors", "round")
+  self:finish("error")`,
+		`  count("encounter_hook_errors", "round")`},
+	{"guard_kept_and_unchecked", "lode/std/encounter.lua",
+		`  remove_call_out(guard)
+  self.resolving = false
+end
+
+-- The guard of a round that did not come back (R99). A round that did is not in progress: no-op.
+function Enc:broke()
+  if not self.resolving then return end`,
+		`  self.resolving = false
+end
+
+-- The guard of a round that did not come back (R99). A round that did is not in progress: no-op.
+function Enc:broke()`},
+	{"pace_cap_default_raised", "lode/std/encounter.lua",
+		`function Enc:pace_cap() return 20 end`,
+		`function Enc:pace_cap() return 25 end`},
+}
+
 // Mutants of the metrics. EncounterLaw does not read metrics, so TestEncounterMetrics must fail for each.
 var encMetricMutants = []encMutant{
 	{"metric_hook_errors_dropped", "lode/std/encounter.lua",
@@ -696,31 +766,182 @@ var encMetricMutants = []encMutant{
     gauge(self)`, `    self.map[f] = nil`},
 }
 
-var encMutantOnce sync.Once
+// Mutants of the round report (lode/util/report.lua and the clock's hook), killed by ReportLaw or the unit tests named
+// in repTests. EncounterLaw does not see them: its fighters skip the report lines.
+const repTests = "^(TestReportLaw|TestReportBudget|TestReportConfig|TestReportOrderAndCut|TestReportWidthAndReader|" +
+	"TestReportFloorAndHintLimit|TestReportRefuses|TestReportEscapesArgs|TestReportCheck|TestEncounterReports|TestEncounterReportHook|" +
+	"TestEncounterReportClearedOnStart|TestEncounterPresenceOutsideReport|TestEncounterPresenceDuringCutReport|" +
+	"TestEncounterPresenceLinesWrap|TestEncounterShippedLinesAreShort)$"
+
+// Not listed: the report that fits although events were over the cap of 200. It needs a budget of 202 words or
+// more, and the shipped rate gives that only for rounds of 68 seconds.
+const repFile = "lode/util/report.lua"
+
+var repMutants = []encMutant{
+	// a notice line (presence, end, speed, pace, refusal) is wrapped to a player's window (R71), and only a player's
+	{"notice_all_not_wrapped", "lode/std/encounter.lua",
+		"    if objectp(f) and f.tell then say(f, text) end\n  end\nend\n\nfunction Enc:tell_others",
+		"    if objectp(f) and f.tell then f:tell(text) end\n  end\nend\n\nfunction Enc:tell_others"},
+	{"notice_others_not_wrapped", "lode/std/encounter.lua",
+		"if f ~= who and objectp(f) and f.tell then say(f, text) end", "if f ~= who and objectp(f) and f.tell then f:tell(text) end"},
+	{"notice_refusal_not_wrapped", "lode/std/encounter.lua",
+		`say(f, "You are already in a fight.\n")`, `f:tell("You are already in a fight.\n")`},
+	{"notice_wrapped_for_all", "lode/std/encounter.lua",
+		"if f.is_player and f.id ~= nil then\n    local ok, w = pcall(Text.wrap_for", "if f.id ~= nil then\n    local ok, w = pcall(Text.wrap_for"},
+	{"rep_floor_dropped", repFile,
+		`return math.max(FLOOR, c.floor_words, math.ceil(c.words_per_second * scale * secs))`,
+		`return math.ceil(c.words_per_second * scale * secs)`},
+	{"rep_floor_scaled", repFile,
+		`return math.max(FLOOR, c.floor_words, math.ceil(c.words_per_second * scale * secs))`,
+		`return scale * math.max(FLOOR, c.floor_words, math.ceil(c.words_per_second * secs))`},
+	{"rep_budget_floor_not_ceil", repFile,
+		`math.ceil(c.words_per_second * scale * secs)`, `math.floor(c.words_per_second * scale * secs)`},
+	{"rep_scale_ignored", repFile,
+		`return Prefs.get(who, "report_length")`, `return "normal"`},
+	{"rep_header_not_counted_fits", repFile,
+		`HEADER_WORDS + sum <= budget`, `sum <= budget`},
+	{"rep_header_not_counted_cut", repFile,
+		`budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader)`, `budget - TAIL_WORDS - words(hint, reader)`},
+	{"rep_tail_not_counted", repFile,
+		`budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader)`, `budget - HEADER_WORDS - words(hint, reader)`},
+	{"rep_hint_not_counted", repFile,
+		`budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader)`, `budget - HEADER_WORDS - TAIL_WORDS`},
+	{"rep_listener_rank_dropped", repFile,
+		`      if a.mine ~= b.mine then return a.mine end
+`, ``},
+	{"rep_prio_reversed", repFile,
+		`if a.e.prio ~= b.e.prio then return a.e.prio > b.e.prio end`, `if a.e.prio ~= b.e.prio then return a.e.prio < b.e.prio end`},
+	{"rep_rank_ties_reversed", repFile,
+		`      return a.pos < b.pos`, `      return a.pos > b.pos`},
+	{"rep_cut_goes_on", repFile,
+		`      if it.w > left then break end -- the first that does not fit ends the list: a short event never jumps ahead
+      left = left - it.w
+      it.keep = true
+      cut = cut + 1`,
+		`      if it.w <= left then
+        left = left - it.w
+        it.keep = true
+        cut = cut + 1
+      end`},
+	{"rep_cut_miscounted", repFile, `cut = total - cut`, `cut = total - cut - 1`},
+	{"rep_over_not_counted", repFile, `local total, sum = #items + self.over, 0`, `local total, sum = #items, 0`},
+	{"rep_cap_off", repFile, `if #self.events >= MAX_EVENTS then`, `if false then`},
+	{"rep_order_group_dropped", repFile,
+		`    if a.group ~= b.group then return a.group < b.group end
+`, ``},
+	{"rep_order_row_dropped", repFile,
+		`    if a.row ~= b.row then return a.row < b.row end
+`, ``},
+	{"rep_order_near_dropped", repFile,
+		`    if a.near ~= b.near then return a.near < b.near end
+`, ``},
+	{"rep_order_ties_reversed", repFile, `    return a.seq < b.seq`, `    return a.seq > b.seq`},
+	{"rep_listener_not_first", repFile,
+		`  for _, e in ipairs(mine) do out[#out + 1] = { e = e, mine = true } end
+  for _, e in ipairs(rest) do out[#out + 1] = { e = e, mine = false } end`,
+		`  for _, e in ipairs(rest) do out[#out + 1] = { e = e, mine = false } end
+  for _, e in ipairs(mine) do out[#out + 1] = { e = e, mine = true } end`},
+	{"rep_about_single_unseen", repFile, `if objectp(about) then return about == listener end`, `if objectp(about) then return false end`},
+	{"rep_about_list_unseen", repFile,
+		`    if f == listener then return true end`, `    if false then return true end`},
+	{"rep_tail_always_plural", repFile,
+		`cut == 1 and "%d more event." or "%d more events."`, `"%d more events."`},
+	{"rep_tail_dropped", repFile,
+		`    lines[#lines + 1] = hint ~= "" and (tail .. " " .. hint) or tail`, `    lines[#lines + 1] = hint`},
+	{"rep_args_not_escaped", repFile,
+		`type(a) == "number" and a or escape(tostring(a))`, `type(a) == "number" and a or tostring(a)`},
+	{"rep_visual_kept_for_reader", repFile,
+		`s = s:gsub("{visual}.-{/visual}", ""):gsub("{reader}(.-){/reader}", "%1")`, `s = s:gsub("{reader}(.-){/reader}", "%1")`},
+	{"rep_reader_kept_for_screen", repFile,
+		`s = s:gsub("{reader}.-{/reader}", ""):gsub("{visual}(.-){/visual}", "%1")`, `s = s:gsub("{visual}(.-){/visual}", "%1")`},
+	{"rep_half_swapped", repFile, `  if reader then
+    s = s:gsub("{visual}`, `  if not reader then
+    s = s:gsub("{visual}`},
+	{"rep_width_sixty_narrow", repFile, `if width and width < 60 then`, `if width and width <= 60 then`},
+	{"rep_width_always_lines", repFile, `if width and width < 60 then`, `if true then`},
+	{"rep_wrap_skipped", repFile, `  return Text.wrap(text, width), cut`, `  return text, cut`},
+	{"rep_empty_wrap_skipped", repFile, `return Text.wrap(header .. " No actions.", width), 0`, `return header .. " No actions.", 0`},
+	{"rep_empty_not_said", repFile, `  if total == 0 then`, `  if false then`},
+	{"rep_header_no_stop", repFile, `string.format("Round %d.", self.round)`, `string.format("Round %d", self.round)`},
+	{"rep_newline_allowed", repFile,
+		`  if text:find("\n", 1, true) then bad(e, "a sentence has no newline: one event is one line") end
+`, ``},
+	{"rep_timer_left_allowed", repFile, `"%d+%s*seconds?%s+left", `, ``},
+	{"rep_timer_in_allowed", repFile, `"in%s+%d+%s*seconds?", `, ``},
+	{"rep_countdown_allowed", repFile, `"countdown",`, ``},
+	{"rep_too_long_allowed", repFile, `if math.max(words(text, true), words(text, false)) > most then`, `if false then`},
+	{"rep_limit_off_by_tail", repFile, `.floor_words) - HEADER_WORDS - TAIL_WORDS`, `.floor_words) - HEADER_WORDS`},
+	{"rep_empty_sentence_allowed", repFile, `if math.min(words(text, true), words(text, false)) == 0 then`, `if false then`},
+	{"rep_prio_unchecked", repFile, `if e[k] ~= nil and type(e[k]) ~= "number" then bad(e, k .. " must be a number") end`, ``},
+	{"rep_check_header_unchecked", repFile, `if not first:match("^Round %d+%.") then`, `if false then`},
+	{"rep_check_budget_unchecked", repFile, `if n > budget and words(text, false) > budget then`, `if false then`},
+	{"rep_check_visual_unchecked", repFile, `if text:find("{visual}", 1, true) and not text:find("{reader}", 1, true) then`, `if false then`},
+	{"rep_check_width_unchecked", repFile, `    for line in (text .. "\n"):gmatch("(.-)\n") do
+      if Text.width_of(line) > width and line:find("%s") then`,
+		`    for line in (text .. "\n"):gmatch("(.-)\n") do
+      if false then`},
+	{"rep_default_rate", "lode/defaults/report.lua", `words_per_second = 3,`, `words_per_second = 2,`},
+	{"rep_default_floor", "lode/defaults/report.lua", `floor_words = 12,`, `floor_words = 14,`},
+	{"rep_default_short", "lode/defaults/report.lua", `short = 0.5,`, `short = 1,`},
+	{"rep_default_long", "lode/defaults/report.lua", `long = 2 }`, `long = 3 }`},
+	{"rep_pref_default_long", "lode/master.lua", `values = { "short", "normal", "long" }, default = "normal",`,
+		`values = { "short", "normal", "long" }, default = "long",`},
+	{"rep_after_on_round", "lode/std/encounter.lua",
+		`  try(self, "report", self.round)
+  self.rep = nil
+  if self.gen ~= gen then return end
+  try(self, "on_round", self.round)`,
+		`  try(self, "on_round", self.round)
+  try(self, "report", self.round)
+  self.rep = nil
+  if self.gen ~= gen then return end`},
+	{"rep_hook_unguarded", "lode/std/encounter.lua",
+		`  try(self, "report", self.round)`, `  pcall(self.report, self, self.round)`},
+	{"rep_not_cleared", "lode/std/encounter.lua",
+		`  try(self, "report", self.round)
+  self.rep = nil
+`, `  try(self, "report", self.round)
+`},
+	{"rep_not_cleared_on_start", "lode/std/encounter.lua",
+		`self.pending, self.fresh, self.missed, self.rep = {}, {}, {}, nil`, `self.pending, self.fresh, self.missed = {}, {}, {}`},
+	{"rep_empty_round_silent", "lode/std/encounter.lua",
+		`  for _, f in ipairs(self.fighters) do r:send(f) end`, `  if self.rep then for _, f in ipairs(self.fighters) do r:send(f) end end`},
+	{"rep_event_secs_lost", "lode/std/encounter.lua",
+		`r.round, r.secs = n, self.secs or 0`, `r.round = n`},
+	{"rep_secs_not_kept", "lode/std/encounter.lua",
+		`  self.secs = math.max(1, self:round_len(self.speed)) -- kept for the report's word budget: no second call of the hooks
+  self.timer = call_out(self, "resolve", self.secs)`,
+		`  self.timer = call_out(self, "resolve", math.max(1, self:round_len(self.speed)))`},
+	{"rep_round_number_early", "lode/std/encounter.lua",
+		`r.round, r.secs = n, self.secs or 0`, `r.secs = self.secs or 0`},
+	{"rep_floor_constant_lowered", repFile, `local FLOOR = 12`, `local FLOOR = 10`},
+}
 
 func init() { // the child process of TestEncounterMutants: break the copy the law boots from
 	name := os.Getenv("ENCOUNTER_MUTANT")
 	if name == "" {
 		return
 	}
+	var done sync.Map // the law may boot again from the same copy: break each copy once
 	arMutate = func(dir string) {
-		encMutantOnce.Do(func() {
-			for _, m := range append(append([]encMutant{}, encMutants...), encMetricMutants...) {
-				if m.name != name {
-					continue
-				}
-				p := dir + "/" + m.file
-				src, err := os.ReadFile(p)
-				if err != nil || strings.Count(string(src), m.old) != 1 {
-					panic("mutant " + name + " does not apply once to " + m.file)
-				}
-				if err := os.WriteFile(p, []byte(strings.Replace(string(src), m.old, m.new, 1)), 0o600); err != nil {
-					panic(err)
-				}
-				return
+		if _, again := done.LoadOrStore(dir, true); again {
+			return
+		}
+		for _, m := range slices.Concat(encMutants, encMetricMutants, encUnitMutants, ldMutants, repMutants) {
+			if m.name != name {
+				continue
 			}
-			panic("no mutant " + name)
-		})
+			p := dir + "/" + m.file
+			src, err := os.ReadFile(p)
+			if err != nil || strings.Count(string(src), m.old) != 1 {
+				panic("mutant " + name + " does not apply once to " + m.file)
+			}
+			if err := os.WriteFile(p, []byte(strings.Replace(string(src), m.old, m.new, 1)), 0o600); err != nil {
+				panic(err)
+			}
+			return
+		}
+		panic("no mutant " + name)
 	}
 }
 
@@ -761,6 +982,34 @@ func TestEncounterMutants(t *testing.T) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			runMutant(t, exe, "^TestEncounterMetrics$", m.name)
+		})
+	}
+	for _, m := range encUnitMutants {
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			runMutant(t, exe, encUnitTests, m.name)
+		})
+	}
+}
+
+// TestReportMutants runs the report's law and unit tests once for each mutant of the report.
+func TestReportMutants(t *testing.T) {
+	if os.Getenv("ENCOUNTER_MUTATE") == "" {
+		t.Skip("set ENCOUNTER_MUTATE=1 (just mutate-encounter) to run the mutants")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sem := make(chan struct{}, 3)
+	for _, m := range repMutants {
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			runMutant(t, exe, repTests, m.name)
 		})
 	}
 }

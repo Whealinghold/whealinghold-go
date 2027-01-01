@@ -38,6 +38,7 @@ return {
   elevated_roles  = {},           -- roles that ask for the password again when chosen (off by default)
   reset_ttl       = 86400,        -- seconds a temporary password stays valid
   login_timeout   = 120,          -- seconds to finish logging in
+  linkdead_seconds = 120,         -- seconds a dropped character in a fight is kept (0 = never kept, else 10 or more)
   first_account_role = "site_owner", -- role of the first character on an empty database
   max_failures    = 5,            -- failed logins per name before a lockout
   lockout_seconds = 300,          -- length of a lockout
@@ -212,6 +213,20 @@ accounts object, not to the login class. Replace them as fields of that object i
 - A different character of the same account: allowed or refused by a lib setting
   (`multiplay = "characters" | "one" | "any"` in `game/config/accounts.lua`, over `lode/defaults/accounts.lua`). `"characters"`
   means one connection per character.
+- **Link dead.** A character whose connection drops while it is in a fight is
+  kept, not destructed. The lib saves it, marks it `linkdead = true`, frees its
+  session (so `online`, `sessions` and the multiplay count no longer hold it) and keeps
+  it in its room and its fight. The same character logging in again takes that
+  object back: the new connection is bound to it, the mark is cleared, and no
+  second object is made. A kept character is let go (saved, then destructed)
+  when it is in no fight any more, or after `linkdead_seconds`, whichever is
+  first. `linkdead_seconds = 0` turns the rule off: a drop always destructs. A
+  character that is not in a fight, or whose record has not arrived yet, is
+  destructed at once. A second live login of the same character still kicks the
+  old connection (a take-over, above) and never keeps the old object. A kept
+  character is never in `players`, and the lib never holds two objects for one
+  character name. This is lib policy: the driver only reports the lost
+  connection (`doc/contracts/applies.md`), and needs no new efun.
 
 **Admin reset.**
 

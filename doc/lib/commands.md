@@ -20,17 +20,50 @@ and of every lower one.
 
 ## Write a command
 
+Describe it with `command { ... }`, as you describe a room with `room { ... }`
+(ADR 0007). You need no `inherit`, no `setmetatable` and no class table.
+
+```lua
+-- game/cmds/players/wave.lua
+return command {
+  aliases = { "w" },            -- other verbs for it (optional)
+  run = function(self, who, rest, ctx)   -- rest is the text after the verb
+    who:show("You wave.\n")
+  end,
+}
+```
+
+`run` is the only field you must give. The constructor checks every field
+when the file loads. A wrong name or type is an error that names the file and
+the field, with a "did you mean" hint, as for a room:
+
+```
+game/cmds/players/wave.lua: command.alias: unknown field (did you mean 'aliases'?)
+game/cmds/players/wave.lua: command.run: required
+```
+
+A command that fails to load is skipped and logged, as before.
+
+The older class form still works, and every shipped command written in it is
+unchanged. Use it when you need a class of your own, for example to share
+helpers between commands:
+
 ```lua
 local Command = inherit("lode/cmds/command")
 local Wave = setmetatable({}, { __index = Command })
-Wave.aliases = { "w" }          -- other verbs for it (optional)
+Wave.aliases = { "w" }
 
-function Wave:run(who, rest)    -- rest is the text after the verb
+function Wave:run(who, rest)
   who:show("You wave.\n")
 end
 
 return Wave
 ```
+
+Both forms give the same command. `command { }` is a file in a role folder,
+so it is only available there (`players/`, `moderators/` and so on), not in
+`game/std/`. `lode/cmds/players/brief.lua` is written in the new form, as an
+example.
 
 The file name is the verb: `wave.lua` is `wave`. It starts with a letter, then
 letters, digits and `_`, at most 32 long. Fields a command may set:
@@ -43,8 +76,10 @@ letters, digits and `_`, at most 32 long. Fields a command may set:
 | `needs_room` | `false`: also runs before the player has a room (`/quit`, the staff commands). Default `true`. |
 | `always` | `true`: runs even while a question is open (`/quit`). |
 | `audit` | `true` or `false` to force the log line. Unset: logged for every role above the lowest. |
+| `syntax` | How to split the text (see Arguments). |
 
-Methods a command may override:
+Methods a command may set (in `command { }` they are fields; in the class form
+they are methods):
 
 - `run(who, rest, ctx)`: the work. `ctx.verb` is the word typed and
   `ctx.master` is the master object, for the services (`ctx.master.accounts`,

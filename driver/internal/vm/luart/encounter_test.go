@@ -11,7 +11,10 @@ import (
 // tests step one second at a time, as the real loop would see it.
 
 const encFighter = `local F = {}
-function F:tell(s) self.heard = (self.heard or "") .. s end
+function F:tell(s) -- a round report is kept apart, so the tests of the other lines read as before
+  if s:find("^Round %d") then self.rep = (self.rep or "") .. s self.nrep = (self.nrep or 0) + 1 return end
+  self.heard = (self.heard or "") .. s
+end
 return F`
 
 const encClass = `local Base = inherit("lode/std/encounter")
@@ -516,23 +519,124 @@ func TestEncounterJunkHooks(t *testing.T) { // answers of the wrong type, and a 
 	h.want("return E.floor .. tostring(E.running)", "0true") // every pace is cut to the cap: nothing
 }
 
-func TestEncounterCalmZero(t *testing.T) { // calm_rounds 0: a fast fight slows even in melee, then quickens again
+func TestEncounterCalmZero(t *testing.T) { // R97: calm_rounds under 1 counts as 1, so a fight cannot flip every round
+	for _, calm := range []string{"0", "0.5", "-3"} {
+		h := encHost(t)
+		h.ev(`E = clone_object("areas/t/enc") a = clone_object("areas/t/fighter") a.id = "a" a.melee = true
+		  function E:calm_rounds() return ` + calm + ` end E:add(a) E:start() return 1`)
+		h.secs(6)
+		h.want("return E.round .. E.speed", "1fast")
+		h.secs(20) // melee every round: it stays fast, and is told once
+		h.want("return E.speed", "fast")
+		h.want("return select(2, a.heard:gsub('quickens', ''))", "1")
+		h.want("return tostring(a.heard:find('slows'))", "nil")
+		h.ev("a.melee = false return 1")
+		h.secs(2) // one quiet round is enough
+		h.want("return E.speed", "slow")
+		h.want("return select(2, a.heard:gsub('slows', ''))", "1")
+	}
+}
+
+func TestEncounterFinishUnstarted(t *testing.T) { // R98: a fight that never started lets its fighters go, and says nothing
+	h := encPresence(t)
+	h.ev(`E = clone_object("areas/t/plain")
+	  a = clone_object("areas/t/fighter") a.id = "a" b = clone_object("areas/t/fighter") b.id = "b"
+	  E:add(a) E:add(b) return 1`)
+	h.want("return tostring(find_object('lode/daemons/encounters'):of(a) == E)", "true")
+	h.ev(`E:finish("x") E:finish() return 1`) // twice is harmless
+	h.want("return #E.fighters .. tostring(E.running) .. E.gen", "0false0")
+	h.want("return tostring(find_object('lode/daemons/encounters'):of(a)) .. tostring(find_object('lode/daemons/encounters'):of(b))", "nilnil")
+	h.want("return tostring(a.heard) .. tostring(b.heard)", "nilnil")
+	h.ev(`F = clone_object("areas/t/plain") return tostring(F:add(a)) .. tostring(F:add(b))`)
+	h.want("return #F.fighters", "2")
+	if got := h.m["encounter_ended/"] + h.m["encounter_ended/error"] + h.m["encounter_ended/empty"] + h.m["encounter_ended/other"]; got != 0 {
+		t.Errorf("an unstarted fight counted as ended: %v", h.m)
+	}
+	// Ended, then filled again: the fighters go too. A running fight is told once, as before.
+	h.ev(`G = clone_object("areas/t/plain") c = clone_object("areas/t/fighter") c.id = "c" G:add(c) G:start()
+	  function G:on_end(r) self.ends = (self.ends or 0) + 1 end G:finish("x") G:add(c) G:finish("x") return 1`)
+	h.want("return G.ends .. #G.fighters .. tostring(find_object('lode/daemons/encounters'):of(c))", "10nil")
+}
+
+func TestEncounterBrokenRound(t *testing.T) { // R99: a round that breaks ends the fight, frees the fighters, and leaves no timer
 	h := encHost(t)
-	h.ev(`E = clone_object("areas/t/enc") a = clone_object("areas/t/fighter") a.id = "a" a.melee = true
-	  function E:calm_rounds() return 0 end E:add(a) E:start() return 1`)
+	base := h.timers()
+	h.encNew("E", "slow", "a", "b")
 	h.secs(6)
-	h.want("return E.round .. E.speed", "1fast")
-	h.secs(2)
-	h.want("return E.round .. E.speed", "2slow")
-	h.secs(6)
-	h.want("return E.round .. E.speed", "3fast")
+	h.want("return E.round", "1")
+	if n := h.timers() - base; n != 1 { // a round that came back leaves no guard behind
+		t.Errorf("%d timers after a healthy round, want 1", n)
+	}
+	h.ev(`E.pending = 5 return 1`)  // breaks play outside try
+	h.advanceLoose(6 * time.Second) // the round dies; the guard then ends the fight
+	h.want("return tostring(E.running) .. #E.fighters .. tostring(E.resolving)", "false0false")
+	h.want("return tostring(find_object('lode/daemons/encounters'):of(a))", "nil")
+	h.want("return select(2, a.heard:gsub('The fight is over', '')) .. select(2, b.heard:gsub('The fight is over', ''))", "11")
+	if h.logged("encounter round failed in") != 1 {
+		t.Errorf("want one log line: %q", h.sink.lines)
+	}
+	h.wantMetric("encounter_hook_errors/round", 1)
+	h.wantMetric("encounter_ended/error", 1)
+	h.advanceLoose(30 * time.Second)
+	if n := h.timers() - base; n != 0 {
+		t.Errorf("%d timers left", n)
+	}
+	h.ev(`E.on_round = nil E:add(a) E:start() return 1`) // it can start again
+	h.want("return tostring(E.running)", "true")
+}
+
+func TestEncounterTimedOutRound(t *testing.T) { // R99: the real case, a hook that runs out of the apply time
+	h := encHost(t)
+	h.rt.timeout = 150 * time.Millisecond
+	h.encNew("E", "slow", "a")
+	h.ev(`function E:act() while true do end end return 1`)
+	h.advanceLoose(6 * time.Second) // the round runs out of time: the apply dies
+	h.advanceLoose(time.Second)
+	h.want("return tostring(E.running) .. #E.fighters", "false0")
+	h.want("return select(2, a.heard:gsub('The fight is over', ''))", "1")
+	h.wantMetric("encounter_ended/error", 1)
+}
+
+// advanceLoose moves the clock like the real loop: an apply that fails is logged, not fatal.
+func (h *timeHost) advanceLoose(d time.Duration) {
+	h.t.Helper()
+	w := h.world
+	w.now = w.now.Add(d)
+	for {
+		var next *timer
+		for _, tm := range w.timers {
+			if !tm.gone && !tm.due.After(w.now) && (next == nil || tm.due.Before(next.due)) {
+				next = tm
+			}
+		}
+		if next == nil {
+			return
+		}
+		next.gone = true
+		_ = next.fn()
+		w.pump()
+	}
+}
+
+func TestEncounterPaceLimitRaised(t *testing.T) { // R84, R100: the limit is 20 with the cap, and a game raises both
+	h := encPresence(t)
+	h.ev(`E = clone_object("areas/t/plain") p = clone_object("areas/t/player") p.id = 1 E:add(p) E:start() return 1`)
+	h.want("return E:pace_cap()", "20")
+	h.want("return tostring(E.set_pace(p, 20)) .. tostring(E.set_pace(p, 21))", "truefalse")
+	h.ev(`Prefs = load_object("lode/util/prefs")
+	  Prefs.define("pace", { type = "int", min = 0, max = 60, default = 0, help = "Shortest round, in seconds." })
+	  function E:pace_cap() return 60 end return 1`)
+	h.want("return tostring(E.set_pace(p, 45))", "true")
+	h.want("return E:pace_floor()", "45")
+	h.ev(`E.pace_cap = nil return 1`) // the default cap cuts it
+	h.want("return E:pace_floor()", "20")
 }
 
 // The saved pace and the gone fighter (doc/lib/encounter.md). These use an encounter that overrides
 // no hook of the std, so each answer below is a default.
 
 const encPlayerFighter = `local F = {}
-function F:tell(s) self.heard = (self.heard or "") .. s end
+function F:tell(s) if not s:find("^Round %d") then self.heard = (self.heard or "") .. s end end -- not the round report
 function F:name() return "pl" .. self.id end
 F.is_player = true
 return F`

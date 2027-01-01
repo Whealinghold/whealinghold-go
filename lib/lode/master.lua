@@ -30,6 +30,7 @@ function Master:create()
   check_version(self)
   self.slash = {} -- game slash commands: "/name" -> function(master, player, args)
   self.players = {} -- connection id -> player object (characters being played)
+  self.linkdead = {} -- character name -> player object kept after its connection dropped in a fight
   self.beats = 0
   -- Accounts and login (lode/daemons/accounts.lua, lode/daemons/login.lua; settings in lode/defaults/accounts.lua).
   self.accounts = clone_object("lode/daemons/accounts")
@@ -61,6 +62,9 @@ function Master:create()
   -- A player's pace in a fight (lode/std/encounter.lua, doc/prd/tactical-combat.md R28): whole seconds, 0 for none.
   Prefs.define("pace", { type = "int", min = 0, max = 20, default = 0,
     help = "The shortest round you want in a fight, in seconds (0 for none, 20 at most)." })
+  -- How much of a fight round report a player wants to hear (lode/util/report.lua, doc/lib/report.md).
+  Prefs.define("report_length", { type = "enum", values = { "short", "normal", "long" }, default = "normal",
+    help = "How long fight reports are: short, normal or long. The shortest is never under 12 words." })
   -- The world: rooms, items and where players start (lode/daemons/world.lua; settings in lode/defaults/world.lua).
   self.world = get_object("lode/daemons/world")
   self.world:boot()
@@ -75,8 +79,16 @@ local LIB_DIRS = {
   "game/std/", "game/cmds/", "game/config/", "game/master",
 }
 
--- Builder files get room { }, item { } and npc { } (lode/std/prelude.lua). The lib itself gets none.
+-- Command files in a role folder (lode/cmds/players/wave) get command { }, checked before the
+-- list above. The ancestor and the finder sitting directly in cmds/ do not.
+local function is_role_command(path)
+  return path:match("^[%w_]+/cmds/[%w_]+/[^/]+$") ~= nil
+end
+
+-- Builder files get room { }, item { }, npc { } and command { } (lode/std/prelude.lua). The lib
+-- itself gets none.
 function Master:prelude(path)
+  if is_role_command(path) then return load_object("lode/std/prelude").env(path) end
   for _, skip in ipairs(LIB_DIRS) do
     if path:sub(1, #skip) == skip then return nil end
   end
@@ -113,7 +125,24 @@ local function online(self)
   pcall(metric_gauge, "players_online", n)
 end
 
+-- A kept character takes a new connection (doc/contracts/accounts.md, link dead). No new object,
+-- no "joined": the player never left the game. The preferences load again for the new id.
+local function resume(self, p, id, role)
+  load_object("lode/util/prefs").release(p) -- while p.id is still the old id
+  self.linkdead[p:name()] = nil
+  p.id, p.role, p.linkdead, p.linkdead_since = id, role, nil, nil
+  self.players[id] = p
+  pcall(metric_count, "linkdead", 1, "resumed")
+  online(self)
+  p:tell("Welcome back. Your connection was lost.\n")
+  p:see_room(true)
+end
+
 function Master:enter(id, name, role)
+  self.linkdead = self.linkdead or {} -- a reload keeps fields: an older master has none
+  local kept = self.linkdead[name]
+  if objectp(kept) then return resume(self, kept, id, role) end
+  self.linkdead[name] = nil
   local took = elsewhere(self, id, name)
   local p = clone_object("lode/std/player")
   p:setup(id, name, role)
@@ -210,6 +239,8 @@ Master.valid_idp = function(_, caller, _) return caller == "lode/daemons/login.l
 
 -- `wheal operator ARG...` (doc/contracts/accounts.md): manage accounts with no players online.
 function Master:operator(args)
+  -- `check`: the check for a game (lode/util/lint.lua, `just check-game`); it needs no account.
+  if args[1] == "check" then return load_object("lode/util/lint").operator() end
   return self.accounts:operator(args)
 end
 
@@ -231,12 +262,29 @@ function Master:input(id, line)
   self:say(p:name() .. ": " .. load_object("lode/util/emoji").expand(line) .. "\n")
 end
 
+-- Link dead is for one purpose: a fight holds a gone fighter (R86). Not in a fight, not placed yet
+-- (no saved record read), or a take-over: the character is destructed as always.
+local function keeps(self, id, p, name)
+  if load_object("lode/daemons/settings").get().linkdead_seconds == 0 or not p.placed then return false end
+  local reg = find_object("lode/daemons/encounters")
+  return reg ~= nil and reg:of(p) ~= nil and not elsewhere(self, id, name)
+end
+
 function Master:disconnect(id)
   local p = self.players[id]
   if not p then return end
   local name = p:name()
   p:save() -- before remove(): the carried items are destroyed with the player
   self.accounts:left(id)
+  if keeps(self, id, p, name) then
+    self.players[id] = nil
+    self.linkdead = self.linkdead or {}
+    self.linkdead[name] = p
+    p.linkdead, p.linkdead_since = true, time()
+    load_object("lode/util/modal").clear(p) -- a question asked of a lost connection is stale
+    pcall(metric_count, "linkdead", 1, "kept")
+    return online(self)
+  end
   self.players[id] = nil
   online(self)
   destruct(p) -- cancels its call_outs and gives its connection back
@@ -249,8 +297,32 @@ function Master:lib_error(file, line, message, conn)
   if self.bugs then pcall(self.bugs.on_error, self.bugs, file, line, message, conn) end
 end
 
+-- Let a kept character go: saved, destructed, and its preferences freed (a lazy read may have loaded them).
+local function reap(self, name, p, how)
+  self.linkdead[name] = nil
+  if not objectp(p) then return end
+  p:save()
+  load_object("lode/util/prefs").release(p)
+  destruct(p)
+  pcall(metric_count, "linkdead", 1, how)
+  self:say("* " .. name .. " left\n")
+end
+
+-- Every heartbeat: a kept character goes when its fight is over or linkdead_seconds have passed.
+local function sweep(self)
+  if not self.linkdead or next(self.linkdead) == nil then return end
+  local limit = load_object("lode/daemons/settings").get().linkdead_seconds
+  local reg = find_object("lode/daemons/encounters")
+  for name, p in pairs(self.linkdead) do
+    if not objectp(p) then self.linkdead[name] = nil
+    elseif not (reg and reg:of(p)) then reap(self, name, p, "reaped_fight")
+    elseif time() - p.linkdead_since >= limit then reap(self, name, p, "reaped_time") end
+  end
+end
+
 function Master:heartbeat()
   self.beats = self.beats + 1
+  sweep(self)
   self:say("* tick " .. self.beats .. "\n")
 end
 
@@ -267,8 +339,10 @@ end
 function Master:shutdown(left)
   if left ~= 0 then return end
   self.world:flush()
-  for _, p in pairs(self.players) do
-    if objectp(p) then p:save() end
+  for _, group in ipairs({ self.players, self.linkdead or {} }) do
+    for _, p in pairs(group) do
+      if objectp(p) then p:save() end
+    end
   end
 end
 
