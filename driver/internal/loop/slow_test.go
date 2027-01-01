@@ -98,7 +98,7 @@ func (c *client) pingOK(t *testing.T) time.Duration {
 	t.Helper()
 	start := time.Now()
 	c.Write([]byte("ping\n"))
-	c.expect(t, "pong")
+	c.expectWithin(t, "pong", 2*stallLimit) // the caller compares the wait with stallLimit
 	return time.Since(start)
 }
 
