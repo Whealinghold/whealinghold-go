@@ -132,6 +132,9 @@ jewelry and weapons. An item says which one repairs it:
   data that is read only when a game names it (the same folder ADR 0018 plans).
   It gives `armor`, `jewelry` and `weapons`. A cyberpunk game might write
   `implants` and `firmware`, and a science-fiction game `hulls` and `sensors`.
+- A category may set `skill = false`. Then repair needs no skill, and the
+  hook still decides who may repair, so a machine, a shop or any character can
+  mend that category. A game with no skills at all uses this.
 - The skill for a category is `repair_<category>`, so the fantasy kit gives
   `repair_armor`, `repair_jewelry` and `repair_weapons`.
 - `Condition.repair(item, amount, by, why)` asks whether `by` may repair this
@@ -196,6 +199,13 @@ with the same `from`; and no band at `from = 0`.
 
 ## Not decided here
 
+- **One number for the whole item.** An item has one condition. A suit with
+  separate plates, or a cyber-limb with several systems, would need parts that
+  each have a condition. That is an extension, and the events and bands would
+  serve it.
+- **Things that are not items.** Ships, buildings and vehicles have a
+  condition in some games. They could use the same module, and this ADR does
+  not make them.
 - **The numbers.** Wear per blow, durability per grade, repair amounts and
   costs are game rules. The grades of ADR 0021 may suggest a default durability
   later, and we have not decided that.

@@ -88,7 +88,9 @@ remove one with `false`. It does not restate the table.
 ### Which grade an item has
 
 - An item file may set `level` (a whole number from 1 to 1000). Items get
-  the field in the schema, checked like other numbers.
+  the field in the schema, checked like other numbers. The scale is the
+  game's: bands are only `from` numbers, so a game with five tiers writes five
+  bands at 1 to 5, and a game with no levels sets `grade` by hand.
 - An item file may set `grade` (a grade id) to override the band, for a
   unique item.
 - The grade is: the item's `grade` if it has one, else the band of its
@@ -125,9 +127,12 @@ grade reads "a Sound axe", and one of Fine grade reads "a Fine axe".
   `label()`: inventory, room contents, examine, the worn list, and the
   messages of pick up, drop, wear and remove. A line about an item with no
   grade is the same as today.
-- The word goes after a leading article (`a`, `an`, `the`, `some`) and before
-  the rest of the name, and `a` becomes `an` where the grade word needs it.
-  One helper in `lode/util/text.lua` does it, so no author writes it.
+- The default puts the word after a leading article (`a`, `an`, `the`,
+  `some`) and before the rest of the name, and `a` becomes `an` where the
+  grade word needs it. One helper in `lode/util/text.lua` does it, so no
+  author writes it. The place of the word is data: `texts.line = "{article}
+  {grade} {name}"` in the grades config. A game, or a language with the
+  adjective after the noun, changes the template and nothing else.
 - The grade is a word, in a steady place. A listener hears it first in the
   noun phrase, and a braille display reads it without a symbol. Colour and a
   glyph are extra, and reader mode removes the glyph.
@@ -185,6 +190,9 @@ to 1000; and a grade that no shipped item uses, as information only.
   either easy.
 - **The article rule for other languages.** The helper handles English
   articles only.
+- **More than one axis.** The design has one scale of grades. A game that
+  wants rarity and quality as two words needs a second named scale. That is
+  an addition, and nothing here blocks it.
 - **A grade for an NPC, or for a room.** NPCs have a `level` that means
   something else. We do not grade them.
 - **Colour values and glyphs.** Chosen when it is built, checked against the

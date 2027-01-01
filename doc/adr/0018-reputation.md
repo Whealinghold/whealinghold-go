@@ -562,6 +562,13 @@ builder can see why a shop is dear. Its names are open.
 
 ## Not decided here
 
+- **Who holds a standing.** A standing belongs to a character and is saved
+  with it. An NPC or a faction holding standing towards another faction (a
+  war between two guilds), and a standing shared by one account, are not
+  covered. The measure and the tree would serve them. Only the saved document
+  and the `who` argument would change.
+- **Fractions.** Measures are whole numbers. A game that wants a finer scale
+  picks a larger `max`. Fractions are left open under "Whole numbers".
 - **Command names** (`/rep`, `/title`) and how they sit with the other
   commands and aliases.
 - **Whole numbers at each level.** Cutting toward zero means ten acts of 1
