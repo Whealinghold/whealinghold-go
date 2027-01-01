@@ -352,7 +352,10 @@ L8. **Failure cache:** `lode/daemons/world` caches a failed `get_object` of a ro
     the same error.
 L9. **`lode/std/void`** is the always-available fallback room: no exits, not persistent.
 L10. **Master:** `Master:enter` places the player (restored room, else start, else void).
-    `disconnect` saves, then destructs the player. `valid_clone` and `valid_destruct` as in the
+    `disconnect` saves, then destructs the player, unless the player is in a fight and
+    link dead is on: then it saves, frees the session, sets `linkdead` and keeps the object
+    in `master.linkdead[name]` until it resumes or is let go (`doc/contracts/accounts.md`).
+    Guard `master.linkdead` with `objectp` too. `valid_clone` and `valid_destruct` as in the
     table above. Guard every `self.players` iteration with `objectp` (`elsewhere()` and
     `disconnect` call methods on entries that may be dead), and purge in the player's `remove`.
 L11. **Persistence rules 1 to 8 above are lib policy**, implemented in `lode/daemons/world.lua` and

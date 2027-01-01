@@ -115,6 +115,9 @@ helpers are in `lode/util/text.lua` and `lode/cmds/prompt.lua`.
       mode gets an exits sentence ("Exits: north and south.", `Text.list`) and no padding.
       Recommend `/brief on` to readers: moving shows only the room title and exits, and `look` is always
       full. Use `see_room()` after a teleport so brief mode is respected.
+- [ ] Fight text goes through `lode/util/report.lua` (`self:event{...}` in an
+      encounter, `doc/lib/report.md`), or `Report.check` passes in your test.
+      No timer or countdown text, and one short sentence to an event.
 - [ ] Anything sent with `gmcp()` also exists as text (see `contracts/gmcp.md`, "Plain-text
       fallback").
 - [ ] Player text goes through `escape()`. An emoji never carries meaning alone (`emoji.md`).

@@ -22,6 +22,7 @@ local DEFAULTS = {
   elevated_roles = {},
   reset_ttl = 86400,
   login_timeout = 120,
+  linkdead_seconds = 120,
   first_account_role = "site_owner",
   max_failures = 5,
   lockout_seconds = 300,
@@ -46,6 +47,8 @@ function Settings.get()
   if not MULTIPLAY[cfg.multiplay] then cfg.multiplay = DEFAULTS.multiplay end
   cfg.password_min = math.max(cfg.password_min, 8) -- never weaker than this
   cfg.max_characters = math.max(cfg.max_characters, 1)
+  -- 0 turns link dead off. Below 10 s a fighter could not come back before the reap.
+  cfg.linkdead_seconds = cfg.linkdead_seconds <= 0 and 0 or math.max(math.floor(cfg.linkdead_seconds), 10)
 
   -- Rank order: role_order as written, then any role that is only in roles.
   -- Lua tables have no key order, so roles without role_order are sorted by

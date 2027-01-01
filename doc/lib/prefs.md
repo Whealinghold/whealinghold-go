@@ -37,6 +37,7 @@ a separate command and a separate saved field for each option.
 | `prompt` | bool | Send a prompt line after each command. On by default. |
 | `prompt_format` | text | The prompt template. Setting it turns `prompt` on. |
 | `time` | enum | `local`, `home` or `off`: which clock the `time` and `date` verbs read (`calendar.md`). Defined in `Master:create`. |
+| `report_length` | enum | `short`, `normal` or `long`: how long fight reports are. It scales the words for each second, never the floor of 12 (`report.md`). Defined in `Master:create`. |
 | `accuracy` | enum | The finest time level the player wants, never finer than the clock allows. The values are the level names of `game/config/calendar.lua`, so it is defined in `Master:create` too. |
 
 ## The prompt template

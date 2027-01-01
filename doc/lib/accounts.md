@@ -14,8 +14,11 @@ and the driver side is in `doc/contracts/accounts.md`.
    message, after a short delay.
 4. Pick a character by number or name, or type `new`. The first character of an
    account is named at once: the lib asks for the name.
-5. In the game: `/quit` leaves. `/reset`, `/lock` and `/unlock` are for staff, and `/promote` is
-   for the site owner (below).
+5. In the game: `/quit` leaves. A player who drops or quits in a fight is held
+   in it for a while (`linkdead_seconds`). Logging in again returns to the same
+   character, with "Welcome back. Your connection was lost." Outside a fight
+   the character leaves at once. `/reset`, `/lock` and `/unlock` are for
+   staff, and `/promote` is for the site owner (below).
 
 The first account created on an empty database gets `first_account_role`
 (default `site_owner`) for its first character: whoever registers first on a new
@@ -39,6 +42,7 @@ A game key replaces the whole shipped value (give a full list for `providers`, n
 | `elevated_roles` | `{}` | Roles that ask for the password again when a character is chosen, after the player has already logged in. Off by default; a game that wants it lists the roles, for example `{"admin","site_owner"}`. |
 | `reset_ttl` | `86400` | Seconds an admin's temporary password works. |
 | `login_timeout` | `120` | Seconds without input before an unfinished login is closed. |
+| `linkdead_seconds` | `120` | Seconds a character that drops in a fight is kept for its player to return. `0` keeps nobody; a smaller positive number counts as `10`. Keep it above three rounds at the longest pace (R84). |
 | `first_account_role` | `"site_owner"` | Role of the first character on an empty database. A game whose own `roles` has no such role gives it the top role of `role_order`. |
 | `max_failures` | `5` | Failed logins for one account name before it is locked. |
 | `lockout_seconds` | `300` | Length of a lockout, and the window failures are counted in. |

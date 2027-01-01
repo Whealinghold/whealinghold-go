@@ -11,7 +11,7 @@ All four are required. A missing apply is an error each time it is called.
 |---|---|
 | `connect(self, id)` | A client connected. `id` is the connection id. |
 | `input(self, id, line)` | A client sent a line (no newline). |
-| `disconnect(self, id)` | A client left, or the driver dropped it as too slow. |
+| `disconnect(self, id)` | A client left, or the driver dropped it as too slow. The driver only reports it. What becomes of the character is lib policy (`doc/contracts/accounts.md`, link dead). |
 | `heartbeat(self)` | Every heartbeat interval (2s today). |
 
 ```lua

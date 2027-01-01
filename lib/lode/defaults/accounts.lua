@@ -24,6 +24,7 @@ return {
   elevated_roles = {},             -- roles that ask for the password again when chosen; none by default
   reset_ttl = 86400,               -- seconds a temporary password stays valid
   login_timeout = 120,             -- seconds without input before an unfinished login is closed
+  linkdead_seconds = 120,          -- seconds a character that drops in a fight is kept (0 = never; else 10 or more)
   first_account_role = "site_owner", -- role of the first character on an empty database; everyone after is a player
   max_failures = 5,                -- failed logins per account name before a lockout
   lockout_seconds = 300,           -- length of a lockout, and the window failures are counted in

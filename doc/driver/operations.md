@@ -87,6 +87,13 @@ and boundary events. `doc/lib/calendar.md` ("Metrics") lists each one. Watch
 `wheal_lib_time_state` (2 is degraded), `wheal_lib_time_unsaved` (1 for long
 means the store is failing) and `wheal_lib_time_config_errors`.
 
+The encounter clock (`lib/lode/std/encounter.lua`) makes 7 more names, all
+starting `encounter_`: hook errors, fights started and ended, rounds per fight,
+fighter presence, refused joins and the size of the books.
+`doc/lib/encounter.md` ("Metrics") lists each one. Watch
+`wheal_lib_encounter_hook_errors` (a game hook is breaking and ending fights)
+and `wheal_lib_encounter_fighters` (a value that never falls back is a leak).
+
 The label is a command name or a role, a small fixed set. Lib metrics are
 limited to 64 names and 512 series in all, so a game with very many commands may
 hit that limit. The lib ignores the error and the extra commands go uncounted.

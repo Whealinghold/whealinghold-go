@@ -45,6 +45,8 @@ doc/
     commands.md          commands by role, one file each, the ancestor class
     areas.md             `area.lua`: what an area is, its world and clock (built)
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
+    encounter.md         the encounter clock: the saved pace, /pace, /last, /report and link dead (built)
+    report.md            round reports: the word budget, order, cuts, wrapping, the reader kit and the reader test (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)

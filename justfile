@@ -47,6 +47,14 @@ vuln:
 hooks:
     git config core.hooksPath .githooks
 
+# Break the encounter clock on purpose, one change at a time: the law must fail for each (minutes; capped CPU and RAM, see scripts/capped)
+mutate-encounter:
+    scripts/capped env ENCOUNTER_MUTATE=1 go test -count=1 -timeout 30m -run 'TestEncounterMutants|TestReportMutants' ./driver/internal/vm/luart/
+
+# Break link dead and /pace on purpose, one change at a time: the law or the unit tests must fail for each (capped CPU and RAM)
+mutate-linkdead:
+    scripts/capped env LINKDEAD_MUTATE=1 go test -count=1 -timeout 30m -run TestLinkdeadMutants ./driver/internal/vm/luart/
+
 # Syntax and whitespace check of every lib/*.lua file, and that the efun stubs match the driver (lib/stubs)
 lua-check:
     go test -count=1 -run 'TestLuaCheck|TestEfunStubs' ./driver/internal/vm/luart

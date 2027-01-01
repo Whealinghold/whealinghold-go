@@ -14,6 +14,11 @@ Your choices are saved with your character.
 
 - `brief`: `on` or `off`. Moving shows only the room name and exits. `look`
   always shows the whole room. `/brief on|off` is a short way to set it.
+- `pace`: 0 to 20 seconds. The shortest round you want in a fight, 0 for none.
+  `/pace` is a short way to set it (`help pace`).
+- `report_length`: `short`, `normal` or `long`. How much of each round of a
+  fight you hear. Short reports leave out more and say how many events were
+  left out. Even the shortest is never under 12 words (`help reports`).
 - `prompt`: `on` or `off`. Send a prompt line after each command.
 - `time`: `local`, `home` or `off`. Which clock `time` and `date` read
   (`help time`).

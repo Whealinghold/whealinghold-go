@@ -2,6 +2,7 @@ package luart
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,11 +60,21 @@ func reach(t *testing.T, run func(), covered func() bool) {
 	}
 }
 
-func arMissing(st *arStats, keys []string) []string {
+// arMissing lists the keys hit too seldom: every key must be hit least times, and a key in rare at
+// least that many. One hit in a whole run is luck, not coverage.
+func arMissing(st *arStats, least int, rare map[string]int, keys []string) []string {
 	var missing []string
+	// a name in rare is a key too: a floor that nothing checks proves nothing
+	keys = slices.Concat(keys, slices.Collect(maps.Keys(rare)))
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
 	for _, k := range keys {
-		if st.n[k] == 0 {
-			missing = append(missing, k)
+		need := least
+		if r, ok := rare[k]; ok {
+			need = r
+		}
+		if st.n[k] < need {
+			missing = append(missing, fmt.Sprintf("%s (%d of %d)", k, st.n[k], need))
 		}
 	}
 	return missing
@@ -73,19 +84,29 @@ func arMissing(st *arStats, keys []string) []string {
 // is still unreached.
 func arNeed(t *testing.T, st *arStats, law string, run func(), keys ...string) {
 	t.Helper()
+	arNeedMin(t, st, law, run, 1, nil, keys...)
+}
+
+// arNeedMin is arNeed with a least count: every key must be hit least times, and a key in rare at
+// least that many.
+func arNeedMin(t *testing.T, st *arStats, law string, run func(), least int, rare map[string]int, keys ...string) {
+	t.Helper()
 	reach(t, run, func() bool {
-		m := arMissing(st, keys)
+		m := arMissing(st, least, rare, keys)
 		if len(m) > 0 {
 			t.Logf("%s unreached so far: %v", law, m)
 		}
 		return len(m) == 0
 	})
-	missing := arMissing(st, keys)
+	missing := arMissing(st, least, rare, keys)
 	t.Logf("%s reached: %v", law, st.n)
 	if len(missing) > 0 && !t.Failed() {
-		t.Errorf("%s never reached: %v", law, missing)
+		t.Errorf("%s not reached often enough: %v", law, missing)
 	}
 }
+
+// arMutate, when set (by the mutation proof of a law), breaks the copy of lib/ the runs boot from.
+var arMutate func(dir string)
 
 // arHost boots the lib in a directory shared by the runs (a copy per run is too slow). The files are
 // written again each run, and the ones in remove are deleted.
@@ -94,6 +115,9 @@ func arHost(t *testing.T, st *arStats, files map[string]string, remove []string)
 	if st.dir == "" {
 		first := newTimeLaw(t, files, nil, nil)
 		st.dir = first.dir
+		if arMutate != nil {
+			arMutate(st.dir)
+		}
 		_ = first.rt.Close()
 	}
 	for _, r := range remove {

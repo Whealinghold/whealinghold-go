@@ -99,7 +99,7 @@ local function edit(list, key, spec)
     if type(r) ~= "table" then return nil, "remove." .. key .. ": must be a list of names" end
     local gone = {}
     for i, n in ipairs(r) do
-      if not names[n] then return nil, "remove." .. key .. "[" .. i .. "]: no '" .. tostring(n) .. "' to remove" .. (type(n) == "string" and Suggest.hint(n, names) or "") end
+      if type(n) ~= "string" or not names[n] then return nil, "remove." .. key .. "[" .. i .. "]: no '" .. tostring(n) .. "' to remove" .. (type(n) == "string" and Suggest.hint(n, names) or "") end
       gone[n] = true
     end
     local out = {}

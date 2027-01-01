@@ -12,6 +12,10 @@
 - `time`, `date`: what time and day it is (`help time`).
 - `help [topic]` or `/help [topic]`: read a help topic.
 - `/brief on|off`: short room descriptions when you move.
+- `/pace [seconds|off]`: the shortest round you want in a fight (`help pace`).
+- `/choose <action>`: choose what you do this round (`help choose`).
+- `/left`: how long is left in this round (`help reports`).
+- `/last [number]`, `/report`: hear fight reports again (`help reports`).
 - `/prompt`: control the input prompt.
 - `/colour`: choose the colour of room names, exits and boxes (`help colours`).
 - `/pref`: list and change your settings (`help prefs`).
