@@ -143,10 +143,11 @@ func (l *TimeFeatureLaw) Check(c *lexlegis.C) { l.tsStaff.Check(c) }
 
 func TestTimeFeatureLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeFeatureLaw {
-		return &TimeFeatureLaw{tfLaw{tsStaff: tsStaff{arBase: arBase{t: t, st: st}}}}
-	})
-	arNeed(t, st, t.Name(), "set/done", "pause/done", "resume/done", "nobuild/set", "denied/set", "travel", "advance", "restart",
+	arNeed(t, st, t.Name(), func() {
+		lexlegis.Run(t, func() *TimeFeatureLaw {
+			return &TimeFeatureLaw{tfLaw{tsStaff: tsStaff{arBase: arBase{t: t, st: st}}}}
+		})
+	}, "set/done", "pause/done", "resume/done", "nobuild/set", "denied/set", "travel", "advance", "restart",
 		"pref/time/home", "pref/accuracy/hour", "pref/accuracy/minute", "pref/rejected",
 		"ask/exact/earth", "ask/minute/far", "ask/hour/far")
 }

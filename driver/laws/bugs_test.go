@@ -1789,14 +1789,24 @@ func (*BugsLaw) MaxActions() int { return 25 }
 
 func TestBugsLaw(t *testing.T) {
 	dir := bugLibDir(t, bugCfg)
-	lexlegis.Run(t, func() *BugsLaw { return &BugsLaw{dir: dir} })
-	bugSeen.Lock()
-	defer bugSeen.Unlock()
-	for _, k := range []string{"filed", "filed-player", "dup", "rate", "rateacct", "full-open", "full-total", "toolong", "badchars", "usage",
+	keys := []string{"filed", "filed-player", "dup", "rate", "rateacct", "full-open", "full-total", "toolong", "badchars", "usage",
 		"claim", "takeover", "takeover-denied", "offline-claimer-rank", "release", "release-denied", "release-other",
 		"comment", "comment-cap", "close", "closed-twice", "reopen", "reopen-full", "reopen-clears-notice", "purge", "purge-clears-notice",
 		"show", "list-more", "list-empty", "list-claimed", "closed-list", "closed-more", "deny", "nosuch",
-		"notify-online", "notify-offline", "notify-overflow", "restart", "restart-stale", "restart-lost"} {
+		"notify-online", "notify-offline", "notify-overflow", "restart", "restart-stale", "restart-lost"}
+	reach(t, func() { lexlegis.Run(t, func() *BugsLaw { return &BugsLaw{dir: dir} }) }, func() bool {
+		bugSeen.Lock()
+		defer bugSeen.Unlock()
+		for _, k := range keys {
+			if bugSeen.n[k] == 0 {
+				return false
+			}
+		}
+		return true
+	})
+	bugSeen.Lock()
+	defer bugSeen.Unlock()
+	for _, k := range keys {
 		t.Logf("%s: %d", k, bugSeen.n[k])
 		if bugSeen.n[k] == 0 {
 			t.Errorf("the law never exercised %s, so it checks nothing about it", k)

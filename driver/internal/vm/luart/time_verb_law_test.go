@@ -472,13 +472,12 @@ func (l *TimeVerbFallbackLaw) Given() error    { l.variant = "fallback"; return 
 
 func tvRun[L lexlegis.Law](t *testing.T, mk func(arBase) L, common bool, need ...string) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) })
 	base := []string{"move/ok", "move/blocked", "pref/accepted", "pref/rejected", "pref/reset", "type/chat",
 		"type/home", "advance", "reader/on", "reader/off", "relog", "clock/earth", "clock/capped"}
 	if common {
 		base = append(base, "type/off", "type/empty", "clock/far", "break")
 	}
-	arNeed(t, st, t.Name(), append(base, need...)...)
+	arNeed(t, st, t.Name(), func() { lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) }) }, append(base, need...)...)
 }
 
 func TestTimeVerbLaw(t *testing.T) {

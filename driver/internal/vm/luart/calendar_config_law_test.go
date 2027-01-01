@@ -610,7 +610,11 @@ func (l *CalendarConfigLaw) Check(c *lexlegis.C) { c.Verify(l.bad == "", "%s", l
 func TestCalendarConfigLaw(t *testing.T) {
 	w := newCalWorld(t)
 	st := &calTally{seen: map[string]int{}}
-	lexlegis.Run(t, func() *CalendarConfigLaw { return &CalendarConfigLaw{calWorld: w, st: st} })
+	short := func() bool {
+		return st.valid < 20 || st.edges < 30 || st.boundary < 40 || st.one < 60 || st.two < 20 || st.hook < 10 || st.extras < 20 || st.wholeSpec < 10 ||
+			st.rejected < 80 || st.accepted < 50 || st.hookDropped < 5 || st.hookEmpty < 3 || len(st.seen) < 55
+	}
+	reach(t, func() { lexlegis.Run(t, func() *CalendarConfigLaw { return &CalendarConfigLaw{calWorld: w, st: st} }) }, func() bool { return !short() })
 	t.Logf("calendar config law: %+v", *st)
 	if st.valid < 20 || st.edges < 30 || st.boundary < 40 || st.one < 60 || st.two < 20 || st.hook < 10 || st.extras < 20 || st.wholeSpec < 10 ||
 		st.rejected < 80 || st.accepted < 50 || st.hookDropped < 5 || st.hookEmpty < 3 {

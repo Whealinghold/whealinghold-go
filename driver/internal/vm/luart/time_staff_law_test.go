@@ -587,8 +587,9 @@ func tsOverview(m *tsModel, out string) string {
 
 func TestTimeCommandParseLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeCommandParseLaw { return &TimeCommandParseLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, t.Name(), "set/done", "set/date", "set/month", "set/time", "set/invalid", "set/beyond", "set/noclock", "set/usage",
+	arNeed(t, st, t.Name(), func() {
+		lexlegis.Run(t, func() *TimeCommandParseLaw { return &TimeCommandParseLaw{arBase: arBase{t: t, st: st}} })
+	}, "set/done", "set/date", "set/month", "set/time", "set/invalid", "set/beyond", "set/noclock", "set/usage",
 		"pause/done", "pause/already", "pause/noclock", "pause/usage", "resume/done", "resume/notpaused", "resume/noclock", "resume/usage",
 		"show/overview", "show/usage", "advance", "set/near_limit", "advance/clamped")
 }
@@ -979,10 +980,9 @@ func (l *TimeStaffCustomLaw) Given() error { l.variant = "custom"; return l.tsSt
 
 func tsStaffRun[L lexlegis.Law](t *testing.T, mk func(arBase) L, need ...string) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) })
 	// only what a run reaches every time: the rarer outcomes (an unknown clock, a promotion to one
 	// role) are counted in the log line above and checked by every run of TestTimeCommandParseLaw
-	arNeed(t, st, t.Name(), append([]string{"set/done", "set/usage", "pause/done", "resume/done", "nobuild/set", "denied/set", "usage/bogus",
+	arNeed(t, st, t.Name(), func() { lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) }) }, append([]string{"set/done", "set/usage", "pause/done", "resume/done", "nobuild/set", "denied/set", "usage/bogus",
 		"ask/date/earth", "ask/date/far", "travel", "advance", "restart"}, need...)...)
 }
 

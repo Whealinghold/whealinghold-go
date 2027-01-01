@@ -566,7 +566,14 @@ func TestMailLaw(t *testing.T) {
 			t.Fatalf("the directed script for %s no longer reaches it", name)
 		}
 	}
-	lexlegis.Run(t, func() *MailLaw { return &MailLaw{dir: dir} })
+	reach(t, func() { lexlegis.Run(t, func() *MailLaw { return &MailLaw{dir: dir} }) }, func() bool {
+		for _, n := range mailSeen {
+			if n.Load() == 0 {
+				return false
+			}
+		}
+		return true
+	})
 	for k, n := range mailSeen {
 		t.Logf("%s: %d", k, n.Load())
 		if n.Load() == 0 {

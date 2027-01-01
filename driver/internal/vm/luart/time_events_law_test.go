@@ -919,8 +919,9 @@ func (l *TimeEventLaw) Actions() []lexlegis.ActionDef {
 
 func TestTimeEventLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeEventLaw { return &TimeEventLaw{evBase{arBase: arBase{t: t, st: st}}} })
-	arNeed(t, st, "TimeEventLaw", "advance", "advance/tick", "live/checked", "on/ok", "on/kind", "on/clock", "on/object",
+	arNeed(t, st, "TimeEventLaw", func() {
+		lexlegis.Run(t, func() *TimeEventLaw { return &TimeEventLaw{evBase{arBase: arBase{t: t, st: st}}} })
+	}, "advance", "advance/tick", "live/checked", "on/ok", "on/kind", "on/clock", "on/object",
 		"on/off", "off/true", "off/false", "destruct/rec", "destruct/throw", "destruct/mut", "destruct/again",
 		"revive/new", "revive/alive", "toggle/true", "toggle/false", "reload", "set/ok", "set/refused", "set/noclock",
 		"pause/ok", "pause/refused", "pause/noclock", "resume/ok", "resume/refused", "resume/noclock",
@@ -1135,10 +1136,11 @@ func (l *TimeEventClockLaw) Actions() []lexlegis.ActionDef {
 
 func TestTimeEventClockLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeEventClockLaw {
-		return &TimeEventClockLaw{evBase: evBase{arBase: arBase{t: t, st: st}}}
-	})
-	arNeed(t, st, "TimeEventClockLaw", "advance", "advance/tick", "live/checked", "on/ok", "on/kind", "on/clock",
+	arNeed(t, st, "TimeEventClockLaw", func() {
+		lexlegis.Run(t, func() *TimeEventClockLaw {
+			return &TimeEventClockLaw{evBase: evBase{arBase: arBase{t: t, st: st}}}
+		})
+	}, "advance", "advance/tick", "live/checked", "on/ok", "on/kind", "on/clock",
 		"on/object", "on/off", "off/true", "off/false", "destruct/rec", "toggle/true", "toggle/false",
 		"staff/set", "staff/pause", "staff/resume", "set/ok", "pause/ok",
 		"resume/ok", "resume/refused", "player/refused", "overview", "edit/drop", "edit/rate",

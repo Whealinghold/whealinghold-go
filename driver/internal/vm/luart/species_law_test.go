@@ -579,7 +579,8 @@ func TestSpeciesLaw(t *testing.T) {
 	rt, _, _ := realRT(t, speciesFilesForLaw())
 	probe := mustClone(t, rt, "t/probe")
 	stats := &speciesStats{}
-	lexlegis.Run(t, func() *SpeciesLaw { return &SpeciesLaw{rt: rt, probe: probe, stats: stats} })
+	reach(t, func() { lexlegis.Run(t, func() *SpeciesLaw { return &SpeciesLaw{rt: rt, probe: probe, stats: stats} }) },
+		func() bool { return stats.ok >= 10 && stats.err >= 10 && stats.games >= 3 && stats.deep >= 1 })
 	t.Logf("species law: %+v", *stats)
 	if stats.ok < 10 || stats.err < 10 || stats.games < 3 || stats.deep < 1 {
 		t.Errorf("the law did not reach every outcome: %+v", *stats)
