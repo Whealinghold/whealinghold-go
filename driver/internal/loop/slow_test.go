@@ -98,9 +98,12 @@ func (c *client) pingOK(t *testing.T) time.Duration {
 	t.Helper()
 	start := time.Now()
 	c.Write([]byte("ping\n"))
-	c.expect(t, "pong")
+	c.expectWithin(t, "pong", 2*stallLimit) // the caller compares the wait with stallLimit
 	return time.Since(start)
 }
+
+// stallLimit is the longest a healthy client may wait while another client is dropped.
+const stallLimit = 5 * time.Second
 
 func skipShort(t *testing.T) {
 	t.Helper()
@@ -131,10 +134,12 @@ func TestSlowClientDropped(t *testing.T) {
 	if rt.disconnects(1) != 1 {
 		t.Fatalf("slow client not dropped: Disconnect count %d", rt.disconnects(1))
 	}
-	if worst > time.Second {
+	// The fault to catch is a loop stalled for the 10 s write deadline. The bound is 5 s and
+	// not 1 s because a CI runner under -race, with other packages running, took 1.7 s.
+	if worst > stallLimit {
 		t.Errorf("the other client waited %v for a reply while the slow one was dropped", worst)
 	}
-	if d := other.pingOK(t); d > time.Second {
+	if d := other.pingOK(t); d > stallLimit {
 		t.Errorf("other client ping after the drop took %v", d)
 	}
 

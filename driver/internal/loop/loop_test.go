@@ -49,7 +49,13 @@ func (c *client) greeting(t *testing.T) {
 // expect reads lines until one contains want.
 func (c *client) expect(t *testing.T, want string) {
 	t.Helper()
-	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	c.expectWithin(t, want, 2*time.Second)
+}
+
+// expectWithin is expect with a longer wait, for a test that measures the wait itself.
+func (c *client) expectWithin(t *testing.T, want string, wait time.Duration) {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(wait))
 	for {
 		line, err := c.r.ReadString('\n')
 		if err != nil {

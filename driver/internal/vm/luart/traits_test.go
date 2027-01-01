@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 
@@ -13,6 +14,13 @@ import (
 // realRT builds a runtime over a copy of the real lib plus extra files.
 func realRT(t *testing.T, extra map[string]string) (*Runtime, *recorder, string) {
 	t.Helper()
+	return realRTTimeout(t, extra, 0)
+}
+
+// realRTTimeout is realRT with a limit for one apply (0: the default of 1 s). A test that does a lot
+// of work in one apply gives itself more, because a CI runner under -race is several times slower.
+func realRTTimeout(t *testing.T, extra map[string]string, limit time.Duration) (*Runtime, *recorder, string) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../../../../lib")); err != nil {
 		t.Fatal(err)
@@ -21,7 +29,7 @@ func realRT(t *testing.T, extra map[string]string) (*Runtime, *recorder, string)
 		write(t, dir, name, src)
 	}
 	h := &recorder{sent: map[vm.ConnID]string{}}
-	rt, err := New(Config{LibDir: dir, Master: "game/master"}, h)
+	rt, err := New(Config{LibDir: dir, Master: "game/master", Timeout: limit}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
