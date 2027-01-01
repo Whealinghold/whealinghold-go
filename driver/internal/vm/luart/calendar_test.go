@@ -35,7 +35,7 @@ func calEval(t *testing.T, files map[string]string, exprs []string) []string {
 		files = map[string]string{}
 	}
 	files["t/probe.lua"] = b.String()
-	rt, _, _ := realRT(t, files)
+	rt, _, _ := realRTTimeout(t, files, 30*time.Second) // TestCalendarMatchesModel does 1700 conversions in one apply
 	got, err := call_(rt, t)
 	if err != nil {
 		t.Fatal(err)

@@ -35,7 +35,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17-alpine
@@ -60,14 +60,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go test -race -count=1 -coverprofile=coverage.out ./...
+      # The luart and laws packages take over ten minutes under -race on a runner, so the
+      # default per-package timeout of 10 minutes killed them.
+      - run: go test -race -count=1 -timeout 30m -coverprofile=coverage.out ./...
       # Secrets are not given to pull requests from forks, so skip the upload there.
       - name: Send coverage to Codacy
         if: ${{ env.CODACY_PROJECT_TOKEN != '' }}
+        # The reporter cannot read this checkout's git directory (InstantiationException), finds no
+        # data and exits 1, although every test passed. A coverage upload must not decide whether
+        # the tests passed. Remove this line when the upload works.
+        continue-on-error: true
         uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1.3.0
         with:
           project-token: ${{ env.CODACY_PROJECT_TOKEN }}
           coverage-reports: coverage.out
+          # Without this the reporter guessed LCOV for a Go profile, found no data and failed.
+          force-coverage-parser: go
+          language: Go
 
   build:
     runs-on: ubuntu-latest
