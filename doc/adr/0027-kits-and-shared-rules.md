@@ -1,0 +1,259 @@
+# ADR 0027: Kits and shared rules
+
+Status: proposed. Nothing is built. Owner: Andy.
+
+## Context
+
+A design review of the proposed ADRs 0015 to 0026 found the same gaps in
+several of them. Each ADR assumed that someone else had decided them:
+
+- **Kits.** Six ADRs say `kit = "<name>"` in a system's config and data in
+  `lode/kits/<name>/`. Nothing builds that. `Config.get` only overlays the
+  game's config on Lode's defaults, and `lode/kits/` does not exist. ADRs 0018
+  and 0019 named the folder `starter` and the rest named it `fantasy`.
+- **Deleting a character's saved documents.** Four ADRs promise that deleting
+  a character deletes its key. The driver has no delete. The accounts code
+  says "keys cannot be deleted" and writes `{unlinked = true}` instead.
+- **Vocabulary.** "Band", "tier" and "grade" mean the same shape of thing with
+  three names. `level` means four things. Event kinds, hook names and stage
+  names differ from ADR to ADR.
+- **The item line.** Four ADRs each add a suffix to it, in four styles, and
+  a comma in "a sword, battered" breaks a spoken list.
+- **Metrics.** The lib may have 64 metric names and 512 series in all. The
+  ADRs add more than a dozen names, and some label by a game-chosen id.
+- **Per-character documents.** ADRs 0015, 0018, 0019 and 0024 each design
+  the same loader, dirty set and flush, and none handles a failed read.
+
+Facts we checked:
+
+- `Config.get(name, {by_id = ...})` and `Config.merge_by_id` are built. They
+  are the merge tool for every layer below.
+- `accounts.lua` already writes a marker where a key cannot be deleted.
+- `doc/driver/persistence.md`: keys are at most 128 bytes and values at most
+  1 MiB. `PROTECTED` in `lib/lode/master.lua` lists the key prefixes that a
+  builder file may not save.
+- `TestStdIsGenreNeutral` scans `std`, `util`, `species` and `calendars` for
+  a list of fantasy words. It does not scan `defaults/`, `hooks/` or
+  `daemons/`, and the list has no `gem`, `iron`, `forge` or `smith`.
+
+## Decision
+
+### Kits
+
+A **kit** is a folder of optional sample data for one genre. Lode's own
+defaults are always neutral. A kit adds words and content. It is never
+required.
+
+- **Where.** `lode/kits/<kit>/`. The name is a genre: `fantasy` first. The
+  name `starter` is not used. A sci-fi or cyberpunk kit is a folder of the same
+  shape.
+- **Layout.** The folder mirrors `lode/` where it matters:
+  `config/<system>.lua` for a system's settings, `hooks/<kind>/<name>.lua` for
+  hook files, and `<thing>/<id>.lua` for data such as `materials/iron.lua`.
+- **Layers.** Lode defaults, then each kit in the order named, then the game.
+  Later wins. Tables merge by id through `Config.get(name, {by_id = ...})`.
+  `false` removes an entry from a lower layer. Hooks follow the same rule by
+  path (ADR 0020).
+- **One place names the kits.** `game/config/kits.lua` returns a list:
+  `{ "fantasy" }`. A game with no such file uses no kit. Several kits may be
+  named, and a later one wins. A system config may set `kits = false` to
+  ignore them for that system. The per-system `kit = "..."` key of the earlier
+  ADRs is dropped.
+- **Unknown kit.** `just check-game` reports an error. At boot the daemon logs
+  it once and goes on without that kit.
+- **A kit that lacks a file** for a system adds nothing for it. It is not an
+  error.
+- **`Config.get` grows the middle layer.** This needs a change to
+  `doc/lib/layout.md` first, and then to the code.
+- **A kit may not be required by Lode code.** Code must work with no kit.
+  Laws run both ways, with no kit and with the fantasy kit.
+- **A chip-and-module fixture.** The test suite keeps a small second kit
+  (`tests/kits/cyber/`) with no fantasy word in it. The same laws run against
+  it, so a fantasy assumption fails a test. ADR 0012 did the same for species.
+
+### Genre neutrality is a test
+
+`TestStdIsGenreNeutral` grows. It scans `std`, `util`, `species`,
+`calendars`, `defaults`, `hooks` and `daemons` (not `kits`). Its word list
+adds `gem`, `rune`, `iron`, `leather`, `forge`, `anvil`, `smith`, `priest`,
+`temple`, `mana`, `spell`, `sword` and `armor`. A hit needs a comment that says
+why, or a move into a kit.
+
+### Words come from `texts`
+
+Every command word and message that a system adds is data. Each system has a
+`texts` table in its config (the pattern of ADR 0019 `terms`), with neutral
+defaults such as `craft`, `recipes`, `salvage`, `fit`, `unfit` and `sets`. A
+kit or a game renames them: a cyberpunk game says `install` or `scrap`. The
+text rules of `doc/lib/conventions.md` apply to the defaults.
+
+### Vocabulary
+
+| Word | Means | Not used for |
+|------|-------|--------------|
+| **band** | a named range of a number, with a `from` (ADRs 0018, 0021, 0022, 0023) | "tier", "grade" as a general word |
+| **grade** | the band of an item's level (ADR 0021) | condition or quality |
+| **condition** | how worn an item is (ADR 0022) | grade |
+| **quality** | a material property or a crafted item's number, shown by its band (ADR 0023) | grade |
+| **stage** | a step of the event pipeline (ADR 0020) | a band |
+| **kind** | a name for an event (ADR 0020) | a class |
+| **item level** | the number a grade band reads (ADR 0021) | recipe difficulty (that is `difficulty`) or an NPC's level |
+
+- **`from` always means the low end of a band,** and each ADR says what it
+  measures: item level (0021), percent (0022), 0 to 100 (0023).
+- **Event kinds** are `noun_verb` (ADR 0020). **Stage names** are `base`,
+  `modify`, `cap`, `seal`, `apply` and `after`.
+- **`on_band` and `on_change` are `after` hooks** (ADR 0020), not config
+  functions and not item methods.
+- **Ids are not shown.** A band id such as `fine` is internal. The word a
+  player reads is the band's `name`. Ids that clash with an engine word
+  (`worn`, `fine`) are avoided in Lode's defaults.
+- **Stat words.** ADR 0015 "stats" are counters. Numbers on gear that feed a
+  game's own rules are not stats of Lode. Lode names neither.
+
+### Quantities that Lode holds are mechanism
+
+`doc/lib/conventions.md` says std holds no quantities. A few numbers are
+mechanism, not game rules, and they are allowed: an item's **level**, its
+**durability** and **condition**, a stack's **count**, and a material's
+**properties**. Lode stores them, saves them and shows their band. It never
+compares one to a stat, never spends one, and never decides what it does.
+What it does is a hook that a game writes. The conventions list is updated
+when the first of these is built.
+
+### The item line
+
+One template builds every item line, in one function, `label(item)`, so that
+a listener always hears the same order:
+
+    [count ]name[ (band)]
+
+- A **stack** says its count first: "3 iron". A single item has no count.
+- A **grade** comes before the noun, as an adjective that the game's `texts`
+  chooses: "a Keen sword" (ADR 0021). That is the name, not a suffix.
+- **Condition** is a parenthesis, and only when it is below the top band:
+  "a Keen sword (battered)". A parenthesis is list-safe: a comma is not.
+  A stack of a material shows the band of its quality in the same place:
+  "3 iron (fine)".
+- **Nothing else goes on the line.** Sockets, sets, made quality, repair
+  cost and the exact numbers appear on `examine` only, each as one short
+  sentence. A game may set `texts.line` to change the template, and the lint
+  checks that the template keeps the order.
+- Every place that names an item uses `label()`: pick up, drop, inventory,
+  examine and the messages. `short()` stays for the bare name.
+
+### Tags on items and rooms
+
+An item or room may set `tags = { "anvil", "terminal" }`, a list of opaque
+words. Lode ships none. `has_tag` is shared with the species tags of
+`defaults/tags.lua`. A **tool** or **station** is a tag that is carried or
+present in the same room. ADRs 0024 and 0028 use it. This is a schema change
+in `std/schema.lua`.
+
+### Per-character documents and deleting them
+
+**One helper.** `lode/util/chardoc.lua` loads, holds, flushes and forgets a
+per-character document. ADRs 0015, 0018, 0019 and 0024 use it and do not
+write their own. It does the following:
+
+- **Read on entry,** with the restore callback. If the read returns an error,
+  pending changes stay in memory, the read is retried after a delay, and the
+  document is **never flushed** until a read has succeeded or has returned
+  no data without an error. Pending changes are bounded (a counter or amount
+  merges, a list is cut at a limit), so memory cannot grow without end.
+- **Dirty set and slices.** Changed documents go in a dirty set. A flush
+  saves at most 20 in one call and re-arms itself with `call_out`, because a
+  `call_out` never repeats. The queue has a limit of 1024 saves, so a flush
+  never fills it alone.
+- **A failed save stays dirty** and is retried. A value that cannot be saved
+  (a number that is not finite) is rejected when it is added, not at save.
+- **Shutdown.** `Master:shutdown` and `Master:save_failed` read their list
+  from the helper's registry, not from a fixed list. A new family needs no
+  master change. It needs one `register` call.
+- **Protected keys.** Each family's prefix is added to `PROTECTED` in
+  `lib/lode/master.lua`, and a builder file cannot save it.
+- **Read does not write.** Decay and other derived values are computed when
+  read and do not mark the document dirty.
+- **A newer version.** A document with a version above the code's is read as
+  far as it can be and **never overwritten**. The character goes on with
+  defaults and the daemon logs once.
+
+**Deleting.** The driver cannot delete a key, so Lode does not promise that.
+It promises that the data is **gone**:
+
+- `lode/daemons/characters.lua` keeps the registry of families. Each system
+  calls `Characters.register("stats/")` when it loads.
+- When an account deletes a character, the accounts daemon calls
+  `Characters.forget(name)`. For each family it saves
+  `{ deleted = <stamp> }` over the key. The old content is gone. The key
+  stays, with a few bytes.
+- A loader reads a `deleted` document as empty. A new character with the same
+  name starts blank, and the first save replaces the marker.
+- Docs and help say **"cleared"**, not "removed". If the driver later gains a
+  `delete_object` efun (a contract change of its own), `forget` switches to it
+  and nothing else changes.
+- A law checks that every registered family is cleared, and that a family
+  added later is cleared too.
+
+### Metrics budget
+
+The lib may have 64 metric names and 512 series in all
+(`doc/contracts/efuns.md`). It is shared with `time_`, `encounter_` and the commands. So:
+
+- **One name for each system,** with one label `event` whose values are a
+  fixed list of at most 8 words. No game id, item, material, recipe, set or
+  measure is ever a label. A game's own ids fold into one value, `game`.
+- Proposed names (each ADR's Consequences says which it uses):
+  `events{kind}` (ADR 0020, Lode kinds and `game`), `pulse{event}`,
+  `stats{event}`, `reputation{event}`, `faith{event}`, `condition{event}`,
+  `stack{event}`, `craft{event}`, `salvage{event}`, `socket{event}`. That is
+  10 names and no more than 80 series.
+- Each ADR that adds a name lists the values of its `event` label. A lint in
+  `check-game` cannot count lib names, so the law test for each system does.
+
+### Build order
+
+The ADRs were not written in the order they must be built. The order is:
+
+| Wave | Build | Why first |
+|------|-------|-----------|
+| 0 | This ADR's kit layer, `chardoc`, `Characters`, `label()`, tags | everything else uses them |
+| 1 | ADR 0020 (pipeline), ADR 0021 (grades) | the keystone, and the smallest useful slice |
+| 2 | ADR 0016 (timed actions), ADR 0017 (pulses), ADR 0028 (gear effects), ADR 0015 (stats) | ticks and gear |
+| 3 | ADR 0023 (stacks and materials), then ADR 0022 (condition) | items that change |
+| 4 | ADR 0024 (crafting), then ADR 0026 (sets, then sockets) | uses 0023 and 0028 |
+| 5 | ADR 0025 (salvage) | uses 0022, 0023, 0024 and 0026 |
+| - | ADR 0029 (gated exits), ADR 0018 (reputation), ADR 0019 (religion) | a separate track on top of 0020 and 0016 |
+
+Each wave is shippable alone. A game that uses nothing from a later wave sees
+no change.
+
+## Consequences
+
+- No driver change. The work is the kit layer in `Config.get`, `chardoc`,
+  `Characters`, `label()`, `tags` in the schema, a wider genre test and a
+  fixture kit.
+- `doc/lib/layout.md`, `doc/lib/conventions.md` and the accounts contract
+  change first, then the code.
+- Every earlier ADR is amended to match: the kit name and layer, the word
+  band, the item line, the metric names and the delete promise.
+- A game with no kit and no new system sees no change.
+- Needs a lexlegis law with a model for: the layer order with several kits,
+  `false` removing an entry, an unknown kit, `kits = false`; `chardoc` with a
+  failing read, a held flush, slices, a newer version and a non-finite value;
+  `Characters.forget` over every family and a name reused; and `label()` for
+  every combination of count, grade and condition. Checked with mutation tests
+  through `scripts/capped`.
+- Accessibility: one item line in one order, the count first, no commas inside
+  a name, and the same words in every place that names the item.
+
+## Not decided here
+
+- **A real delete efun.** It is a driver change with its own contract.
+- **A migration runner** for saved documents. Each family carries a version
+  and reads older ones. A runner is not built.
+- **Kit versioning.** A kit changes when Lode does. We have not decided how a
+  game pins it.
+- **Who owns skills.** ADRs 0019, 0022, 0024 and 0025 lean on a skill level.
+  No ADR defines skills. Each calls a method, `who:skill_level(id)`, if the
+  game defines one, and treats a missing method as no skill.

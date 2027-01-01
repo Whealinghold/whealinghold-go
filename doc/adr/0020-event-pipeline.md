@@ -2,6 +2,9 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Revised after the design review of ADRs 0015 to 0026. Shared rules are in
+ADR 0027. Gear that acts on its wearer is in ADR 0028.
+
 ## Context
 
 An author wants to change what a key event does without editing Lode. The
@@ -33,8 +36,13 @@ Facts we checked:
   No `setmetatable`, no hand-built `return`.
 - `Config.merge_by_id` merges a table by id, and `false` removes an entry
   (`doc/lib/layout.md`). Both are built.
-- A code file under `game/` cannot replace a file in `lode/`. An override must
-  be data or a registered function.
+- A code file under `game/` cannot replace a file in `lode/`
+  (`doc/lib/layout.md`). An override must be data, or a hook file that this
+  ADR allows by name.
+- **The 1 s apply limit cannot be caught.** `pcall` catches errors only. A
+  timeout aborts the whole apply (`doc/contracts/applies.md`). A slow hook
+  therefore ends the command or the round that emitted the event. Nothing
+  here may pretend otherwise.
 - `just check-game` and `Lint.register` exist (`doc/lib/lint.md`), so a new
   system can add its own checks.
 - There is no combat yet. Damage belongs to a later unit, so the pipeline
@@ -47,7 +55,8 @@ Alternatives we weighed:
   one place that writes, and of middleware that sees an action first.
 - **Observers only** (a bus that tells listeners after the fact). It cannot
   change an outcome, so it cannot do the damage example. Calendar subscribers
-  already work this way, and they stay.
+  already work this way, and they stay. The `after` stage (below) gives a
+  place for observers that belong to an event.
 - **More override points on each class.** Simple, but each system differs, rules
   cannot share a hook, and an author cannot add a kind.
 
@@ -56,21 +65,29 @@ Alternatives we weighed:
 One small daemon, `lode/daemons/events.lua`, owns a registry of **kinds** and
 **hooks**. A system (or a game) **emits** an event of a kind. The event passes
 through fixed **stages**. Hooks sit at stages. Lode ships its own rules as
-named hooks, so an author overrides them by name. No driver change. Nothing is
-saved: the registry is rebuilt from files at boot.
+named hooks, so an author overrides them by name, except the **core** rules
+that keep an invariant (see "Core hooks and seals"). No driver change.
+Nothing is saved: the registry is rebuilt from files at boot.
 
 ### Kinds are open
 
-A kind is a name, such as `damage`, `move` or `game.rainfall`. Lode does not
-hold a closed list.
+A kind is a name, such as `item_wear` or `game_rainfall`. Lode does not hold
+a closed list.
 
-- Lode kinds are plain words. Game kinds start with `game.`. A game that
-  declares a kind without the prefix gets an error from `just check-game`, so a
-  later Lode kind never collides with an author's.
+- **Naming.** A Lode kind is one noun and one verb, joined by an underscore:
+  `living_damage`, `item_take`, `item_craft`, `socket_insert`. The metric and
+  the hook folder use the same string. The established one-word kinds of
+  earlier ADRs take this form: `move` is `living_move`, `damage` is
+  `living_damage`, `act` is `living_act`, `pickup` is `item_take`, and `drop`
+  is `item_drop`.
+- **Game kinds start with `game_`.** A game that declares a kind without the
+  prefix gets an error from `just check-game`. Lode promises never to ship a
+  kind that starts with `game_`. The folder for hooks of the kind
+  `game_rainfall` is `game/hooks/game_rainfall/`. It has no dot in it.
 - A game **declares** a kind with `game/events/<name>.lua`, a single
-  `event_kind { }` call. The file name is the kind's name after `game.`. The
-  call gives the stages, if they differ from the default, and one line for
-  each field of `data`.
+  `event_kind { }` call. The file name is the kind's name. The call gives the
+  stages, if they differ from the default, and one line for each field of
+  `data`.
 - Declaring is optional. An event of an undeclared kind runs with the default
   stages. `check-game` warns about it, because a typo in a kind name looks the
   same.
@@ -78,19 +95,31 @@ hold a closed list.
 
 ### Emitting
 
-    local ev = Events.run("damage", { amount = 12, type = "fire",
-                                      target = p }, apply)
+    local ev = Events.run("living_damage", { amount = 12, type = "fire",
+                                             target = p }, apply)
 
 `Events.run(kind, data, apply)` copies `data` (one level deep), runs the
 stages and returns the event. `apply` is a function the **emitter** passes in.
 It receives the final `data`. Lode never guesses what a change to state means,
-so each emitter supplies its own write.
+so each emitter supplies its own write. An emitter writes **once**, in the
+style of `Object:move`, so that a fault leaves no half-written state.
 
 The returned event tells the emitter what happened:
-`ev.cancelled` (a sentence or `nil`), `ev.reasons` (a list of sentences) and
-`ev.data` (the final values). An emitter in Lode must pass the reasons on to
-the player. That is a rule for Lode code and the law checks it: a change that a
-hook made is never silent.
+`ev.cancelled` (a sentence or `nil`), `ev.reasons` (a list of sentences),
+`ev.failed` (true if `apply` raised) and `ev.data` (the final values). An
+emitter in Lode must pass the reasons on to the player. That is a rule for
+Lode code and the law checks it: a change that a hook made is never silent
+(ticks are the one exception, see "Accessibility").
+
+`Events.run` returns after the whole chain has run, follow-ups included.
+
+**Preview.** `Events.preview(kind, data)` runs the stages up to and including
+`seal`, and stops. It does not call `apply`, runs no `after` hooks, queues no
+follow-ups and counts no metric. It returns the same event, so a command can
+say what would happen ("Salvaging a sword would give ..."). A hook that uses
+chance calls `ev:chance(p)`. In a preview it returns false and sets
+`ev.uncertain`, so the command may say "You might get ...". A hook cannot
+write state, so running it twice is safe.
 
 ### The event and what a hook may do
 
@@ -98,89 +127,130 @@ A hook gets the event. It may:
 
 - change fields in `ev.data`;
 - call `ev:say("The rain halves fire damage.")` to add a reason;
-- call `ev:cancel("You cannot be hurt here.")` to stop the event;
-- call `ev:emit(kind, data, apply)` to queue a follow-up event.
+- call `ev:cancel("You cannot be hurt here.")` to stop the event, but **only
+  at the `modify` stage** (Lode's own `base` hooks may cancel too);
+- call `ev:emit(kind, data, apply)` to queue a follow-up event;
+- call `ev:chance(p)` for a random outcome that a preview can recognise.
 
 A hook cannot write state directly. Only `apply` does. A hook may read any
 state. Because `data` is copied once, a hook that changes a field does not
 change the emitter's own table. A table inside `data` is shared (a shortcut:
-copy deeper if a kind needs it).
+copy deeper if a kind needs it). A hook **must not call `Events.run`**. The
+call raises a clear error that names the hook. Use `ev:emit`.
+
+A hook reads game state the way other game code does: by finding the game's
+own daemon or object (`find_object`). It has no other access.
 
 ### Stages
 
 The default stages, in order:
 
-| Stage    | Runs                                     | Typical use               |
-|----------|------------------------------------------|---------------------------|
-| `base`   | first, for what the event means          | Lode's own rules          |
-| `modify` | next, for the world and the game         | rain, events, buffs       |
-| `cap`    | after all changes                        | limits, a floor of 1      |
-| `apply`  | last, once, unless cancelled             | the one write of state    |
+| Stage    | Runs                                      | Who may hook it      |
+|----------|-------------------------------------------|----------------------|
+| `base`   | first, for what the event means           | Lode's own rules     |
+| `modify` | next, for the world and the game          | any hook             |
+| `cap`    | after all changes, for limits             | any hook             |
+| `seal`   | Lode's own code that keeps an invariant   | nobody (not a hook)  |
+| `apply`  | once, unless cancelled, the one write     | the emitter only     |
+| `after`  | last, to observe the result (read-only)   | any hook             |
 
-A kind may declare other stages, but the list is fixed for a kind. Inside a
-stage, hooks run by `order` (a number, default 50) and then by name, so the
-order never depends on how files load. The sorted list for a kind is built
-when hooks change, not for each event.
-
-`apply` is the one write, after every hook had its say. That is the part of
-Redux worth keeping: a log of changes and one place that writes.
-
-A **cancelled** event skips every later stage, including `apply`. A hook with
-`always = true` still runs, so a game can log the event. It sees
-`ev.cancelled`.
+- **Hooks may use `base`, `modify`, `cap` and `after`.** A hook that names
+  `apply` or `seal` is an error in `check-game` and is ignored at boot.
+- **`after` hooks are observers.** They see the final `ev.data` and
+  `ev.failed`, and they cannot change either. They may `emit` a follow-up. An
+  error in an `after` hook is logged and does not touch the result. This is
+  where "the value crossed a band" or "a counter went up" belong. It replaces
+  the `on_change` of ADR 0018.
+- A kind may declare other stages between `base` and `apply`, but the list is
+  fixed for a kind, and `seal`, `apply` and `after` stay last, in that order.
+- Inside a stage, hooks run by `order` (a number, default 50) and then by
+  name, so the order never depends on how files load. The sorted list for a
+  kind is built when hooks change, not for each event.
+- A **cancelled** event skips every later stage except `after`. A hook with
+  `always = true` still runs and sees `ev.cancelled`, so a game can log the
+  event.
 
 ### Hooks have names, and a file is one hook
 
 A hook is one file, `game/hooks/<kind>/<name>.lua`, with a `hook { }` call, in
 the style of `room { }` (ADR 0007):
 
-    -- game/hooks/damage/rain_dampens_fire.lua
+    -- game/hooks/living_damage/rain_dampens_fire.lua
     hook {
       stage = "modify",
       order = 60,
       run = function(ev)
-        if ev.data.type == "fire" and weather() == "rain" then
+        local sky = find_object("game/daemons/weather")
+        if ev.data.type == "fire" and sky:now() == "rain" then
           ev.data.amount = math.floor(ev.data.amount / 2)
           ev:say("The rain halves fire damage.")
         end
       end,
     }
 
-The hook's name is the kind and the file name: `damage.rain_dampens_fire`. Its
-fields are `stage`, `order` (optional), `always` (optional), `needs`
+The hook's name is the kind and the file name:
+`living_damage.rain_dampens_fire`. Its fields are `stage`, `order`
+(optional), `always` (optional), `scope` (optional, see ADR 0028), `needs`
 (optional, a sentence naming what the hook relies on) and `run`. `stage` must
-be one of the kind's stages. The same checked fields and did-you-mean errors
-apply as for the other builder files.
+be one of the kind's stages a hook may use. The same checked fields and
+did-you-mean errors apply as for the other builder files.
 
 Lode's defaults are hooks too, in `lode/hooks/<kind>/<name>.lua`, for example
-`damage.resist`. A default has no special power. It is registered first.
+`living_damage.resist`. A default is registered first.
+
+### Core hooks and seals
+
+Some Lode rules keep an invariant that other rules depend on. Salvage must
+return less than it took in (ADR 0025). Condition must stay inside 0 and the
+maximum (ADR 0022). Such a rule must not be removable by a game file.
+
+- **A seal is not a hook.** A kind may have a `seal` function in Lode code:
+  `Events.seal(kind, function(ev) ... end)`. It runs after `cap`. It may only
+  **tighten** `ev.data` (lower a number, remove an entry, cancel). It never
+  raises a value. A game has no way to replace or remove it. Every invariant
+  that a kind promises lives in its seal.
+- **A core hook** is a Lode default with `core = true`. A game file with the
+  same path, or `hook { off = true }`, does nothing for a core hook. The
+  daemon logs once and keeps the core hook. `check-game` reports it as an
+  error. A core hook is for a rule that is policy but must always run, such
+  as "a broken item gives nothing".
+- **Everything else in `lode/hooks/` is a tunable default** and may be
+  replaced or removed, as before.
+- Each kind's guide lists which of its rules are seals, core hooks and
+  tunable defaults, so an author knows what can change.
+- A game that wants to break an invariant has one way: it does not use the
+  Lode kind. It emits a `game_` kind with its own `apply`. That is a visible,
+  deliberate choice.
 
 ### How an author overrides
 
 From small to large:
 
 1. **Tune a value.** A default reads a setting from the kind's config
-   (`game/config/damage.lua`), merged by id (`Config.merge_by_id`).
+   (`game/config/<system>.lua`), merged by id (`Config.merge_by_id`).
 2. **Add a hook** at `modify`. The lib's defaults stay.
-3. **Replace by name.** A game file with the same path as a default, such as
-   `game/hooks/damage/resist.lua`, takes its place. It keeps the kind, and may
-   choose its own stage and order. The game file wins over the lib file.
-4. **Remove.** `hook { off = true }` in that file removes the default.
+3. **Replace a tunable default by name.** A game file with the same path as a
+   default, such as `game/hooks/living_damage/resist.lua`, takes its place. It
+   keeps the kind, and may choose its own stage and order. The game file wins
+   over the lib file.
+4. **Remove a tunable default.** `hook { off = true }` in that file.
 5. **Replace the emitter.** A system that is wholly the game's may emit its
-   own event and its own `apply`. It is not a way to bypass a lib kind.
+   own `game_` event and its own `apply`. It is not a way to bypass a lib
+   kind.
 
 If a game removes or replaces a default that other code needs, then
 `check-game` warns and names what depends on it (`needs` in the default).
 
-A name cannot clash inside one layer, because a path is unique.
+A name cannot clash inside one layer, because a path is unique. Kits (ADR
+0027) add one layer between Lode and the game.
 
 ### Extending later
 
 An author who wants events `a`, `b` and `c` that Lode does not have:
 
 1. Declares them in `game/events/`, optionally.
-2. Emits them: `Events.run("game.a", data, apply)`.
-3. Hooks them in `game/hooks/game.a/`, the same as any lib kind.
+2. Emits them: `Events.run("game_a", data, apply)`.
+3. Hooks them in `game/hooks/game_a/`, the same as any lib kind.
 
 No Lode file changes. A lib action that emits no event yet, such as a shop
 sale, cannot be hooked from outside. Lode emits an event at every place where
@@ -189,23 +259,36 @@ emit first. Adding an emit in Lode is a small change and does not break games.
 
 ### Safety and limits
 
-- **Hooks run under `pcall`.** An error is logged once for that hook and
-  counted. The hook is skipped and the event goes on. A broken author hook
-  never ends a fight or stops a move.
-- **Follow-ups are queued.** They run after the current event ends, `apply`
-  included, at most 4 deep, as in ADR 0018. A hook that calls `Events.run`
-  directly counts as one level deeper. Deeper calls are dropped and counted.
-- **Limits:** by default at most 64 hooks for a kind, and at most 32 reasons
-  in one event. Both are settings in `game/config/events.lua`. The extra
-  reasons are counted and dropped.
+- **Errors.** A hook runs under `pcall`. An error is logged once for that hook
+  and counted. The hook is skipped and the event goes on. Before each hook the
+  daemon copies `ev.data` (one level). On an error it **restores the copy**,
+  so a hook that changed a field and then raised leaves no trace.
+- **Timeouts.** A timeout is not an error that code can catch. It aborts the
+  apply that emitted the event: the command, the timer or the round. What
+  that leaves: nothing is written, because `apply` runs after every hook, and
+  the event is lost. The daemon keeps a small in-memory record, **in flight**,
+  and writes the running hook's name into it before each call and clears it
+  after. If the next event of that kind finds a name still in flight, that
+  hook timed out. After **3 strikes** (errors or timeouts, counted together)
+  the hook is **disabled** until it is reloaded, and the daemon logs why. A
+  game can read the list of disabled hooks in the builder command.
+- **Budget.** At most 64 hooks for a kind and at most 32 reasons in one event,
+  both settings in `game/config/events.lua`. The extra reasons are counted and
+  dropped. A count limit does not bound time, so the strike rule above is the
+  guard against a slow hook.
+- **Follow-ups are queued.** `ev:emit` queues a follow-up. It runs after the
+  parent's `after` stage, at most 4 deep, as in ADR 0018. If the parent was
+  cancelled, its follow-ups are dropped. Each follow-up has its own hook and
+  reason limits. Deeper calls are dropped and counted.
+- **`apply` errors.** If `apply` raises, the daemon logs it, sets `ev.failed`
+  and runs the `after` stage. Emitters write once, so there is no half state
+  to repair.
 - **Synchronous.** The whole pipeline runs in one call. There is no timer. A
   hook cannot wait. An effect that comes later is a new event that the game
   emits later, for example from a timed action (ADR 0016), so delays and
   damage over time still work.
-- **Time.** A slow hook is cut by the apply time limit like any code. Hooks
-  have the power of all game code. The pipeline is not a sandbox.
-- **Reload.** `update("game/hooks/damage/resist")` reloads one hook. A file with
-  a problem keeps the old hook and logs why.
+- **Reload.** `update("game/hooks/living_damage/resist")` reloads one hook and
+  resets its strikes. A file with a problem keeps the old hook and logs why.
 
 ### Accessibility
 
@@ -213,17 +296,34 @@ A player hears the result, not the steps. Each hook that changes an outcome
 adds a short reason, as a plain sentence. The round report kit
 (`doc/lib/report.md`) takes the reasons as one event sentence within the word
 budget. A reason follows the text rules of `doc/lib/conventions.md`: short,
-active, no timer. `check-game` warns about a hook that writes to `ev.data` and
-never calls `say` (found by a scan of the source, so it may miss some).
+active, no timer. An author's `ev:say` text is escaped like any game text.
+
+Two rules keep the player's ear free:
+
+- **One event, one spoken line.** The emitter joins the reasons into a single
+  sentence of at most the report's word budget. The rest go to the log and to
+  the trace.
+- **Ticks and clamps are silent.** A kind may set `quiet = true`. Its reasons
+  are logged and traced, never spoken. The gear tick of ADR 0028 is quiet, so
+  a regeneration effect does not speak each pulse. A `seal` that tightens a
+  value adds no reason, because the player did not ask for a sentence about a
+  limit.
+
+`check-game` warns about a hook that writes to `ev.data` and never calls
+`say` (found by a scan of the source, so it may miss some).
 
 ### Relation to what exists
 
 - **`lode/util/hooks.lua`** stays. It answers "may this object do this?". The
   pipeline answers "what happens, with many rules?". It does not replace
   `ask` and `notify`.
-- **ADR 0018** `filter` becomes a `modify` hook on the `reputation` kind, and
-  `on_change` a `notify` after `apply`. That ADR may adopt this when it is
-  built. ADR 0019's `act` event is a kind here.
+- **ADR 0018** `filter` becomes a `modify` hook on a `reputation_change` kind,
+  its clamps become `cap` hooks or a seal, and `on_change` and `on_band`
+  become `after` hooks. ADR 0018 drops its own hook system, queue and error
+  metric. ADR 0019's `act` event is the kind `living_act`. A tenet is a
+  `modify` hook on it.
+- **ADR 0015** counts from `after` hooks, so a counter never changes an
+  outcome.
 - **The encounter clock** keeps its hooks. `Enc:act` may emit one event for
   each action when combat arrives.
 - **Calendar subscribers** (`doc/lib/calendar.md`) stay. They announce time.
@@ -232,19 +332,22 @@ never calls `say` (found by a scan of the source, so it may miss some).
 ### Tooling
 
 - `Lint.register("events", fn)` warns about: a hook on a kind that nothing
-  declares or emits; a game kind without the `game.` prefix; a stage that the
-  kind does not have; a removed default that others need; a hook that changes
-  `data` with no reason. A typo such as `dammage` is found at once.
+  declares or emits; a game kind without the `game_` prefix; a stage that the
+  kind does not have or that a hook may not use; a removed or replaced core
+  hook; a removed default that others need; a hook that changes `data` with
+  no reason. A typo such as `dammage` is found at once.
 - A builder command lists the kinds, and the hooks of a kind in order, with
-  where each was declared. An author can see why damage was 6 and not 12.
+  where each was declared and whether it is a seal, core, or tunable. An
+  author can see why damage was 6 and not 12. It also lists disabled hooks.
 - A `trace` switch for one kind logs each hook that ran and what it changed,
   for builders only.
 
 ## Consequences
 
 - No driver change. The work is one daemon, the `hook { }` and
-  `event_kind { }` constructors in the prelude and schema, a `lode/hooks/`
-  folder for defaults, a lint, a guide in `doc/lib/` and a builder help topic.
+  `event_kind { }` constructors in the prelude and schema, `Events.seal`, a
+  `lode/hooks/` folder for defaults, a lint, a guide in `doc/lib/` and a
+  builder help topic.
 - Lode code that changes state, as combat, reputation and faith arrive, emits
   through the pipeline. The cost is one call for each event. A system that
   never emits pays nothing.
@@ -255,24 +358,26 @@ never calls `say` (found by a scan of the source, so it may miss some).
   interact in ways neither expects. `order` and the trace switch limit that.
   They do not remove it.
 - Needs a lexlegis law with a model: stages in order, ties by order and name,
-  cancel and `always`, follow-ups at each depth, a hook that raises, replace
-  and remove by path, an undeclared kind, the copy of `data`, and the limits.
-  It is checked with mutation tests as for `EncounterLaw`, run through
-  `scripts/capped`.
+  cancel only at `modify`, `always`, follow-ups at each depth and when the
+  parent is cancelled, a hook that raises (state restored), a direct
+  `Events.run` in a hook, replace and remove by path for a tunable default,
+  the same for a core hook (ignored), a seal that tightens, an undeclared
+  kind, the copy of `data`, preview with `ev:chance`, and the limits. A
+  timeout cannot be tested in a law. It needs a driver-level test that a hook
+  which loops is counted as a strike and then disabled. Checked with mutation
+  tests as for `EncounterLaw`, run through `scripts/capped`.
 - Metrics use fixed labels only: `events_emitted`, `events_cancelled`,
   `events_hook_errors` and `events_dropped`, with label `kind` for a Lode kind
   and `game` for every game kind, so an author cannot grow the label set.
+  That is 4 names of the 64 the lib may have. ADR 0027 keeps the budget.
 
 ## Not decided here
 
 - **Which events ship first.** Damage waits for combat. The first kinds are
-  probably `move`, `pickup` and `drop`, because they exist today.
+  probably `living_move`, `item_take` and `item_drop`, because they exist
+  today.
 - **Whether every state change goes through it.** We lean towards a chosen set
   of key behaviours, so the cost stays low and the list is short.
-- **May a hook cancel?** The draft says yes. Cancelling is strong and easy to
-  misuse. We may allow it only at chosen stages.
-- **A hook folder for a game kind.** `game/hooks/game.a/` has a dot in the
-  name. We may use `game/hooks/game/a/` instead.
 - **Replay and logging.** Events are data, so they could be logged and
   replayed in tests. We have not decided to keep them.
 - **Hook order across several contributors** to one game.
