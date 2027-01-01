@@ -305,3 +305,8 @@ another client's login, or real argon2 cost; the luart tests cover some of these
 - Use `gen.Choice` with a function for ids that depend on state, and sort the list.
 - Give raw bytes names (see `pieces`), so reports are readable.
 - Lua runs cost a setup each; lower `Runs()` for such laws.
+- A rare outcome that matters gets a fixed script (an action or a scenario run
+  before the law), so no run depends on luck. A test that must also see other
+  outcomes wraps the run in `reach`, which runs the law again (at most three
+  runs, tallies add up) while an outcome is missing. The test fails only if
+  three runs did not reach it.
