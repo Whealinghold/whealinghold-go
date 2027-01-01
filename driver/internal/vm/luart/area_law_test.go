@@ -37,14 +37,44 @@ type arStats struct {
 
 func (s *arStats) hit(k string) { s.n[k]++ }
 
-func arNeed(t *testing.T, st *arStats, law string, keys ...string) {
+// reachTries is how often a law may run to reach what its test needs. A random run can miss a rare
+// branch, and a test that fails for want of luck is worse than none, so the law runs again (the
+// tallies add up) until it has reached everything, and the test fails only if three runs did not.
+// A rare branch that matters should also have a script (the wear law's rare cases are an example),
+// so that no run depends on luck.
+const reachTries = 3
+
+// reach runs a law, and runs it again while covered says it has not reached enough. It stops at
+// once when the law itself fails.
+func reach(t *testing.T, run func(), covered func() bool) {
 	t.Helper()
+	for i := 1; i <= reachTries; i++ {
+		run()
+		if t.Failed() || covered() {
+			return
+		}
+		if i < reachTries {
+			t.Logf("run %d of %d did not reach every outcome: running the law again", i, reachTries)
+		}
+	}
+}
+
+func arMissing(st *arStats, keys []string) []string {
 	var missing []string
 	for _, k := range keys {
 		if st.n[k] == 0 {
 			missing = append(missing, k)
 		}
 	}
+	return missing
+}
+
+// arNeed runs the law (until it has reached every key, at most reachTries times) and fails if a key
+// is still unreached.
+func arNeed(t *testing.T, st *arStats, law string, run func(), keys ...string) {
+	t.Helper()
+	reach(t, run, func() bool { return len(arMissing(st, keys)) == 0 })
+	missing := arMissing(st, keys)
 	t.Logf("%s reached: %v", law, st.n)
 	if len(missing) > 0 && !t.Failed() {
 		t.Errorf("%s never reached: %v", law, missing)
@@ -472,8 +502,7 @@ func (l *AreaFileLaw) Check(c *lexlegis.C) {
 
 func TestAreaFileLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *AreaFileLaw { return &AreaFileLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, "AreaFileLaw", "write/none", "write/file", "lookup/room", "lookup/deep", "lookup/outside",
+	arNeed(t, st, "AreaFileLaw", func() { lexlegis.Run(t, func() *AreaFileLaw { return &AreaFileLaw{arBase: arBase{t: t, st: st}} }) }, "write/none", "write/file", "lookup/room", "lookup/deep", "lookup/outside",
 		"lookup/direct", "lookup/nonstr", "lookup/empty", "area/ignored", "area/nofile", "area/broken", "area/loaded",
 		"update/applied", "update/refused", "resolve/room", "resolve/unknown", "resolve/area", "resolve/world", "resolve/default", "flood", "flood/capped")
 }
@@ -868,8 +897,9 @@ func (l *ClockBindingLaw) Check(c *lexlegis.C) {
 
 func TestClockBindingLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *ClockBindingLaw { return &ClockBindingLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, "ClockBindingLaw", "move/ok", "move/blocked", "write_area", "registry/nofar", "registry/onlymain",
+	arNeed(t, st, "ClockBindingLaw", func() {
+		lexlegis.Run(t, func() *ClockBindingLaw { return &ClockBindingLaw{arBase: arBase{t: t, st: st}} })
+	}, "move/ok", "move/blocked", "write_area", "registry/nofar", "registry/onlymain",
 		"registry/broken", "ask", "survey", "relog", "void", "bind/step1", "bind/step2", "bind/step3", "bind/step4",
 		"bind/unknown_name", "bind/area_broken", "bind/area_cached", "update/applied", "update/refused")
 }

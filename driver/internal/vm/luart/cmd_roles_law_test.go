@@ -177,9 +177,12 @@ func TestCommandRoleLaw(t *testing.T) {
 	rt, _, _ := realRT(t, cmdRoleFiles())
 	probe := mustClone(t, rt, "t/probe")
 	stats := &cmdRoleStats{}
-	lexlegis.Run(t, func() *CommandRoleLaw { return &CommandRoleLaw{rt: rt, probe: probe, stats: stats} })
+	short := func() bool { return stats.ran < 20 || stats.chat < 20 || stats.refused < 5 || stats.byPerm < 5 }
+	reach(t, func() {
+		lexlegis.Run(t, func() *CommandRoleLaw { return &CommandRoleLaw{rt: rt, probe: probe, stats: stats} })
+	}, func() bool { return !short() })
 	t.Logf("command role law: %+v", *stats)
-	if stats.ran < 20 || stats.chat < 20 || stats.refused < 5 || stats.byPerm < 5 {
+	if short() {
 		t.Errorf("the law did not reach every outcome: %+v", *stats)
 	}
 }

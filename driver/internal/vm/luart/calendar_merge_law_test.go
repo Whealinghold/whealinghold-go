@@ -641,13 +641,18 @@ func TestCalendarMergeLaw(t *testing.T) {
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(old) })
 	st, hold := &mergeTally{}, &mergeHold{}
-	lexlegis.Run(t, func() *CalendarMergeLaw { return &CalendarMergeLaw{t: t, st: st, hold: hold} })
+	short := func() bool {
+		return st.configOK < 20 || st.configErr < 15 || st.configBase < 3 || st.composed < 40 || st.composeErr < 5 || st.depth4 < 1 || st.shadow < 3 ||
+			st.loop < 3 || st.broken < 10 || st.badName < 10 || st.again < 10 || st.withBase < 40 || st.noBase < 3 || st.removed < 5 || st.added < 5 || st.replaced < 3 || st.hooks < 3
+	}
+	reach(t, func() {
+		lexlegis.Run(t, func() *CalendarMergeLaw { return &CalendarMergeLaw{t: t, st: st, hold: hold} })
+	}, func() bool { return !short() })
 	if hold.rt != nil {
 		hold.rt.Close()
 	}
 	t.Logf("calendar merge law: %+v", *st)
-	if st.configOK < 20 || st.configErr < 15 || st.configBase < 3 || st.composed < 40 || st.composeErr < 5 || st.depth4 < 1 || st.shadow < 3 ||
-		st.loop < 3 || st.broken < 10 || st.badName < 10 || st.again < 10 || st.withBase < 40 || st.noBase < 3 || st.removed < 5 || st.added < 5 || st.replaced < 3 || st.hooks < 3 {
+	if short() {
 		t.Errorf("the law did not reach every action often enough: %+v", *st)
 	}
 }

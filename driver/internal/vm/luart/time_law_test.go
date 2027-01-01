@@ -1097,8 +1097,7 @@ func (l *ClockLaw) Check(c *lexlegis.C)           { l.verify(c) }
 
 func TestClockLaw(t *testing.T) {
 	st := &tStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *ClockLaw { l := &ClockLaw{}; tStart(&l.tBase, t, st); return l })
-	tNeed(t, st, "ClockLaw", "advance", "wallback", "set_edge/lo-1", "set_edge/lo", "set_edge/hi-1", "set_edge/hi", "set_edge/hi+1", "set/ok", "set/baddate", "set/noclock", "pause/ok", "pause/already",
+	tNeed(t, st, "ClockLaw", func() { lexlegis.Run(t, func() *ClockLaw { l := &ClockLaw{}; tStart(&l.tBase, t, st); return l }) }, "advance", "wallback", "set_edge/lo-1", "set_edge/lo", "set_edge/hi-1", "set_edge/hi", "set_edge/hi+1", "set/ok", "set/baddate", "set/noclock", "pause/ok", "pause/already",
 		"resume/ok", "resume/notpaused", "resume/noclock", "pause/noclock", "edit/valid", "edit/invalid", "edit/drop",
 		"date/standard", "date/simple", "date/none", "clamp/zero", "state/ready",
 		"edit_top/default", "edit_top/w1", "edit_top/Bad", "edit_top/worlds_bad", "levels/custom", "levels/empty",
@@ -1129,8 +1128,9 @@ func (l *TimeServiceLaw) Actions() []lexlegis.ActionDef {
 
 func TestTimeServiceLaw(t *testing.T) {
 	st := &tStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeServiceLaw { l := &TimeServiceLaw{}; tStart(&l.tBase, t, st); return l })
-	tNeed(t, st, "TimeServiceLaw", "advance", "set/ok", "set/loading", "set/hold", "pause/ok", "pause/loading",
+	tNeed(t, st, "TimeServiceLaw", func() {
+		lexlegis.Run(t, func() *TimeServiceLaw { l := &TimeServiceLaw{}; tStart(&l.tBase, t, st); return l })
+	}, "advance", "set/ok", "set/loading", "set/hold", "pause/ok", "pause/loading",
 		"resume/hold", "edit/valid", "edit/invalid", "restart/none", "restart/missing", "restart/junk",
 		"restart/v2", "restart/full64", "edit_edge", "restart/badrec_main", "restart/late", "restart/error",
 		"restart/raise", "restart/hold", "release", "heal", "store/true", "store/false", "savefailed",
@@ -1142,14 +1142,21 @@ func TestTimeServiceLaw(t *testing.T) {
 		"cnt/time_state_loads/bad", "cnt/time_state_loads/error")
 }
 
-func tNeed(t *testing.T, st *tStats, law string, keys ...string) {
+// tNeed runs the law (until it has reached every key, at most reachTries times: see reach) and
+// fails if a key is still unreached.
+func tNeed(t *testing.T, st *tStats, law string, run func(), keys ...string) {
 	t.Helper()
-	var missing []string
-	for _, k := range keys {
-		if st.n[k] == 0 {
-			missing = append(missing, k)
+	miss := func() []string {
+		var m []string
+		for _, k := range keys {
+			if st.n[k] == 0 {
+				m = append(m, k)
+			}
 		}
+		return m
 	}
+	reach(t, run, func() bool { return len(miss()) == 0 })
+	missing := miss()
 	t.Logf("%s reached: %v", law, st.n)
 	if len(missing) > 0 && !t.Failed() {
 		t.Errorf("%s never reached: %v", law, missing)

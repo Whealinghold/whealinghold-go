@@ -1215,7 +1215,9 @@ func (*AccountsRanksLaw) MaxActions() int { return 16 }
 
 func TestAccountsLaw(t *testing.T) {
 	dir := accLib(t, accDefaultCfg)
-	lexlegis.Run(t, func() *AccountsLaw { return &AccountsLaw{dir: dir, cfg: accDefaultCfg} })
+	reach(t, func() { lexlegis.Run(t, func() *AccountsLaw { return &AccountsLaw{dir: dir, cfg: accDefaultCfg} }) }, func() bool {
+		return accTally.takeovers.Load() > 0 && accTally.joins.Load() > 0 && accTally.leaves.Load() > 0 && accTally.timeouts.Load() > 0
+	})
 	accSeen(t, map[string]int64{"takeovers": accTally.takeovers.Load(), "joins": accTally.joins.Load(),
 		"leaves": accTally.leaves.Load(), "timeouts": accTally.timeouts.Load()})
 }
