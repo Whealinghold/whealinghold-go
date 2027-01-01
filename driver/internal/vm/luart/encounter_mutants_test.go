@@ -173,9 +173,9 @@ function Enc:finish`},
   self.resolving = false`,
 		`remove_call_out(guard)`},
 	{"on_round_gen_unchecked", "lode/std/encounter.lua",
-		`try(self, "on_round", self.round)
-  if self.gen ~= gen then return end`,
-		`try(self, "on_round", self.round)`},
+		`  try(self, "on_round", self.round)
+  if stale(self, gen) then return true end`,
+		`  try(self, "on_round", self.round)`},
 	{"on_speed_changed_true", "lode/std/encounter.lua",
 		`try(self, "on_speed", to, changed or false)`,
 		`try(self, "on_speed", to, true)`},
@@ -240,9 +240,9 @@ function Enc:finish`},
 		`local calm = try(self, "calm_rounds")`,
 		`local calm = self:calm_rounds()`},
 	{"calm_gen_unchecked", "lode/std/encounter.lua",
-		`local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
-      if self.gen ~= gen then return end`,
-		`local calm = try(self, "calm_rounds")`},
+		`    local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
+    if stale(self, gen) then return true end`,
+		`    local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain`},
 	{"calm_type_unchecked", "lode/std/encounter.lua",
 		`type(calm) == "number" and self.quiet`,
 		`self.quiet`},
@@ -253,9 +253,9 @@ function Enc:finish`},
 		`action = try(self, "default_action", f)`,
 		`action = self:default_action(f)`},
 	{"default_gen_unchecked", "lode/std/encounter.lua",
-		`action = try(self, "default_action", f) -- a game's default may raise too (S17)
-        if self.gen ~= gen then return end`,
-		`action = try(self, "default_action", f)`},
+		`    action = try(self, "default_action", f) -- a game's default may raise too (S17)
+    if stale(self, gen) then return true end`,
+		`    action = try(self, "default_action", f)`},
 	{"arm_unprotected", "lode/std/encounter.lua",
 		`function Enc:schedule() try(self, "arm") end`,
 		`function Enc:schedule() self:arm() end`},
@@ -263,16 +263,16 @@ function Enc:finish`},
 		`local changed = try(self, "differs", from, to)`,
 		`local changed = self:differs(from, to)`},
 	{"differs_gen_unchecked", "lode/std/encounter.lua",
-		`local changed = try(self, "differs", from, to)
-      if self.gen ~= gen then return end`,
-		`local changed = try(self, "differs", from, to)`},
+		`    local changed = try(self, "differs", from, to)
+    if stale(self, gen) then return true end`,
+		`    local changed = try(self, "differs", from, to)`},
 	{"differs_nil_is_true", "lode/std/encounter.lua",
 		`changed or false`,
 		`changed ~= false`},
 	{"on_speed_gen_unchecked", "lode/std/encounter.lua",
-		`try(self, "on_speed", to, changed or false)
-      if self.gen ~= gen then return end`,
-		`try(self, "on_speed", to, changed or false)`},
+		`    try(self, "on_speed", to, changed or false)
+    if stale(self, gen) then return true end`,
+		`    try(self, "on_speed", to, changed or false)`},
 	{"pace_floor_unprotected", "lode/std/encounter.lua",
 		`local floor = try(self, "pace_floor")`,
 		`local floor = self:pace_floor()`},
@@ -280,12 +280,12 @@ function Enc:finish`},
 		`if not self.running or floor == nil then return end`,
 		`if not self.running then return end`},
 	{"refloor_gen_unchecked", "lode/std/encounter.lua",
-		`self:refloor()
-  if self.gen ~= gen then return end`,
-		`self:refloor()`},
+		`  self:refloor()
+  if stale(self, gen) then return true end`,
+		`  self:refloor()`},
 	{"in_melee_gen_unchecked", "lode/std/encounter.lua",
 		`try(self, "in_melee", f) then melee = true end
-    if self.gen ~= gen then return end`,
+    if stale(self, gen) then return melee, true end`,
 		`try(self, "in_melee", f) then melee = true end`},
 	{"on_pace_unprotected", "lode/std/encounter.lua",
 		`try(self, "on_pace", floor)`,
@@ -297,9 +297,9 @@ function Enc:finish`},
 		`try(self, "act", f, action)`,
 		`self:act(f, action)`},
 	{"act_gen_unchecked", "lode/std/encounter.lua",
-		`try(self, "act", f, action)
-      if self.gen ~= gen then return end`,
-		`try(self, "act", f, action)`},
+		`  try(self, "act", f, action)
+  if stale(self, gen) then return true end`,
+		`  try(self, "act", f, action)`},
 	{"start_refloor_gen_unchecked", "lode/std/encounter.lua",
 		`if self.running and self.gen == gen then self:schedule() end`,
 		`if self.running then self:schedule() end`},
@@ -307,8 +307,8 @@ function Enc:finish`},
 		`self.pending[f], self.fresh[f], self.missed[f] = nil, nil, nil`,
 		`self.pending[f], self.missed[f] = nil, nil`},
 	{"act_loop_objectp_gone", "lode/std/encounter.lua",
-		`if not self.fresh[f] and objectp(f) and self:has(f) then`,
-		`if not self.fresh[f] and self:has(f) then`},
+		`if not self.fresh[f] and objectp(f) and self:has(f) and self:turn(f, gen) then return end`,
+		`if not self.fresh[f] and self:has(f) and self:turn(f, gen) then return end`},
 	{"melee_loop_objectp_gone", "lode/std/encounter.lua",
 		`if objectp(f) and try(self, "in_melee", f) then melee = true end`,
 		`if try(self, "in_melee", f) then melee = true end`},
@@ -324,43 +324,39 @@ function Enc:finish`},
 		`if self:present(f) ~= false then
       local ok, p`},
 	{"unknown_mode_two_speed", "lode/std/encounter.lua",
-		`if self.mode == "two-speed" then -- takes effect`,
-		`if self.mode ~= "slow" and self.mode ~= "fast" then -- takes effect`},
+		`if self.mode == "two-speed" then return self:shift(melee, gen) end`,
+		`if self.mode ~= "slow" and self.mode ~= "fast" then return self:shift(melee, gen) end`},
 	{"unknown_mode_starts_fast", "lode/std/encounter.lua",
 		`self.speed = self.mode == "fast" and "fast" or "slow"`,
 		`self.speed = self.mode ~= "slow" and self.mode ~= "two-speed" and "fast" or "slow"`},
 	{"default_asked_when_chosen", "lode/std/encounter.lua",
-		`      if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
-        action = try(self, "default_action", f) -- a game's default may raise too (S17)
-        if self.gen ~= gen then return end
-        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
-      end`,
-		`      local d = try(self, "default_action", f)
-      if self.gen ~= gen then return end
-      if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
-      if action == nil then action = d end`},
+		`  if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
+    action = try(self, "default_action", f) -- a game's default may raise too (S17)
+    if stale(self, gen) then return true end
+    if not (objectp(f) and self:has(f)) then return false end -- a hook removed or destroyed the actor (R82)
+  end`,
+		`  local d = try(self, "default_action", f)
+  if stale(self, gen) then return true end
+  if not (objectp(f) and self:has(f)) then return false end -- a hook removed or destroyed the actor (R82)
+  if action == nil then action = d end`},
 	{"refloor_before_melee", "lode/std/encounter.lua",
-		`  local melee = false
-  for _, f in ipairs(copy(self.fighters)) do`,
+		`  local melee, over = self:scan(gen)
+  if over then return true end
+  self.quiet`,
 		`  self:refloor()
-  if self.gen ~= gen then return end
-  local melee = false
-  for _, f in ipairs(copy(self.fighters)) do`},
+  if stale(self, gen) then return true end
+  local melee, over = self:scan(gen)
+  if over then return true end
+  self.quiet`},
 	{"on_round_after_melee", "lode/std/encounter.lua",
 		`  try(self, "on_round", self.round)
-  if self.gen ~= gen then return end
-  local melee = false
-  for _, f in ipairs(copy(self.fighters)) do
-    if objectp(f) and try(self, "in_melee", f) then melee = true end
-    if self.gen ~= gen then return end
-  end`,
-		`  local melee = false
-  for _, f in ipairs(copy(self.fighters)) do
-    if objectp(f) and try(self, "in_melee", f) then melee = true end
-    if self.gen ~= gen then return end
-  end
+  if stale(self, gen) then return true end
+  local melee, over = self:scan(gen)
+  if over then return true end`,
+		`  local melee, over = self:scan(gen)
+  if over then return true end
   try(self, "on_round", self.round)
-  if self.gen ~= gen then return end`},
+  if stale(self, gen) then return true end`},
 	{"reason_empty", "lode/std/encounter.lua",
 		`return self:finish("empty")`,
 		`return self:finish("x")`},
@@ -394,19 +390,13 @@ function Enc:finish`},
 		`if not objectp(f) then return false, "not a fighter" end`,
 		``},
 	{"hook_back_no_actor_check", "lode/std/encounter.lua",
-		`        try(self, "on_back", f)
-        if self.gen ~= gen then return end
-        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)`,
-		`        try(self, "on_back", f)
-        if self.gen ~= gen then return end
-`},
+		`  if stale(self, gen) then return "stop" end
+  if not (objectp(f) and self:has(f)) then return "skip" end`,
+		`  if stale(self, gen) then return "stop" end`},
 	{"hook_default_no_actor_check", "lode/std/encounter.lua",
-		`        action = try(self, "default_action", f) -- a game's default may raise too (S17)
-        if self.gen ~= gen then return end
-        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)`,
-		`        action = try(self, "default_action", f) -- a game's default may raise too (S17)
-        if self.gen ~= gen then return end
-`},
+		`    if not (objectp(f) and self:has(f)) then return false end -- a hook removed or destroyed the actor (R82)
+  end`,
+		`  end`},
 	{"resolve_no_running_guard", "lode/std/encounter.lua",
 		`function Enc:resolve()
   if not self.running then return end`,
@@ -543,57 +533,53 @@ function Enc:finish`},
 		`if objectp(f) and self:present(f) ~= false then`,
 		`if objectp(f) then`},
 	{"gone_uses_choice", "lode/std/encounter.lua",
-		`      if gone then -- holds position: a choice made before is not used
-        action = nil
+		`  if gone then -- holds position: a choice made before is not used
+    action = nil
 `,
-		`      if gone then -- holds position: a choice made before is not used
+		`  if gone then -- holds position: a choice made before is not used
 `},
 	{"gone_does_not_act", "lode/std/encounter.lua",
-		`      try(self, "act", f, action)
-      if self.gen ~= gen then return end
-      if gone and`,
-		`      if not gone then try(self, "act", f, action) end
-      if self.gen ~= gen then return end
-      if gone and`},
+		`  try(self, "act", f, action)
+  if stale(self, gen) then return true end
+  if gone and`,
+		`  if not gone then try(self, "act", f, action) end
+  if stale(self, gen) then return true end
+  if gone and`},
 	{"missed_not_counted", "lode/std/encounter.lua",
 		`self.missed[f] = (self.missed[f] or 0) + 1`,
 		`self.missed[f] = 1`},
 	{"absent_told_every_round", "lode/std/encounter.lua",
 		`if self.missed[f] == 1 then
-          count("encounter_presence", "absent")`,
+    count("encounter_presence", "absent")`,
 		`if self.missed[f] >= 1 then
-          count("encounter_presence", "absent")`},
+    count("encounter_presence", "absent")`},
 	{"absent_not_told", "lode/std/encounter.lua",
-		`          try(self, "on_absent", f)
-          if self.gen ~= gen then return end
-        end
-      elseif`,
-		`          if self.gen ~= gen then return end
-        end
-      elseif`},
+		`    try(self, "on_absent", f)
+    if stale(self, gen) then return "stop" end`,
+		`    if stale(self, gen) then return "stop" end`},
 	{"back_not_told", "lode/std/encounter.lua",
-		`        self.missed[f] = nil
-        count("encounter_presence", "back")
-        try(self, "on_back", f)`,
-		`        self.missed[f] = nil
-        count("encounter_presence", "back")`},
+		`  self.missed[f] = nil
+  count("encounter_presence", "back")
+  try(self, "on_back", f)`,
+		`  self.missed[f] = nil
+  count("encounter_presence", "back")`},
 	{"back_count_kept", "lode/std/encounter.lua",
-		`        self.missed[f] = nil
-        count("encounter_presence", "back")
-        try(self, "on_back", f)`,
-		`        count("encounter_presence", "back")
-        try(self, "on_back", f)`},
+		`  self.missed[f] = nil
+  count("encounter_presence", "back")
+  try(self, "on_back", f)`,
+		`  count("encounter_presence", "back")
+  try(self, "on_back", f)`},
 	{"drop_off_by_one", "lode/std/encounter.lua",
 		`(self.missed[f] or 0) >= most then`,
 		`(self.missed[f] or 0) > most then`},
 	{"drop_not_removed", "lode/std/encounter.lua",
-		`          self:remove(f)
-          count("encounter_presence", "dropped")`,
-		`          count("encounter_presence", "dropped")`},
+		`    self:remove(f)
+    count("encounter_presence", "dropped")`,
+		`    count("encounter_presence", "dropped")`},
 	{"drop_not_told", "lode/std/encounter.lua",
-		`          try(self, "on_dropped", f)
-          if self.gen ~= gen then return end`,
-		`          if self.gen ~= gen then return end`},
+		`    try(self, "on_dropped", f)
+    if stale(self, gen) then return true end`,
+		`    if stale(self, gen) then return true end`},
 	{"drop_limit_type_unchecked", "lode/std/encounter.lua",
 		`if type(most) == "number" and (self.missed[f] or 0) >= most then`,
 		`if (self.missed[f] or 0) >= (most or 0) then`},
@@ -618,12 +604,12 @@ function Enc:finish`},
 		`if not (objectp(f) and f.is_player) then return false, "Only players have a pace." end`,
 		`if not f.is_player then return false, "Only players have a pace." end`},
 	{"h37_back_before_clear", "lode/std/encounter.lua",
-		`        self.missed[f] = nil
-        count("encounter_presence", "back")
-        try(self, "on_back", f)`,
-		`        count("encounter_presence", "back")
-        try(self, "on_back", f)
-        self.missed[f] = nil`},
+		`  self.missed[f] = nil
+  count("encounter_presence", "back")
+  try(self, "on_back", f)`,
+		`  count("encounter_presence", "back")
+  try(self, "on_back", f)
+  self.missed[f] = nil`},
 	{"drop_limit_hardcoded", "lode/std/encounter.lua",
 		`local most = try(self, "absent_rounds")`,
 		`local most = 3`},
@@ -661,25 +647,25 @@ function Enc:finish`},
 		`local here = try(self, "present", f)`,
 		`local here = self:present(f)`},
 	{"present_gen_unchecked", "lode/std/encounter.lua",
-		`      local here = try(self, "present", f)
-      if self.gen ~= gen then return end`,
-		`      local here = try(self, "present", f)`},
+		`  local here = try(self, "present", f)
+  if stale(self, gen) then return true end`,
+		`  local here = try(self, "present", f)`},
 	{"on_absent_gen_unchecked", "lode/std/encounter.lua",
-		`          try(self, "on_absent", f)
-          if self.gen ~= gen then return end`,
-		`          try(self, "on_absent", f)`},
+		`    try(self, "on_absent", f)
+    if stale(self, gen) then return "stop" end`,
+		`    try(self, "on_absent", f)`},
 	{"on_back_gen_unchecked", "lode/std/encounter.lua",
-		`        try(self, "on_back", f)
-        if self.gen ~= gen then return end`,
-		`        try(self, "on_back", f)`},
+		`  try(self, "on_back", f)
+  if stale(self, gen) then return "stop" end`,
+		`  try(self, "on_back", f)`},
 	{"on_dropped_gen_unchecked", "lode/std/encounter.lua",
-		`          try(self, "on_dropped", f)
-          if self.gen ~= gen then return end`,
-		`          try(self, "on_dropped", f)`},
+		`    try(self, "on_dropped", f)
+    if stale(self, gen) then return true end`,
+		`    try(self, "on_dropped", f)`},
 	{"absent_rounds_gen_unchecked", "lode/std/encounter.lua",
-		`        local most = try(self, "absent_rounds")
-        if self.gen ~= gen then return end`,
-		`        local most = try(self, "absent_rounds")`},
+		`  local most = try(self, "absent_rounds")
+  if stale(self, gen) then return true end`,
+		`  local most = try(self, "absent_rounds")`},
 }
 
 // Mutants of the last pass (R97 to R100), killed by the unit tests named in encUnitTests as well as by the law.
@@ -747,13 +733,13 @@ var encMetricMutants = []encMutant{
 		`      count("encounter_join_refused")
 `, ``},
 	{"metric_absent_dropped", "lode/std/encounter.lua",
-		`          count("encounter_presence", "absent")
+		`    count("encounter_presence", "absent")
 `, ``},
 	{"metric_back_dropped", "lode/std/encounter.lua",
-		`        count("encounter_presence", "back")
+		`  count("encounter_presence", "back")
 `, ``},
 	{"metric_dropped_dropped", "lode/std/encounter.lua",
-		`          count("encounter_presence", "dropped")
+		`    count("encounter_presence", "dropped")
 `, ``},
 	{"metric_destroyed_dropped", "lode/std/encounter.lua",
 		`      count("encounter_presence", "destroyed")
@@ -827,23 +813,23 @@ var repMutants = []encMutant{
 	{"rep_hint_not_counted", repFile,
 		`budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader)`, `budget - HEADER_WORDS - TAIL_WORDS`},
 	{"rep_listener_rank_dropped", repFile,
-		`      if a.mine ~= b.mine then return a.mine end
+		`    if a.mine ~= b.mine then return a.mine end
 `, ``},
 	{"rep_prio_reversed", repFile,
 		`if a.e.prio ~= b.e.prio then return a.e.prio > b.e.prio end`, `if a.e.prio ~= b.e.prio then return a.e.prio < b.e.prio end`},
 	{"rep_rank_ties_reversed", repFile,
-		`      return a.pos < b.pos`, `      return a.pos > b.pos`},
+		`    return a.pos < b.pos`, `    return a.pos > b.pos`},
 	{"rep_cut_goes_on", repFile,
-		`      if it.w > left then break end -- the first that does not fit ends the list: a short event never jumps ahead
+		`    if it.w > left then break end -- the first that does not fit ends the list: a short event never jumps ahead
+    left = left - it.w
+    it.keep = true
+    kept = kept + 1`,
+		`    if it.w <= left then
       left = left - it.w
       it.keep = true
-      cut = cut + 1`,
-		`      if it.w <= left then
-        left = left - it.w
-        it.keep = true
-        cut = cut + 1
-      end`},
-	{"rep_cut_miscounted", repFile, `cut = total - cut`, `cut = total - cut - 1`},
+      kept = kept + 1
+    end`},
+	{"rep_cut_miscounted", repFile, `cut = total - keep_best(items,`, `cut = total - 1 - keep_best(items,`},
 	{"rep_over_not_counted", repFile, `local total, sum = #items + self.over, 0`, `local total, sum = #items, 0`},
 	{"rep_cap_off", repFile, `if #self.events >= MAX_EVENTS then`, `if false then`},
 	{"rep_order_group_dropped", repFile,
@@ -879,12 +865,14 @@ var repMutants = []encMutant{
     s = s:gsub("{visual}`},
 	{"rep_width_sixty_narrow", repFile, `if width and width < 60 then`, `if width and width <= 60 then`},
 	{"rep_width_always_lines", repFile, `if width and width < 60 then`, `if true then`},
-	{"rep_wrap_skipped", repFile, `  return Text.wrap(text, width), cut`, `  return text, cut`},
+	{"rep_wrap_skipped", repFile, `  return Text.wrap(text, width)
+end`, `  return text
+end`},
 	{"rep_empty_wrap_skipped", repFile, `return Text.wrap(header .. " No actions.", width), 0`, `return header .. " No actions.", 0`},
 	{"rep_empty_not_said", repFile, `  if total == 0 then`, `  if false then`},
 	{"rep_header_no_stop", repFile, `string.format("Round %d.", self.round)`, `string.format("Round %d", self.round)`},
 	{"rep_newline_allowed", repFile,
-		`  if text:find("\n", 1, true) then bad(e, "a sentence has no newline: one event is one line") end
+		`  if text:find("\n", 1, true) then return "a sentence has no newline: one event is one line" end
 `, ``},
 	{"rep_timer_left_allowed", repFile, `"%d+%s*seconds?%s+left", `, ``},
 	{"rep_timer_in_allowed", repFile, `"in%s+%d+%s*seconds?", `, ``},
@@ -892,7 +880,7 @@ var repMutants = []encMutant{
 	{"rep_too_long_allowed", repFile, `if math.max(words(text, true), words(text, false)) > most then`, `if false then`},
 	{"rep_limit_off_by_tail", repFile, `.floor_words) - HEADER_WORDS - TAIL_WORDS`, `.floor_words) - HEADER_WORDS`},
 	{"rep_empty_sentence_allowed", repFile, `if math.min(words(text, true), words(text, false)) == 0 then`, `if false then`},
-	{"rep_prio_unchecked", repFile, `if e[k] ~= nil and type(e[k]) ~= "number" then bad(e, k .. " must be a number") end`, ``},
+	{"rep_prio_unchecked", repFile, `if e[k] ~= nil and type(e[k]) ~= "number" then return k .. " must be a number" end`, ``},
 	{"rep_check_header_unchecked", repFile, `if not first:match("^Round %d+%.") then`, `if false then`},
 	{"rep_check_budget_unchecked", repFile, `if n > budget and words(text, false) > budget then`, `if false then`},
 	{"rep_check_visual_unchecked", repFile, `if text:find("{visual}", 1, true) and not text:find("{reader}", 1, true) then`, `if false then`},
@@ -909,12 +897,12 @@ var repMutants = []encMutant{
 	{"rep_after_on_round", "lode/std/encounter.lua",
 		`  try(self, "report", self.round)
   self.rep = nil
-  if self.gen ~= gen then return end
+  if stale(self, gen) then return true end
   try(self, "on_round", self.round)`,
 		`  try(self, "on_round", self.round)
   try(self, "report", self.round)
   self.rep = nil
-  if self.gen ~= gen then return end`},
+  if stale(self, gen) then return true end`},
 	{"rep_hook_unguarded", "lode/std/encounter.lua",
 		`  try(self, "report", self.round)`, `  pcall(self.report, self, self.round)`},
 	{"rep_not_cleared", "lode/std/encounter.lua",

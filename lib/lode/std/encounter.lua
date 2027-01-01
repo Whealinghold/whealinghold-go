@@ -337,6 +337,112 @@ function Enc:broke()
   self:finish("error")
 end
 
+-- Each helper below answers true (or "stop") when a hook replaced or finished the fight: the caller returns at once.
+local function stale(self, gen) return self.gen ~= gen end
+
+-- The fighter was not here this round: count it, and say so the first time. Answers "stop" when stale.
+function Enc:absent(f, gen)
+  self.missed[f] = (self.missed[f] or 0) + 1
+  if self.missed[f] == 1 then
+    count("encounter_presence", "absent")
+    try(self, "on_absent", f)
+    if stale(self, gen) then return "stop" end
+  end
+end
+
+-- The fighter is back after a miss. Answers "stop" when stale, "skip" when a hook removed or destroyed it (R82).
+function Enc:back(f, gen)
+  self.missed[f] = nil
+  count("encounter_presence", "back")
+  try(self, "on_back", f)
+  if stale(self, gen) then return "stop" end
+  if not (objectp(f) and self:has(f)) then return "skip" end
+end
+
+-- A fighter that was gone too long is dropped. Answers true when stale.
+function Enc:maybe_drop(f, gen)
+  local most = try(self, "absent_rounds")
+  if stale(self, gen) then return true end
+  if type(most) == "number" and (self.missed[f] or 0) >= most then
+    self:remove(f)
+    count("encounter_presence", "dropped")
+    try(self, "on_dropped", f)
+    if stale(self, gen) then return true end
+  end
+  return false
+end
+
+-- One fighter's turn. Answers true when stale.
+function Enc:turn(f, gen)
+  local here = try(self, "present", f)
+  if stale(self, gen) then return true end
+  local action, gone = self.pending[f], here == false
+  local st
+  if gone then -- holds position: a choice made before is not used
+    action = nil
+    st = self:absent(f, gen)
+  elseif self.missed[f] then
+    st = self:back(f, gen)
+  end
+  if st then return st == "stop" end
+  if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
+    action = try(self, "default_action", f) -- a game's default may raise too (S17)
+    if stale(self, gen) then return true end
+    if not (objectp(f) and self:has(f)) then return false end -- a hook removed or destroyed the actor (R82)
+  end
+  try(self, "act", f, action)
+  if stale(self, gen) then return true end
+  if gone and objectp(f) and self:has(f) then return self:maybe_drop(f, gen) end
+  return false
+end
+
+-- Is anyone in melee? Answers melee, stale.
+function Enc:scan(gen)
+  local melee = false
+  for _, f in ipairs(copy(self.fighters)) do
+    if objectp(f) and try(self, "in_melee", f) then melee = true end
+    if stale(self, gen) then return melee, true end
+  end
+  return melee, false
+end
+
+-- The two-speed change, which takes effect next round (R20). Answers true when stale.
+function Enc:shift(melee, gen)
+  local from, to = self.speed, nil
+  if from == "slow" and melee then to = "fast"
+  elseif from == "fast" then
+    local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
+    if stale(self, gen) then return true end
+    if type(calm) == "number" and self.quiet >= math.max(1, calm) then to = "slow" end -- R97
+  end
+  if to then
+    self.speed = to
+    local changed = try(self, "differs", from, to)
+    if stale(self, gen) then return true end
+    try(self, "on_speed", to, changed or false)
+    if stale(self, gen) then return true end
+  end
+  return false
+end
+
+-- The end of the round: report, hooks, melee, floor, speed. Answers true when stale.
+function Enc:close_round(gen)
+  self.pending, self.fresh = {}, {}
+  self.round = self.round + 1
+  try(self, "report", self.round)
+  self.rep = nil
+  if stale(self, gen) then return true end
+  try(self, "on_round", self.round)
+  if stale(self, gen) then return true end
+  local melee, over = self:scan(gen)
+  if over then return true end
+  self.quiet = melee and 0 or self.quiet + 1
+  self:refloor()
+  if stale(self, gen) then return true end
+  if self.mode == "two-speed" then return self:shift(melee, gen) end
+  return false
+end
+
 function Enc:play()
   local gen = self.gen
   local live = {}
@@ -350,77 +456,9 @@ function Enc:play()
   end
   self.fighters = live
   for _, f in ipairs(copy(live)) do
-    if not self.fresh[f] and objectp(f) and self:has(f) then
-      repeat -- one pass: break skips the rest of this fighter's turn
-      local here = try(self, "present", f)
-      if self.gen ~= gen then return end
-      local action, gone = self.pending[f], here == false
-      if gone then -- holds position: a choice made before is not used
-        action = nil
-        self.missed[f] = (self.missed[f] or 0) + 1
-        if self.missed[f] == 1 then
-          count("encounter_presence", "absent")
-          try(self, "on_absent", f)
-          if self.gen ~= gen then return end
-        end
-      elseif self.missed[f] then
-        self.missed[f] = nil
-        count("encounter_presence", "back")
-        try(self, "on_back", f)
-        if self.gen ~= gen then return end
-        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
-      end
-      if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
-        action = try(self, "default_action", f) -- a game's default may raise too (S17)
-        if self.gen ~= gen then return end
-        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
-      end
-      try(self, "act", f, action)
-      if self.gen ~= gen then return end
-      if gone and objectp(f) and self:has(f) then
-        local most = try(self, "absent_rounds")
-        if self.gen ~= gen then return end
-        if type(most) == "number" and (self.missed[f] or 0) >= most then
-          self:remove(f)
-          count("encounter_presence", "dropped")
-          try(self, "on_dropped", f)
-          if self.gen ~= gen then return end
-        end
-      end
-      until true
-    end
+    if not self.fresh[f] and objectp(f) and self:has(f) and self:turn(f, gen) then return end
   end
-  self.pending, self.fresh = {}, {}
-  self.round = self.round + 1
-  try(self, "report", self.round)
-  self.rep = nil
-  if self.gen ~= gen then return end
-  try(self, "on_round", self.round)
-  if self.gen ~= gen then return end
-  local melee = false
-  for _, f in ipairs(copy(self.fighters)) do
-    if objectp(f) and try(self, "in_melee", f) then melee = true end
-    if self.gen ~= gen then return end
-  end
-  self.quiet = melee and 0 or self.quiet + 1
-  self:refloor()
-  if self.gen ~= gen then return end
-  if self.mode == "two-speed" then -- takes effect next round (R20)
-    local from, to = self.speed, nil
-    if from == "slow" and melee then to = "fast"
-    elseif from == "fast" then
-      local calm = try(self, "calm_rounds") -- a failing hook ends the fight, not the timer chain
-      if self.gen ~= gen then return end
-      if type(calm) == "number" and self.quiet >= math.max(1, calm) then to = "slow" end -- R97
-    end
-    if to then
-      self.speed = to
-      local changed = try(self, "differs", from, to)
-      if self.gen ~= gen then return end
-      try(self, "on_speed", to, changed or false)
-      if self.gen ~= gen then return end
-    end
-  end
+  if self:close_round(gen) then return end
   local n = 0
   for _, f in ipairs(self.fighters) do
     if objectp(f) then n = n + 1 end

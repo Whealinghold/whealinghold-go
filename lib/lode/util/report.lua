@@ -65,6 +65,26 @@ end
 
 local function bad(e, rule) error("report event " .. string.format("%q", tostring(e.fmt)) .. ": " .. rule, 3) end
 
+-- The rule an event breaks (S62), or nil when it could be heard well.
+local function problem(e, text)
+  if text:find("\n", 1, true) then return "a sentence has no newline: one event is one line" end
+  if math.min(words(text, true), words(text, false)) == 0 then return "a sentence needs words" end
+  local low = text:lower()
+  for _, p in ipairs(TIMERS) do
+    if low:find(p) then return "no timer or countdown in a report (R65)" end
+  end
+  local hint = Config.get("report").hint
+  hint = type(hint) == "string" and hint or ""
+  local most = math.max(FLOOR, Config.get("report").floor_words) - HEADER_WORDS - TAIL_WORDS
+    - math.max(words(hint, true), words(hint, false)) -- the tail carries the hint, so a lone event must still fit
+  if math.max(words(text, true), words(text, false)) > most then
+    return "too long: at most " .. most .. " words, or it can never be shown whole"
+  end
+  for _, k in ipairs({ "prio", "row", "near" }) do
+    if e[k] ~= nil and type(e[k]) ~= "number" then return k .. " must be a number" end
+  end
+end
+
 -- Add one event. Raises an error that names the rule when the event could not be heard well (S62).
 function Report:add(e)
   if type(e) ~= "table" or type(e.fmt) ~= "string" then error("report event needs fmt, one short sentence", 2) end
@@ -74,22 +94,8 @@ function Report:add(e)
     args[i] = type(a) == "number" and a or escape(tostring(a)) -- player text never reaches the tags
   end
   local text = string.format(e.fmt, unpack(args))
-  if text:find("\n", 1, true) then bad(e, "a sentence has no newline: one event is one line") end
-  if math.min(words(text, true), words(text, false)) == 0 then bad(e, "a sentence needs words") end
-  local low = text:lower()
-  for _, p in ipairs(TIMERS) do
-    if low:find(p) then bad(e, "no timer or countdown in a report (R65)") end
-  end
-  local hint = Config.get("report").hint
-  hint = type(hint) == "string" and hint or ""
-  local most = math.max(FLOOR, Config.get("report").floor_words) - HEADER_WORDS - TAIL_WORDS
-    - math.max(words(hint, true), words(hint, false)) -- the tail carries the hint, so a lone event must still fit
-  if math.max(words(text, true), words(text, false)) > most then
-    bad(e, "too long: at most " .. most .. " words, or it can never be shown whole")
-  end
-  for _, k in ipairs({ "prio", "row", "near" }) do
-    if e[k] ~= nil and type(e[k]) ~= "number" then bad(e, k .. " must be a number") end
-  end
+  local rule = problem(e, text)
+  if rule then bad(e, rule) end
   if #self.events >= MAX_EVENTS then self.over = self.over + 1 return end
   self.events[#self.events + 1] = { text = text, about = e.about, prio = e.prio or 5, group = tostring(e.group or ""),
     row = e.row or 0, near = e.near or 0, seq = #self.events + 1 }
@@ -124,6 +130,44 @@ local function ordered(self, listener)
   return out
 end
 
+-- Keep the events that fit in `left` words: the listener's first, then by priority, then in order.
+-- The first that does not fit ends the list. Answers how many were kept.
+local function keep_best(items, left)
+  local rank, kept = {}, 0
+  for i, it in ipairs(items) do rank[i] = it end
+  table.sort(rank, function(a, b)
+    if a.mine ~= b.mine then return a.mine end
+    if a.e.prio ~= b.e.prio then return a.e.prio > b.e.prio end
+    return a.pos < b.pos
+  end)
+  for _, it in ipairs(rank) do
+    if it.w > left then break end -- the first that does not fit ends the list: a short event never jumps ahead
+    left = left - it.w
+    it.keep = true
+    kept = kept + 1
+  end
+  return kept
+end
+
+-- The kept events as wrapped text: one line to a fact on a narrow client, and the "more events" tail.
+local function render(items, header, cut, hint, o, reader, width)
+  local lines = { header }
+  for _, it in ipairs(items) do
+    if it.keep then lines[#lines + 1] = half(it.e.text, reader) end
+  end
+  if cut > 0 then
+    local tail = string.format(cut == 1 and "%d more event." or "%d more events.", cut)
+    lines[#lines + 1] = (hint ~= "" and not o.full) and (tail .. " " .. hint) or tail
+  end
+  local text
+  if width and width < 60 then
+    text = table.concat(lines, "\n")
+  else
+    text = header .. "\n" .. table.concat(lines, " ", 2)
+  end
+  return Text.wrap(text, width)
+end
+
 -- The report for `listener` as text. o.reader: the listener hears {reader} text; o.width: the client's
 -- columns (under 60, one fact to a line; R71). o.full: every event, no budget cut (R66, the report command).
 -- Answers the text and how many events were left out.
@@ -140,7 +184,7 @@ function Report:text(listener, o)
     it.w = words(it.e.text, reader)
     sum = sum + it.w
   end
-  local lines, cut = { header }, 0
+  local cut = 0
   if total == 0 then
     return Text.wrap(header .. " No actions.", width), 0 -- one short line, unless the client is very narrow (S90)
   end
@@ -149,36 +193,9 @@ function Report:text(listener, o)
     for _, it in ipairs(items) do it.keep = true end
     cut = self.over -- only the events past MAX_EVENTS are ever left out of a full text
   else
-    local rank = {}
-    for i, it in ipairs(items) do rank[i] = it end
-    table.sort(rank, function(a, b)
-      if a.mine ~= b.mine then return a.mine end
-      if a.e.prio ~= b.e.prio then return a.e.prio > b.e.prio end
-      return a.pos < b.pos
-    end)
-    local left = budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader)
-    for _, it in ipairs(rank) do
-      if it.w > left then break end -- the first that does not fit ends the list: a short event never jumps ahead
-      left = left - it.w
-      it.keep = true
-      cut = cut + 1
-    end
-    cut = total - cut
+    cut = total - keep_best(items, budget - HEADER_WORDS - TAIL_WORDS - words(hint, reader))
   end
-  for _, it in ipairs(items) do
-    if it.keep then lines[#lines + 1] = half(it.e.text, reader) end
-  end
-  if cut > 0 then
-    local tail = string.format(cut == 1 and "%d more event." or "%d more events.", cut)
-    lines[#lines + 1] = (hint ~= "" and not o.full) and (tail .. " " .. hint) or tail
-  end
-  local text
-  if width and width < 60 then
-    text = table.concat(lines, "\n")
-  else
-    text = header .. "\n" .. table.concat(lines, " ", 2)
-  end
-  return Text.wrap(text, width), cut
+  return render(items, header, cut, hint, o, reader, width), cut
 end
 
 -- Send the report to a fighter in one tell (R63). A player gets its own width and reader mode.
