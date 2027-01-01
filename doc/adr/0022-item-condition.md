@@ -165,9 +165,9 @@ jewelry and weapons. An item says which one repairs it:
 
 `Condition.lint()` is registered with `Lint.register("condition", fn)`. It
 reports: a `durability` that is not a whole number from 1 to 100000; a `repair`
-category that is not configured; an item with `durability` and no `repair`; an item
-that is a stack and has `durability`; a band with no `name`; two bands with the
-same `from`; and no band at `from = 0`.
+category that is not configured; an item with `durability` and no `repair`;
+an item that is a stack and has `durability`; a band with no `name`; two bands
+with the same `from`; and no band at `from = 0`.
 
 ## Consequences
 
