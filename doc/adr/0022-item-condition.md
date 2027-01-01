@@ -10,7 +10,9 @@ Gear should wear out and be mended. The owner decided:
 - An item at **0 condition is broken**. A broken item counts for **zero
   stats**, and it **can be repaired**.
 - **Repair is a skill.** There are separate skills for **armor, jewelry and
-  weapons**. The skills themselves come later.
+  weapons** in the fantasy starter kit. Lode itself names no category, so a
+  science-fiction or cyberpunk game can name its own. The skills themselves
+  come later.
 - **Stacks of ammunition have no condition.**
 
 Facts we checked:
@@ -120,11 +122,18 @@ keyed by id, each with a `from` percent of durability:
 Repair is done by a character with a skill. There are three skills: armor,
 jewelry and weapons. An item says which one repairs it:
 
-- An item with `durability` sets `repair`, a category id. The categories are
-  data in `lode/defaults/condition.lua`: `armor`, `jewelry` and `weapons`. The
-  skill for a category is `repair_<category>`, so `repair_armor`,
-  `repair_jewelry` and `repair_weapons`. A game adds a category with
-  `Config.merge_by_id`, for example `tools`.
+- An item with `durability` sets `repair`, a category id. **Lode names no
+  category.** `lode/defaults/condition.lua` ships an empty `categories` table,
+  because what a game repairs depends on its genre (ADR 0007, and
+  `doc/lib/conventions.md`: `std` owns mechanism, the game owns content).
+- A game gets categories in one of two ways, both merged by id with
+  `Config.merge_by_id`: it writes its own in `game/config/condition.lua`, or it
+  names a **starter kit**. The fantasy kit, `lode/kits/fantasy/`, is optional
+  data that is read only when a game names it (the same folder ADR 0018 plans).
+  It gives `armor`, `jewelry` and `weapons`. A cyberpunk game might write
+  `implants` and `firmware`, and a science-fiction game `hulls` and `sensors`.
+- The skill for a category is `repair_<category>`, so the fantasy kit gives
+  `repair_armor`, `repair_jewelry` and `repair_weapons`.
 - `Condition.repair(item, amount, by, why)` asks whether `by` may repair this
   item: `by` must have the skill `repair_<category>`. Until skills exist, the
   check is: a staff character may repair anything, as for `Faith.ordain`
@@ -136,7 +145,9 @@ jewelry and weapons. An item says which one repairs it:
   amount. Lode ships no formula. Timed work fits the timed-action design
   of ADR 0016.
 - An item with `durability` but no `repair` category cannot be repaired. It is
-  a warning in `just check-game`.
+  a warning in `just check-game`. An item whose `repair` names no configured
+  category is an error, and so is any `repair` in a game that has no
+  categories at all.
 
 ### Saving
 
@@ -154,7 +165,7 @@ jewelry and weapons. An item says which one repairs it:
 
 `Condition.lint()` is registered with `Lint.register("condition", fn)`. It
 reports: a `durability` that is not a whole number from 1 to 100000; a `repair`
-category that is not known; an item with `durability` and no `repair`; an item
+category that is not configured; an item with `durability` and no `repair`; an item
 that is a stack and has `durability`; a band with no `name`; two bands with the
 same `from`; and no band at `from = 0`.
 
