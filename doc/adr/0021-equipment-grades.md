@@ -93,10 +93,11 @@ remove one with `false`. It does not restate the table.
   bands at 1 to 5, and a game with no levels sets `grade` by hand.
 - An item file may set `grade` (a grade id) to override the band, for a
   unique item.
-- The grade is: the item's `grade` if it has one, else the band of its
-  `level`, else **none**. With no grades configured, it is always none. The band of a level is the grade with the highest
-  `from` that is not above it. A level below every `from` takes the lowest
-  grade. A level above the last band takes the last grade.
+- The grade is: the item's `grade` if it has one, else the band of its `level`,
+  else **none**. With no grades configured, it is always none. The band of a
+  level is the grade with the highest `from` that is not above it. A level below
+  every `from` takes the lowest grade. A level above the last band takes the
+  last grade.
 - An item with no `level` and no `grade`, or any item in a game with no
   grades, has **no grade**, and its line has no
   grade word. A pebble or a key is not "Crude".
@@ -151,19 +152,19 @@ grade reads "a Sound axe", and one of Fine grade reads "a Fine axe".
 
 ### Tooling
 
-`Grades.lint()` is registered with `Lint.register("grades", fn)`, so
-`just check-game` reports: an item with a `level` or a `grade` in a game that
-has no grades; an unknown `kit` name; a game grade with no `name`; a `from` that is not a
-whole number of 1 or more; two grades with the same `from`; an item whose
-`grade` is not a known id; an item whose `level` is not a whole number from 1
-to 1000; and a grade that no shipped item uses, as information only.
+`Grades.lint()` is registered with `Lint.register("grades", fn)`, so `just
+check-game` reports: an item with a `level` or a `grade` in a game that has no
+grades; an unknown `kit` name; a game grade with no `name`; a `from` that is not
+a whole number of 1 or more; two grades with the same `from`; an item whose
+`grade` is not a known id; an item whose `level` is not a whole number from 1 to
+1000; and a grade that no shipped item uses, as information only.
 
 ## Consequences
 
 - No driver change. The work is `lode/defaults/grades.lua` (empty),
-  `lode/kits/fantasy/grades.lua` (the eleven), `lode/util/grades.lua`, two fields in the item schema, `Item:label()`, the
-  article helper in `text.lua`, the theme roles, a lint, a guide in `doc/lib/`
-  and a builder help topic.
+  `lode/kits/fantasy/grades.lua` (the eleven), `lode/util/grades.lua`, two
+  fields in the item schema, `Item:label()`, the article helper in `text.lua`,
+  the theme roles, a lint, a guide in `doc/lib/` and a builder help topic.
 - Every place that names an item must use `label()`. That is a sweep of the
   lib (13 uses of `short()` today). A law or a test checks that no list line
   omits the grade word of a graded item.
