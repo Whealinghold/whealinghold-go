@@ -456,8 +456,7 @@ func (l *AccuracyLaw) Check(c *lexlegis.C) {
 
 func TestAccuracyLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *AccuracyLaw { return &AccuracyLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, "AccuracyLaw", "config/levels/ok", "config/levels/bad", "config/text/ok", "config/text/bad",
+	arNeed(t, st, "AccuracyLaw", func() { lexlegis.Run(t, func() *AccuracyLaw { return &AccuracyLaw{arBase: arBase{t: t, st: st}} }) }, "config/levels/ok", "config/levels/bad", "config/text/ok", "config/text/bad",
 		"effective", "effective/fallback", "effective/ceiling_wins", "effective/pref_wins",
 		"validate/accepted", "validate/rejected/bad", "validate/rejected/padding", "validate/rejected/unknown", "validate/rejected/lone",
 		"validate/rejected/control", "validate/rejected/longer", "render/empty", "render/filled", "pad/ok", "pad/refused",

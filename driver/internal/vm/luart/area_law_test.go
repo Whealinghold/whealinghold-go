@@ -38,15 +38,31 @@ type arStats struct {
 
 func (s *arStats) hit(k string) { s.n[k]++ }
 
-func arNeed(t *testing.T, st *arStats, law string, keys ...string) {
+// reachTries is how often a law may run to reach what its test needs. A random run can miss a rare
+// branch, and a test that fails for want of luck is worse than none, so the law runs again (the
+// tallies add up) until it has reached everything, and the test fails only if three runs did not.
+// A rare branch that matters should also have a script (the wear law's rare cases are an example),
+// so that no run depends on luck.
+const reachTries = 3
+
+// reach runs a law, and runs it again while covered says it has not reached enough. It stops at
+// once when the law itself fails.
+func reach(t *testing.T, run func(), covered func() bool) {
 	t.Helper()
-	arNeedMin(t, st, law, 1, nil, keys...)
+	for i := 1; i <= reachTries; i++ {
+		run()
+		if t.Failed() || covered() {
+			return
+		}
+		if i < reachTries {
+			t.Logf("run %d of %d did not reach every outcome: running the law again", i, reachTries)
+		}
+	}
 }
 
-// arNeedMin is arNeed with a least count: every key must be hit least times, and a key in rare
-// at least that many. One hit in a whole run is luck, not coverage.
-func arNeedMin(t *testing.T, st *arStats, law string, least int, rare map[string]int, keys ...string) {
-	t.Helper()
+// arMissing lists the keys hit too seldom: every key must be hit least times, and a key in rare at
+// least that many. One hit in a whole run is luck, not coverage.
+func arMissing(st *arStats, least int, rare map[string]int, keys []string) []string {
 	var missing []string
 	// a name in rare is a key too: a floor that nothing checks proves nothing
 	keys = slices.Concat(keys, slices.Collect(maps.Keys(rare)))
@@ -61,6 +77,28 @@ func arNeedMin(t *testing.T, st *arStats, law string, least int, rare map[string
 			missing = append(missing, fmt.Sprintf("%s (%d of %d)", k, st.n[k], need))
 		}
 	}
+	return missing
+}
+
+// arNeed runs the law (until it has reached every key, at most reachTries times) and fails if a key
+// is still unreached.
+func arNeed(t *testing.T, st *arStats, law string, run func(), keys ...string) {
+	t.Helper()
+	arNeedMin(t, st, law, run, 1, nil, keys...)
+}
+
+// arNeedMin is arNeed with a least count: every key must be hit least times, and a key in rare at
+// least that many.
+func arNeedMin(t *testing.T, st *arStats, law string, run func(), least int, rare map[string]int, keys ...string) {
+	t.Helper()
+	reach(t, run, func() bool {
+		m := arMissing(st, least, rare, keys)
+		if len(m) > 0 {
+			t.Logf("%s unreached so far: %v", law, m)
+		}
+		return len(m) == 0
+	})
+	missing := arMissing(st, least, rare, keys)
 	t.Logf("%s reached: %v", law, st.n)
 	if len(missing) > 0 && !t.Failed() {
 		t.Errorf("%s not reached often enough: %v", law, missing)
@@ -494,8 +532,7 @@ func (l *AreaFileLaw) Check(c *lexlegis.C) {
 
 func TestAreaFileLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *AreaFileLaw { return &AreaFileLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, "AreaFileLaw", "write/none", "write/file", "lookup/room", "lookup/deep", "lookup/outside",
+	arNeed(t, st, "AreaFileLaw", func() { lexlegis.Run(t, func() *AreaFileLaw { return &AreaFileLaw{arBase: arBase{t: t, st: st}} }) }, "write/none", "write/file", "lookup/room", "lookup/deep", "lookup/outside",
 		"lookup/direct", "lookup/nonstr", "lookup/empty", "area/ignored", "area/nofile", "area/broken", "area/loaded",
 		"update/applied", "update/refused", "resolve/room", "resolve/unknown", "resolve/area", "resolve/world", "resolve/default", "flood", "flood/capped")
 }
@@ -890,8 +927,9 @@ func (l *ClockBindingLaw) Check(c *lexlegis.C) {
 
 func TestClockBindingLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *ClockBindingLaw { return &ClockBindingLaw{arBase: arBase{t: t, st: st}} })
-	arNeed(t, st, "ClockBindingLaw", "move/ok", "move/blocked", "write_area", "registry/nofar", "registry/onlymain",
+	arNeed(t, st, "ClockBindingLaw", func() {
+		lexlegis.Run(t, func() *ClockBindingLaw { return &ClockBindingLaw{arBase: arBase{t: t, st: st}} })
+	}, "move/ok", "move/blocked", "write_area", "registry/nofar", "registry/onlymain",
 		"registry/broken", "ask", "survey", "relog", "void", "bind/step1", "bind/step2", "bind/step3", "bind/step4",
 		"bind/unknown_name", "bind/area_broken", "bind/area_cached", "update/applied", "update/refused")
 }

@@ -1122,7 +1122,14 @@ func TestForwardLaw(t *testing.T) {
 		}
 		dirs[v] = bugLibDir(t, fwdCfg(kind, strings.HasSuffix(v, "-names"), v == "literal"))
 	}
-	lexlegis.Run(t, func() *ForwardLaw { return &ForwardLaw{dirs: dirs} })
+	reach(t, func() { lexlegis.Run(t, func() *ForwardLaw { return &ForwardLaw{dirs: dirs} }) }, func() bool {
+		for _, n := range fwdSeen.m {
+			if n.Load() == 0 {
+				return false
+			}
+		}
+		return true
+	})
 	for k, n := range fwdSeen.m {
 		t.Logf("%s: %d", k, n.Load())
 		if n.Load() == 0 {

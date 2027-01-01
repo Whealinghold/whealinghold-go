@@ -2866,8 +2866,8 @@ func (l *EncounterLaw) tick(n int) {
 
 func TestEncounterLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *EncounterLaw { return &EncounterLaw{arBase: arBase{t: t, st: st}} })
-	arNeedMin(t, st, "EncounterLaw", 5, map[string]int{
+	run := func() { lexlegis.Run(t, func() *EncounterLaw { return &EncounterLaw{arBase: arBase{t: t, st: st}} }) }
+	arNeedMin(t, st, "EncounterLaw", run, 5, map[string]int{
 		// more often than the rest: the ones the PRD leans on, and the ones a random run reaches by chance
 		"pace/cap": 10, "speed/suppressed": 10, "boundary/pace=length": 10,
 		"fail/length": 10, "fail/cap": 10, "fail/calm": 10, "fail/default": 10, "act/default-custom": 10,

@@ -368,3 +368,8 @@ for each change the law lets pass. Run it after you change `encounter.lua`,
 - A law needs a coverage check (`arNeedMin`: the behaviours that must be
   reached, with a count) and, for lib code, a mutation proof: break the code on
   purpose and the law must fail. A law that only passes proves little.
+- A rare outcome that matters gets a fixed script (an action or a scenario run
+  before the law), so no run depends on luck. A test that must also see other
+  outcomes wraps the run in `reach`, which runs the law again (at most three
+  runs, tallies add up) while an outcome is missing. The test fails only if
+  three runs did not reach it.

@@ -20,8 +20,10 @@ end
 function Suggest.hint(name, fields)
   local best, bd = nil, 3
   for f in pairs(fields) do
-    local d = Suggest.distance(name, f)
-    if d < bd then best, bd = f, d end
+    if type(f) == "string" then -- a set built from a game's spec may hold a table or a number as a key
+      local d = Suggest.distance(name, f)
+      if d < bd then best, bd = f, d end
+    end
   end
   return best and (" (did you mean '" .. best .. "'?)") or ""
 end

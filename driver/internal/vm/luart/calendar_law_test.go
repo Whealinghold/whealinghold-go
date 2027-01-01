@@ -627,9 +627,12 @@ func newCalWorld(t *testing.T) *calWorld {
 func TestCalendarModelLaw(t *testing.T) {
 	w := newCalWorld(t)
 	st := &calStats{}
-	lexlegis.Run(t, func() *CalendarModelLaw { return &CalendarModelLaw{calWorld: w, st: st} })
+	short := func() bool {
+		return st.fields < 100 || st.seconds < 100 || st.timePkg < 3 || st.hostile < 100 || st.overflow == 0
+	}
+	reach(t, func() { lexlegis.Run(t, func() *CalendarModelLaw { return &CalendarModelLaw{calWorld: w, st: st} }) }, func() bool { return !short() })
 	t.Logf("calendar model law: %+v", *st)
-	if st.fields < 100 || st.seconds < 100 || st.timePkg < 3 || st.hostile < 100 || st.overflow == 0 {
+	if short() {
 		t.Errorf("the law did not reach every action often enough: %+v", *st)
 	}
 }
@@ -713,9 +716,12 @@ func (l *CalendarRoundTripLaw) Check(c *lexlegis.C) { c.Verify(l.bad == "", "%s"
 func TestCalendarRoundTripLaw(t *testing.T) {
 	w := newCalWorld(t)
 	st := &calStats{}
-	lexlegis.Run(t, func() *CalendarRoundTripLaw { return &CalendarRoundTripLaw{calWorld: w, st: st} })
+	short := func() bool { return st.roundtrip < 150 || st.far < 30 || st.overflow < 15 || st.rejected < 15 }
+	reach(t, func() {
+		lexlegis.Run(t, func() *CalendarRoundTripLaw { return &CalendarRoundTripLaw{calWorld: w, st: st} })
+	}, func() bool { return !short() })
 	t.Logf("calendar round trip law: %+v", *st)
-	if st.roundtrip < 150 || st.far < 30 || st.overflow < 15 || st.rejected < 15 {
+	if short() {
 		t.Errorf("the law did not reach every action often enough: %+v", *st)
 	}
 }

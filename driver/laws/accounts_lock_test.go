@@ -320,7 +320,9 @@ func TestAccountsLockLaw(t *testing.T) {
 	for _, m := range accLockModes {
 		dirs[m] = accLib(t, accCfg{configSrc: fmt.Sprintf(accLockCfg, m)})
 	}
-	lexlegis.Run(t, func() *AccountsLockLaw { return &AccountsLockLaw{dirs: dirs} })
+	reach(t, func() { lexlegis.Run(t, func() *AccountsLockLaw { return &AccountsLockLaw{dirs: dirs} }) }, func() bool {
+		return accLockTally.shadow.Load() > 0 && accLockTally.owner.Load() > 0 && accLockTally.adminRefused.Load() > 0 && accLockTally.lockedOut.Load() > 0
+	})
 	accSeen(t, map[string]int64{"shadow logins (off)": accLockTally.shadow.Load(),
 		"owner through (address)": accLockTally.owner.Load(), "admin refusals": accLockTally.adminRefused.Load(),
 		"lockout replies": accLockTally.lockedOut.Load()})

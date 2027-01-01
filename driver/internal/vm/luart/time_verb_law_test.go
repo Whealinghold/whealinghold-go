@@ -458,27 +458,26 @@ type TimeVerbLaw struct{ tvBase }
 type TimeVerbGameLaw struct{ tvBase }
 type TimeVerbFallbackLaw struct{ tvBase }
 
-func (l *TimeVerbLaw) Runs() int       { return 20 }
+func (l *TimeVerbLaw) Runs() int       { return 40 }
 func (l *TimeVerbLaw) MaxActions() int { return 40 }
 func (l *TimeVerbLaw) Given() error    { l.variant = "shipped"; return l.tvBase.Given() }
 
-func (l *TimeVerbGameLaw) Runs() int       { return 14 }
+func (l *TimeVerbGameLaw) Runs() int       { return 40 }
 func (l *TimeVerbGameLaw) MaxActions() int { return 40 }
 func (l *TimeVerbGameLaw) Given() error    { l.variant = "game"; return l.tvBase.Given() }
 
-func (l *TimeVerbFallbackLaw) Runs() int       { return 10 }
+func (l *TimeVerbFallbackLaw) Runs() int       { return 40 }
 func (l *TimeVerbFallbackLaw) MaxActions() int { return 40 }
 func (l *TimeVerbFallbackLaw) Given() error    { l.variant = "fallback"; return l.tvBase.Given() }
 
 func tvRun[L lexlegis.Law](t *testing.T, mk func(arBase) L, common bool, need ...string) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) })
 	base := []string{"move/ok", "move/blocked", "pref/accepted", "pref/rejected", "pref/reset", "type/chat",
 		"type/home", "advance", "reader/on", "reader/off", "relog", "clock/earth", "clock/capped"}
 	if common {
 		base = append(base, "type/off", "type/empty", "clock/far", "break")
 	}
-	arNeed(t, st, t.Name(), append(base, need...)...)
+	arNeed(t, st, t.Name(), func() { lexlegis.Run(t, func() L { return mk(arBase{t: t, st: st}) }) }, append(base, need...)...)
 }
 
 func TestTimeVerbLaw(t *testing.T) {

@@ -32,7 +32,11 @@ func TestAccountsOneLaw(t *testing.T) {
 	accRefusalScenario(t, dir, cfg)
 	// Deltas, so the scripted refusal and earlier tests cannot satisfy the guard.
 	refusals, takeovers := accTally.refusals.Load(), accTally.takeovers.Load()
-	lexlegis.Run(t, func() *AccountsOneLaw { return &AccountsOneLaw{AccountsLaw{dir: dir, cfg: cfg}} })
+	reach(t, func() {
+		lexlegis.Run(t, func() *AccountsOneLaw { return &AccountsOneLaw{AccountsLaw{dir: dir, cfg: cfg}} })
+	}, func() bool {
+		return accTally.refusals.Load() > refusals && accTally.takeovers.Load() > takeovers
+	})
 	accSeen(t, map[string]int64{"random refusals": accTally.refusals.Load() - refusals,
 		"random takeovers": accTally.takeovers.Load() - takeovers})
 }

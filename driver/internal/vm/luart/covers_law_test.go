@@ -222,11 +222,16 @@ func TestCoversParseLaw(t *testing.T) {
 	rt, _, _ := realRT(t, map[string]string{"t/probe.lua": coversProbe})
 	probe := mustClone(t, rt, "t/probe")
 	stats := &coversStats{}
-	lexlegis.Run(t, func() *CoversParseLaw { return &CoversParseLaw{rt: rt, probe: probe, stats: stats} })
+	short := func() bool {
+		return stats.covers == 0 || stats.counts == 0 || stats.coversRejected == 0 || stats.countsRejected == 0 ||
+			stats.coversRejected == stats.covers || stats.countsRejected == stats.counts || stats.vocabRejected == 0
+	}
+	reach(t, func() {
+		lexlegis.Run(t, func() *CoversParseLaw { return &CoversParseLaw{rt: rt, probe: probe, stats: stats} })
+	}, func() bool { return !short() })
 	t.Logf("covers law: %+v", *stats)
 	// The random search must have reached both outcomes, for both parsers and for a bad vocabulary.
-	if stats.covers == 0 || stats.counts == 0 || stats.coversRejected == 0 || stats.countsRejected == 0 ||
-		stats.coversRejected == stats.covers || stats.countsRejected == stats.counts || stats.vocabRejected == 0 {
+	if short() {
 		t.Errorf("the law did not reach every outcome: %+v", *stats)
 	}
 }

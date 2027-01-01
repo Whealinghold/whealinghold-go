@@ -427,6 +427,43 @@ func (l *MailLaw) scriptRetryAfter() error {
 	return errors.New("no 429 answer with retry-after 120")
 }
 
+// mailAnswer is the index of the provider answer with this status and error text.
+func mailAnswer(status int, err string) int {
+	for i, a := range fwdAnswers {
+		if a.status == status && a.err == err && a.retry == "" {
+			return i
+		}
+	}
+	panic(fmt.Sprintf("no provider answer %d %q", status, err))
+}
+
+// scriptDropByTries: the provider fails every attempt with a retryable error until the tries cap drops the message.
+func (l *MailLaw) scriptDropByTries() error {
+	if err := l.send(0, 0, 0); err != nil {
+		return err
+	}
+	for range mailTries {
+		if err := l.advance(3700); err != nil {
+			return err
+		}
+		if err := l.answer(mailAnswer(500, "")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scriptFatal: the provider refuses the message for good, so it is dropped at once.
+func (l *MailLaw) scriptFatal() error {
+	if err := l.send(0, 0, 0); err != nil {
+		return err
+	}
+	if err := l.advance(10); err != nil {
+		return err
+	}
+	return l.answer(mailAnswer(400, ""))
+}
+
 // settle: the provider works again; every accepted message is sent or dropped, none is lost.
 func (l *MailLaw) settle() error {
 	l.h.mode = "ok"
@@ -464,6 +501,8 @@ func (l *MailLaw) Actions() []lexlegis.ActionDef {
 		lexlegis.Action("script_rate", lexlegis.Inputs{}, l.scriptRate),
 		lexlegis.Action("script_full", lexlegis.Inputs{}, l.scriptFull),
 		lexlegis.Action("script_retry_after", lexlegis.Inputs{}, l.scriptRetryAfter),
+		lexlegis.Action("script_drop_by_tries", lexlegis.Inputs{}, l.scriptDropByTries),
+		lexlegis.Action("script_fatal", lexlegis.Inputs{}, l.scriptFatal),
 	}
 }
 
@@ -506,7 +545,41 @@ func TestMailLaw(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lexlegis.Run(t, func() *MailLaw { return &MailLaw{dir: dir} })
+	// The random run reaches the rare outcomes only most of the time, and a test that can fail for want of luck is
+	// worse than none. These scripts reach them every time, each checked by the model as the random run is.
+	for name, script := range map[string]func(*MailLaw) error{
+		"dropped-by-tries": (*MailLaw).scriptDropByTries, "fatal": (*MailLaw).scriptFatal,
+	} {
+		before := mailSeen[name].Load()
+		l := &MailLaw{dir: dir}
+		if err := l.Given(); err != nil {
+			t.Fatal(err)
+		}
+		if err := script(l); err != nil {
+			t.Fatalf("directed %s: %v", name, err)
+		}
+		if err := l.settle(); err != nil {
+			t.Fatalf("directed %s: %v", name, err)
+		}
+		if l.bad != nil {
+			t.Fatalf("directed %s: %v", name, l.bad)
+		}
+		if got, err := l.ask("status"); err != nil || got != fmt.Sprintf("%d/%d/%d", len(l.msgs), l.sent, l.dropped) {
+			t.Fatalf("directed %s: service says %q (%v), model %d/%d/%d", name, got, err, len(l.msgs), l.sent, l.dropped)
+		}
+		_ = l.AfterRun()
+		if mailSeen[name].Load() == before {
+			t.Fatalf("the directed script for %s no longer reaches it", name)
+		}
+	}
+	reach(t, func() { lexlegis.Run(t, func() *MailLaw { return &MailLaw{dir: dir} }) }, func() bool {
+		for _, n := range mailSeen {
+			if n.Load() == 0 {
+				return false
+			}
+		}
+		return true
+	})
 	for k, n := range mailSeen {
 		t.Logf("%s: %d", k, n.Load())
 		if n.Load() == 0 {
