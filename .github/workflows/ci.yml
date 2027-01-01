@@ -35,7 +35,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17-alpine
@@ -60,7 +60,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go test -race -count=1 -coverprofile=coverage.out ./...
+      # The luart and laws packages take over ten minutes under -race on a runner, so the
+      # default per-package timeout of 10 minutes killed them.
+      - run: go test -race -count=1 -timeout 30m -coverprofile=coverage.out ./...
       # Secrets are not given to pull requests from forks, so skip the upload there.
       - name: Send coverage to Codacy
         if: ${{ env.CODACY_PROJECT_TOKEN != '' }}
