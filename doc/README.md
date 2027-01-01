@@ -74,6 +74,10 @@ doc/
     0020-event-pipeline.md      open event kinds, stages and named author hooks (proposed)
     0021-equipment-grades.md    eleven named item grades by level band (proposed)
     0022-item-condition.md      item condition by events, broken items and repair skills (proposed)
+    0023-stacks-and-materials.md stackable items and materials with tiers (proposed)
+    0024-recipes-and-crafting.md recipes as data and crafting by timed action (proposed)
+    0025-salvage.md             salvage always loses something (proposed)
+    0026-sockets-and-sets.md    sockets and set bonuses as hooks (proposed)
 ```
 
 ## Rules
