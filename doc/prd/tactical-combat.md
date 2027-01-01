@@ -1,6 +1,6 @@
 # Tactical combat PRD
 
-Status: draft 15 · Owner: Andy · Last updated: 2026-12-31
+Status: draft 16 · Owner: Andy · Last updated: 2026-12-31
 
 Tags used below: **[decided]** is settled by the owner, a doc or the code.
 **[assumption]** is a working guess that needs the owner's yes or no.
@@ -225,6 +225,63 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
   the fighter leaves or is destroyed, when the round is over, and when the
   fight starts or ends. **[assumption]**
 
+- R84. The **pace** setting (R28) is called `pace`. It is a whole number of
+  seconds from 0 to 20. 0 means no pace, and it is the default. Anything
+  else is refused with a short reason: a fraction, a string, a number out of
+  range. Only players have a pace, and the game's cap (R60) can cut it
+  further. **[assumption]**
+- R85. A pace that a game's own rule gives is taken as it is when it is a
+  number of 1 second or more. Anything else (nothing, a string, a truth
+  value, a table, a number under 1) is no pace, and a string that holds a
+  number is not read as a number. **[assumption]**
+- R86. A fighter whose player is **gone** (disconnected, or away from the
+  game) is not removed at once. Only a game's answer of "not present" makes
+  a fighter gone. In each round it is gone, the fighter ignores any choice it
+  made before and takes the default action (R23). It is still in the fight,
+  so it can be hit and is still asked about melee (R44). It does not count
+  toward the pace floor (R60). **[assumption]**
+- R87. A gone fighter drops out of the fight at the end of its turn in the
+  third missed round in a row. The number 3 is the game's to change. When
+  the fighter returns before that, the count starts again, and its pace
+  counts again from the next round (R62). A fighter who joins while gone acts
+  from the next round, and holds position (R82). **[assumption]**
+- R88. The others are told in one short line each time: when a fighter first
+  goes quiet ("A fighter has gone quiet."), when it is back ("A fighter is
+  back.") and when it drops out ("A fighter has left the fight."). The lines
+  name nobody, carry no time or count (R65, R69), and go to the others, not
+  to the fighter. **[assumption]**
+- R89. When a fighter is removed or destroyed by a rule during its own turn,
+  for example from the hook that asks for its action or from the hook that
+  tells it is back, its turn ends at once: its action does not happen, and
+  it is not dropped a second time (R82). **[assumption]**
+- R90. A choice of "no action" is the only way to choose nothing (R23). A
+  choice that is false is an action like any other, and the game's default
+  action (R23) may answer with false, which is an action, or with nothing,
+  which is passed on as nothing. **[assumption]**
+- R91. A number the game gives for the clock must make sense. A round lasts
+  at least 1 second, whatever the game says, and a part of a second counts
+  as the next whole second. A length that is not a number ends the fight as
+  a failing rule does (S17). A cap that is not a number is noticed only when a
+  pace has to be cut to it, and then ends the fight the same way. A cap of 0
+  or less gives no floor. **[assumption]**
+- R92. A mode other than the three of R32 (or no mode set on purpose) runs
+  as always slow and never changes speed. Only a mode never set at all
+  defaults to two-speed (S22). **[assumption]**
+- R93. What a rule is given is part of the contract. When a round ends, its
+  number is the one that just ended. When a fighter joins, it is the fighter.
+  When the fight ends it is the reason: "empty" when nobody is left, "error"
+  when a rule failed, the caller's own word when the game ended it, and
+  nothing when the game gave none. **[assumption]**
+- R94. Adding a fighter answers with a reason when it is refused: "not a
+  fighter", "already here" or "busy" (R55). When the fighter's join rule
+  ends the fight, the answer is a refusal with the reason "ended", because
+  the fighter is not in the fight. **[assumption]**
+- R95. When the pace floor changes, the message is "Rounds now last at least
+  N seconds." ("1 second" when N is 1), and the floor is already the new one
+  when the game is told (R31, R61). **[assumption]**
+- R96. A rule of the game that fails leaves one line in the log that names
+  the rule and the encounter, so an author can find it (S17). **[assumption]**
+
 **Opting in**
 
 - R25. A game with no battle map behaves exactly as it does today.
@@ -446,7 +503,7 @@ The user is mid-fight and usually short of time. Clarity beats detail.
 - Joining a fight in progress: the newcomer gets the opening summary and
   acts from the next round.
 - Leaving or disconnecting: the fighter holds position, then drops out
-  after a few rounds. **[assumption]**
+  after 3 rounds (R86, R87). **[assumption]**
 - A member who leaves a group in a fight keeps their position and becomes
   a group of one. **[assumption]**
 - A player who types while a report is being sent still gets the report in
@@ -496,7 +553,7 @@ players can run a full fight without sighted help.
 |---|---|---|---|---|
 | U1 Battlefield and text view | See where everyone is, in words | R1-R3, R5-R12, R34-R36, R70 | none | Medium: wording must hold up for readers |
 | U2 Moving and ranged attacks | Position, range, line of sight, cover | R4, R13-R15, R41-R43, R58, R59 | U1 | Medium: fairness of cover |
-| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69, R80-R83 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
+| U3 Two-speed clock | Slow rounds that quicken in melee | R18-R24, R28-R33, R40, R44, R55, R56, R60-R62, R67-R69, R80-R96 | U1, U8 | **High:** the central new idea; may feel unfair or hectic |
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
 | U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39, R53 | U2, U3, U7 | Medium: must stay genre-neutral |
@@ -585,6 +642,19 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S68 | U9 | R77 | unit | Given a 4 tick action, then the fighter hears the start, "2 of 4" at the middle, and the end, each in one short line. |
 | S69 | U9 | R79 | unit | Given a pace floor of 8 seconds, then a 4 tick action still takes 4 rounds. |
 | S70 | U9 | R76 | unit | Given the target is destroyed before the end, then the action ends and the caster is told why. |
+| S71 | U3 | R84 | unit | Given a pace of 8, 0 and 20, then each is taken. Given 21, -1, 7.5 or the text '8', then each is refused with a reason and nothing is stored. Given an NPC, then it is refused. |
+| S72 | U3 | R85 | law | Given a game rule that answers nothing, a string, a truth value, a table, or 0.5 for a fighter's pace, then the fighter sets no pace. |
+| S73 | U3 | R86, R87 | law | Given a fighter that goes gone, then it takes the default action each round whatever it chose, and drops out at the end of its third missed round. Given it returns in time, then the count starts again. |
+| S74 | U3 | R86, R60 | law | Given a gone fighter with the longest pace, then the floor falls to the next longest, and returns when the fighter does, from the next round. |
+| S75 | U3 | R88 | unit | Given a fighter that goes gone, returns, and goes gone again until it drops out, then the others hear the three lines in that order, each once per event, with no name and no number. |
+| S76 | U3 | R89 | law | Given a rule that removes the fighter from the hook that asks for its action, then its action does not happen and it is not dropped twice. |
+| S77 | U3 | R90 | unit | Given a fighter that chooses false, then the action is false and the default is not asked. Given a default action that answers false, then the action is false. |
+| S78 | U3 | R91 | law | Given a round length of 0, -3, 1.5, or a string, then rounds last 1 second, 1 second, 2 seconds, and the fight ends for the string. Given a cap of 0, then there is no floor. |
+| S79 | U3 | R92 | law | Given a mode that is not slow, fast or two-speed, then the fight starts slow and never changes speed. |
+| S80 | U3 | R93 | unit | Given a fight that ends because nobody is left, because a rule failed, because the game ended it with a word, and because the game gave no word, then the end rule gets "empty", "error", the word, and nothing. |
+| S81 | U3 | R94, R55 | unit | Given a fighter already in another fight, then add answers "already here"; given a join rule that ends the fight, then add answers "ended". |
+| S82 | U3 | R95 | unit | Given a floor of 1 second, then the message says "1 second"; given 8, then "8 seconds". |
+| S83 | U3 | R96 | unit | Given any rule that fails, then the log has one line that names the rule and the encounter. |
 
 ## Open questions
 
@@ -657,3 +727,16 @@ Each one needs the owner's call. They are listed in the order I would ask.
     confirmation line enough (R68)? (U9, U3)
 22. **Faster heartbeat.** Outside fights the tick is 2 seconds and not a
     setting. Do games need a setting for it? (U9)
+23. **calm_rounds of 0.** With 0, a fast fight slows in every round and
+    quickens again in the next round that has melee, so it flips every round.
+    Should 0 be refused, or mean "never slows"? (U3)
+24. **A fight that never started, or that breaks mid-round.** Should ending an
+    unstarted fight free its fighters? What should happen when a round itself
+    fails, for example on the apply time limit, so that the clock does not
+    stop with the fighters locked in? (U3)
+25. **Real disconnects.** Presence (R86 to R88) is built and tested, but a
+    disconnect still removes the player from the game. The login work must keep
+    the character and mark it gone. (U3)
+26. **Large paces.** A game that raises the cap above 20 must also change the
+    pace setting's own limit (R84), and a very large number is spoken badly.
+    Should the limit follow the cap? (U3, U8)

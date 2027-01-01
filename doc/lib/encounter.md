@@ -22,8 +22,9 @@ preference, so `lode/util/prefs.lua` saves it with the character
 
 The default `pace(f)` hook of an encounter answers the saved pace of a player,
 and `nil` for 0 and for any fighter that is not a player (R60). A game may
-override `pace(f)`. An answer from the game then wins. A hook that answers
-`nil` gives the saved pace back.
+override `pace(f)`. It replaces the default, so its answer wins, and `nil`
+means no pace. To keep the saved pace when the game has no answer, the hook
+calls the default: `Enc.pace(self, f)`.
 
 `Enc.set_pace(f, secs)` sets it. It answers `true` and a message, or `false`
 and why. It refuses a fighter that is not a player, and anything that is not a
@@ -35,10 +36,19 @@ The game's `pace_cap()` still cuts a pace when the fight looks at its paces
 (R60). A game that raises the cap above 20 must define `pace` again with a
 larger `max`.
 
+The pace message says "1 second" for a pace of one, and "N seconds" for any
+other (a screen reader reads the grammar aloud).
+
 A change takes effect with the next round (R62). The fight looks at the paces
 again at the end of each round, so a change made during a round is told to
 everyone, with no name, when that round ends, and the round after it has the
 new length.
+
+## Joining
+
+`add(f)` answers `true`, or `false` and a reason: `"not a fighter"`,
+`"already here"`, `"busy"` (in another fight) or `"ended"`. The last one is
+for an `on_join` that raised: that ends a running fight, so `f` is not in it.
 
 ## A fighter whose player is gone
 
@@ -71,6 +81,22 @@ nothing about time left (accessibility rule R65: no timers, no countdown):
 
 A game may override the hooks to say more. A destroyed fighter is not "gone":
 it leaves at once, as in R82.
+
+## Metrics
+
+Sent with `metric_count`, `metric_gauge` and `metric_observe` inside `pcall`.
+They show on `/metrics` as `wheal_lib_<name>` (`driver/operations.md`). Labels
+come from fixed sets, never a player or fight name.
+
+| Metric | Label | Why watch it |
+|---|---|---|
+| `encounter_hook_errors` | the hook | A game hook raised. `pcall` hides it from the apply error count, and it ends the fight. |
+| `encounter_started` | none | Fights begun. |
+| `encounter_ended` | `error`, `empty`, `other` | Started minus ended that keeps growing means fights never finish. A game's own reasons count as `other`. |
+| `encounter_rounds` | none | Histogram of rounds per fight. The top bucket filling means stuck fights. |
+| `encounter_presence` | `absent`, `back`, `dropped`, `destroyed` | How often fighters go quiet, return, time out, or are destructed. `destroyed` has no hook and no log. |
+| `encounter_join_refused` | none | A fighter added to a second fight (R55). A rising rate is a game bug. |
+| `encounter_fighters` | none | Entries in the books, dead ones included. Dead entries go only when the next fighter joins, so a value that never falls back is a leak. |
 
 ## Not built
 

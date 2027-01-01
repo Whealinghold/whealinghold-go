@@ -126,7 +126,7 @@ func (l *EncounterLaw) ev(src string) string {
 // compared as a sorted list of hook names; and self.floor is already the new floor when on_pace runs.
 // To stay fast, a second in which no round is due compares only the round numbers and the timers.
 //
-// Pinned in the last pass, where the PRD is silent (each is a proposed PRD rule or a design question):
+// Pinned in the last pass, where the PRD was silent (now R84 to R96 and open questions 23 to 26):
 //   - calm_rounds 0: a fast fight slows in any round, melee or not (quiet 0 is at least 0), and the next
 //     round that sees melee quickens it again. The model and the lib agree; the PRD does not say whether
 //     0 should mean "never slows" or be refused. Scenario calm0.
@@ -154,7 +154,7 @@ func (l *EncounterLaw) ev(src string) string {
 //     even uid here). The answers are "true:pace is now N.", "false:Use a whole number from 0 to 20." and
 //     "false:Only players have a pace.".
 //   - The std pace(f) answers the saved pace of a player, and nil for 0 and for an NPC; the game's own
-//     answer wins, and an answer of nil gives the saved pace back. A saved pace is cut to the cap like any.
+//     answer wins, and a hook that wants the saved pace back calls the std pace (nil alone means no pace). A saved pace is cut to the cap like any.
 //   - A fighter is gone when present(f) answers false (the std one reads f.linkdead == true); any other
 //     answer, nil too, means it is there. A gone fighter counts for nothing in the floor, whatever its
 //     pace (hook or saved). A destroyed fighter is not gone: it leaves at once (R82).
@@ -181,6 +181,7 @@ function E:create() Base.create(self) self.log, self.ev = {}, {} end
 function E:note(x) self.ev[#self.ev + 1] = x end -- what the hooks were given, in order
 function E:length(s)
   if self.faill then
+    if self.faill == "second" then self.faill = "once" return Base.length(self, s) end -- the first call works
     if self.faill == "once" then self.faill = nil end -- raises once: a fight that starts again then works
     error("length hook")
   end
@@ -196,7 +197,9 @@ end
 function E:calm_rounds()
   if self.failcalm then error("calm hook") end
   if self.calmnil then return nil end -- an answer that is not a number
-  return self.calm or Base.calm_rounds(self)
+  local n = self.calm or Base.calm_rounds(self)
+  if self.re == "finishc" then self:finish("rule") end -- the rule ends the fight from inside this hook, and answers on
+  return n
 end
 function E:pace_cap()
   if self.failcap then
@@ -209,6 +212,7 @@ function E:pace_cap()
 end
 function E:default_action(f)
   if self.faild then error("default hook") end
+  if self.re == "hookdef" and f.id % 2 == 0 then self:remove(f) return "hold" end
   if self.defc == 1 then return "d" .. f.id end
   if self.defc == 2 then return false end -- an action like any other: act gets false
   if self.defc == 3 then return nil end -- no action: act gets nil
@@ -247,6 +251,7 @@ function E:present(f)
 end
 function E:absent_rounds()
   if self.failar then error("absent_rounds hook") end
+  if self.awaynil == "str" then return "x" end -- an answer that is not a number, and not nil
   if self.awaynil then return nil end -- an answer that is not a number
   return self.awayn or Base.absent_rounds(self)
 end
@@ -254,11 +259,13 @@ function E:on_absent(f)
   self:note("a" .. f.id)
   if self.failab then error("absent hook") end
   Base.on_absent(self, f)
+  if self.re == "hookabs" and f.id % 2 == 0 then self:remove(f) end -- the hook takes its own fighter out
 end
 function E:on_back(f)
   self:note("b" .. f.id .. (self.missed[f] == nil and "c" or "k")) -- c: the count was already cleared
   if self.failbk then error("back hook") end
   Base.on_back(self, f)
+  if self.re == "hookback" and f.id % 2 == 0 then self:remove(f) end
 end
 function E:on_dropped(f)
   self:note("x" .. f.id)
@@ -298,6 +305,11 @@ function E:on_join(f)
 end
 function E:on_speed(s, c)
   if self.fails then error("speed hook") end
+  if self.re == "finishspeed" then -- nobody is left when the fight ends and starts again
+    for k = #self.fighters, 1, -1 do self:remove(self.fighters[k]) end
+    self:finish("rule")
+    return
+  end
   Base.on_speed(self, s, c)
 end
 function E:on_pace(x)
@@ -307,6 +319,7 @@ function E:on_pace(x)
     error("on_pace hook")
   end
   if self.re == "finishp" then self:finish("rule") return end
+  if self.re == "finishp1" then self.re = nil self:finish("rule") return end -- once: the new fight tells its pace
   Base.on_pace(self, x)
 end
 function E:on_end(r)
@@ -330,11 +343,12 @@ function F:tell(s)
   local k = s:find("gone quiet") and "a" or s:find("is back") and "b" or s:find("left the fight") and "d"
     or s:find("already") and "r" or s:find("quickens") and "q" or s:find("slows") and "s"
     or s:find("no longer") and "n" or s:find("Rounds") and "p" or "o"
-  if k == "p" then self.pt = s:match("at least (%S+) seconds") end -- the words, as the fighter heard them
+  if k == "p" then self.pt = s:match("at least (%S+) seconds?") end -- the words, as the fighter heard them
   self[k] = (self[k] or 0) + 1
   self.w = self.w or {}
   self.w[k] = s -- the words, in full, of the last message of each kind
 end
+function F:cloneenc() return clone_object("lode/daemons/encounters") end -- a builder file: the master must refuse
 function F:name() return "p" .. self.id end -- a player has a name: its preferences are saved under it
 return F`
 
@@ -366,13 +380,21 @@ function DUMP(i)
     table.concat(ids, ","), table.concat(heard, " "), E.floor, stray,
     tostring(FASTOK(E)), table.concat(E.ev, ","), MISSED(i) }, "|")
 end
-function MISSED(i) -- who has missed rounds, and how many in a row
-  local out = {}
+function MISSED(i) -- who has missed rounds, and how many in a row; stale: keys of destroyed fighters
+  local out, stale = {}, 0
   for _, uid in ipairs(UIDS[i]) do
     local f = FS[uid]
     if objectp(f) and ES[i].missed[f] then out[#out + 1] = uid .. "=" .. ES[i].missed[f] end
   end
+  for k in pairs(ES[i].missed) do if not objectp(k) then stale = stale + 1 end end
+  if stale > 0 then out[#out + 1] = "stale=" .. stale end
   return table.concat(out, ",")
+end
+function CLONEPROBE() -- may a builder file clone the daemon? Not: it would keep its own books
+  for _, f in pairs(FS) do
+    if objectp(f) then return tostring((pcall(function() return f:cloneenc() end))) end
+  end
+  return "false"
 end
 function FASTOK(E) -- a length hook that raises has no answer: nothing to compare (and a once-only one is not spent)
   if E.faill then return true end
@@ -432,6 +454,7 @@ type encM struct {
 	failL, failC        bool        // length raises, pace_cap raises: the fight ends (S17)
 	failCalm, failD     bool        // calm_rounds raises, default_action raises: the fight ends
 	lenOnce             bool        // length raises on the first call only
+	lenSkip             bool        // length answers its first call and raises the second (with lenOnce)
 	calmNil, capOnce    bool        // calm_rounds answers nil (never slows); pace_cap raises on the first call only
 	lenNil, lenStr      bool        // length answers nil, or a string that is not a number
 	capNil, capStr      bool        // pace_cap answers nil, or a string that is not a number
@@ -605,7 +628,11 @@ func (l *EncounterLaw) tellPace(m *encM, floor float64) {
 		if l.alive[u] && !mute(u) {
 			l.ptext[u] = g
 			a := l.words[u]
-			a[5] = under("Rounds now last at least " + g + " seconds.\n")
+			unit := " seconds" // one second is not "1 seconds": a listener hears the grammar
+			if floor == 1 {
+				unit = " second"
+			}
+			a[5] = under("Rounds now last at least " + g + unit + ".\n")
 			l.words[u] = a
 		}
 	}
@@ -828,8 +855,12 @@ func (l *EncounterLaw) refloor(m *encM) {
 		l.finish(m, "error")
 		return
 	}
-	if m.re == "finishp" { // on_pace ends its own fight and says nothing
+	if m.re == "finishp" || m.re == "finishp1" { // on_pace ends its own fight and says nothing
 		l.st.hit("reenter/finishp")
+		if m.re == "finishp1" {
+			m.re = "" // once: the fight that on_end starts tells its pace
+			l.st.hit("reenter/finishp1")
+		}
 		l.finish(m, "rule")
 		return
 	}
@@ -859,7 +890,7 @@ func (l *EncounterLaw) refloor(m *encM) {
 
 // badLen: length raises or answers with something that is not a number. The lib cannot tell the two
 // apart: math.max raises on it, so the fight ends as when the hook raises (S17).
-func (m *encM) badLen() bool { return m.failL || m.lenNil || m.lenStr }
+func (m *encM) badLen() bool { return m.failL && !m.lenSkip || m.lenNil || m.lenStr }
 
 func (m *encM) length(speed string) float64 {
 	if speed == "fast" {
@@ -873,7 +904,12 @@ func (m *encM) roundLen(speed string) float64 { return max(m.length(speed), m.fl
 // arm is the second the next round is due: the clock counts whole seconds.
 // length raising ends the fight at once (S17), so no timer is left hanging.
 func (l *EncounterLaw) arm(m *encM) {
-	if m.badLen() {
+	first := m.lenSkip && m.failL // length answers the first time it is asked, and raises the second
+	if first {
+		m.lenSkip = false
+		l.st.hit("length/second")
+	}
+	if !first && m.badLen() {
 		l.st.hit("fail/length")
 		l.st.hit("fail/length-arm")
 		if m.lenNil || m.lenStr {
@@ -924,6 +960,7 @@ func (l *EncounterLaw) resolve(m *encM) {
 			live = append(live, u)
 		} else {
 			l.st.hit("pruned")
+			delete(m.missed, u) // a destroyed fighter's count goes with it
 		}
 	}
 	m.list = live
@@ -960,6 +997,11 @@ func (l *EncounterLaw) resolve(m *encM) {
 				}
 				l.tellOthers(m, u, hAway)
 				l.st.hit("absent/noticed")
+				if m.re == "hookabs" && u%2 == 0 { // the hook took the actor out: it does not act (R82)
+					l.st.hit("reenter/hook-remove")
+					l.removeEffect(m.idx, u)
+					continue
+				}
 			}
 			if ok {
 				delete(m.pend, u)
@@ -977,9 +1019,19 @@ func (l *EncounterLaw) resolve(m *encM) {
 			}
 			l.tellOthers(m, u, hBack)
 			l.st.hit("absent/back")
+			if m.re == "hookback" && u%2 == 0 {
+				l.st.hit("reenter/hook-remove")
+				l.removeEffect(m.idx, u)
+				continue
+			}
 			if paceOf(l.paceLit(m, u), m.cap) > 0 {
 				l.st.hit("absent/pace-resumed")
 			}
+		}
+		if !ok && m.re == "hookdef" && u%2 == 0 { // default_action takes the actor out: it does not act
+			l.st.hit("reenter/hook-remove")
+			l.removeEffect(m.idx, u)
+			continue
 		}
 		switch {
 		case ok:
@@ -1161,6 +1213,11 @@ func (l *EncounterLaw) resolve(m *encM) {
 				l.finish(m, "error")
 				return
 			}
+			if m.re == "finishc" { // the hook ends the fight and answers on: the round stops, whatever it said
+				l.st.hit("reenter/finishc")
+				l.finish(m, "rule")
+				return
+			}
 			if m.quiet >= m.calm {
 				if m.calmNil { // not a number: the fight never slows
 					l.st.hit("speed/calm-nil")
@@ -1189,6 +1246,14 @@ func (l *EncounterLaw) resolve(m *encM) {
 				l.st.hit("fail/speed")
 				l.logHook(m, "on_speed")
 				l.finish(m, "error")
+				return
+			}
+			if m.re == "finishspeed" { // on_speed empties the fight and ends it: the round stops, it does not end the new one
+				l.st.hit("reenter/finishspeed")
+				for _, u := range slices.Clone(m.list) {
+					l.removeEffect(m.idx, u)
+				}
+				l.finish(m, "rule")
 				return
 			}
 			changes := m.roundLen(from) != m.roundLen(to)
@@ -1367,6 +1432,10 @@ func (l *EncounterLaw) addEffect(i, uid int) string {
 		if m.running {
 			l.st.hit("fail/join")
 			l.finish(m, "error")
+		}
+		if !l.memberOf(m, uid) { // that ended the fight, and an ended fight holds nobody
+			l.st.hit("add/ended")
+			return "false:ended"
 		}
 	}
 	return "true:nil"
@@ -1576,7 +1645,8 @@ var encAligned = map[string]bool{"suppressed": true, "cap": true, "fraction": tr
 	"awaydrop": true, "awayback": true, "awaypace": true, "awayprefpace": true, "awaydestroy": true, "awayjoin": true,
 	"awaychoice": true, "awayn1": true, "awaynilpres": true, "awayyes": true, "awayactn0": true, "awaydestroyself": true, "awayn0": true, "awayn5": true, "awaynil": true, "awaycross": true, "awayall": true,
 	"badpres": true, "badpresstart": true, "badabsent": true, "badback": true, "baddrop": true, "badar": true,
-	"awayrfinish": true, "awayremove": true, "awaytwo": true, "awayact": true}
+	"awayrfinish": true, "awayremove": true, "awayhookabs": true, "awayhookback": true, "awayhookdef": true, "awaytwo": true, "awayact": true,
+	"awaystr": true, "calmfin": true, "speedfin": true, "startpace": true, "quietstart": true, "prefnpc": true}
 
 // encPlayer are the scenarios that need slot 0 to be a player (an odd uid): only a player has a saved pace.
 var encPlayer = map[string]bool{"prefpace": true, "prefmid": true, "prefhook": true, "prefplain": true, "prefcap": true,
@@ -2090,6 +2160,51 @@ func (l *EncounterLaw) scenario(i int, full string) {
 		l.setFail(i, 24, true)
 		l.link(i, 1, true)
 		l.tick(40)
+	case "awaystr": // absent_rounds answers a string: the same, and no round raises
+		l.setFail(i, 24, true)
+		l.ev(fmt.Sprintf("ES[%d].awaynil = 'str' return 1", i+1))
+		l.link(i, 1, true)
+		l.tick(40)
+	case "calmfin": // calm_rounds ends the fight from inside and answers 0: the round stops, the new fight is not slowed
+		l.knob(i, "calm", 3)
+		l.setRe(i, "finishc", 0)
+		l.setRe(i, "restart", 0)
+		l.flag(i, 0, true)
+		l.tick(14)
+	case "speedfin": // on_speed empties and ends the fight, and on_end starts it again: the round stops, the new fight is not ended
+		l.setRe(i, "finishspeed", 0)
+		l.setRe(i, "restart", 0)
+		l.flag(i, 0, true)
+		l.tick(14)
+	case "startpace": // on_pace ends the fight inside start(), on_end starts it again: the outer start stops there
+		l.finishNow(i)
+		for s := range 3 {
+			l.addF(i, s)
+		}
+		l.setPace(i, 0, "8")
+		l.setRe(i, "finishp1", 0)
+		l.setRe(i, "restart", 0)
+		m.failL, m.lenOnce, m.lenSkip = true, true, true // a second timer would ask length again, and it raises
+		l.ev(fmt.Sprintf("ES[%d].faill = 'second' return 1", i+1))
+		l.startF(i, "two-speed")
+		l.tick(14)
+	case "quietstart": // quiet rounds, the fight ends and starts again fast: the count starts over
+		l.tick(25)
+		l.finishNow(i)
+		for s := range 3 {
+			l.addF(i, s)
+		}
+		l.startF(i, "fast")
+		l.setMode(i, "two-speed")
+		l.tick(5)
+	case "prefnpc": // a saved pace written on an NPC is not a pace (R60)
+		for s := range 3 {
+			if u := l.slot[i][s]; u%4 == 2 && l.alive[u] {
+				l.st.hit("pref/npc-direct")
+				l.ev(fmt.Sprintf("load_object('lode/util/prefs').set(FS[%d], 'pace', 15) return 1", u))
+			}
+		}
+		l.tick(8)
 	case "awaycross": // a gone fighter still holds its place (R55), and is free once it dropped out
 		l.link(i, 1, true)
 		l.addUID(1-i, l.slot[i][1])
@@ -2144,6 +2259,24 @@ func (l *EncounterLaw) scenario(i int, full string) {
 		l.setRe(i, "remove", 0)
 		l.link(i, 1, true)
 		l.link(i, 2, true)
+		l.tick(14)
+	case "awayhookabs": // on_absent takes the gone actor out: it does not act (R82)
+		l.setRe(i, "hookabs", 0)
+		l.link(i, 1, true)
+		l.link(i, 2, true)
+		l.tick(14)
+	case "awayhookback": // on_back takes the returning actor out: it does not act
+		l.setRe(i, "hookback", 0)
+		l.link(i, 1, true)
+		l.link(i, 2, true)
+		l.tick(7)
+		l.link(i, 1, false)
+		l.link(i, 2, false)
+		l.chooseF(i, 1, "hit") // a choice skips default_action, so only the check after on_back stops the act
+		l.chooseF(i, 2, "hit")
+		l.tick(14)
+	case "awayhookdef": // default_action takes the actor out: it does not act
+		l.setRe(i, "hookdef", 0)
 		l.tick(14)
 	case "awaydestroyself": // a gone actor is destroyed during its own act: it is not told as dropped
 		l.knob(i, "away", 0)
@@ -2237,7 +2370,7 @@ var encOldKinds = []string{"brawl", "newcomer", "paced", "capped", "badmelee", "
 var encPresKinds = []string{
 	"prefpace", "prefmid", "prefhook", "prefplain", "prefcap", "prefrange", "prefrange", "awaydrop", "awayback", "awaypace",
 	"awayprefpace", "awaydestroy", "awayjoin", "awaychoice", "awayn1", "awayn0", "awayn5", "awaynil", "awaycross", "awayall",
-	"awaytwo", "awayrfinish", "awayremove", "awayact", "awaynilpres", "awayyes", "awayactn0", "awaydestroyself", "badpres", "badabsent", "badback", "baddrop", "badar", "badpresstart",
+	"awaytwo", "awayrfinish", "awayremove", "awayact", "awaynilpres", "awayyes", "awayactn0", "awaydestroyself", "awayhookabs", "awayhookback", "awayhookdef", "awaystr", "calmfin", "calmfin", "speedfin", "speedfin", "startpace", "startpace", "quietstart", "quietstart", "prefnpc", "prefnpc", "badpres", "badabsent", "badback", "baddrop", "badar", "badpresstart",
 	"badpres+r", "badabsent+r", "badback+r", "baddrop+r", "badar+r", "awayn1+r", "awaydrop+r", "awayall+r",
 	"awaydrop+r", "awayall+r", "badabsent+r", "badpresstart"}
 
@@ -2324,10 +2457,19 @@ func (l *EncounterLaw) dump(m *encM) string {
 // missedOf is the model's answer to which fighters have missed rounds, in the form of MISSED.
 func (l *EncounterLaw) missedOf(m *encM) string {
 	var out []string
+	stale := 0
 	for _, u := range m.uids {
 		if n, ok := m.missed[u]; ok && l.alive[u] {
 			out = append(out, fmt.Sprintf("%d=%d", u, n))
 		}
+	}
+	for u := range m.missed { // the count of a destroyed fighter, also one of the other fight's
+		if !l.alive[u] {
+			stale++
+		}
+	}
+	if stale > 0 {
+		out = append(out, fmt.Sprintf("stale=%d", stale))
 	}
 	return strings.Join(out, ",")
 }
@@ -2480,6 +2622,7 @@ func (l *EncounterLaw) ghost(int) {
 	}
 	l.st.hit("ghost")
 	l.want("a destroyed encounter", l.ev("return GHOST()"), "true:true:true")
+	l.want("a builder cloning the daemon", l.ev("return CLONEPROBE()"), "false")
 }
 
 // owners is the model's answer to "which encounter is each fighter in", in the form of OWN.
@@ -2514,6 +2657,9 @@ func (l *EncounterLaw) setFail(i, hook int, v bool) {
 		&m.failL, &m.failC, &m.failCalm, &m.failD, &m.diffNil, &m.calmNil, &m.lenNil, &m.lenStr, &m.capNil, &m.capStr,
 		&m.failPres, &m.failAr, &m.failAb, &m.failBk, &m.failDr, &m.awayNil}[hook] = v
 	l.failAt[[2]int{i, hook}] = l.now
+	if hook == 9 {
+		m.lenSkip = false // a plain failure: the "second" way is only the scenario's
+	}
 	l.ev(fmt.Sprintf("ES[%d].%s = %v return 1", i+1, encFailNames[hook], v))
 }
 
@@ -2743,8 +2889,8 @@ func TestEncounterLaw(t *testing.T) {
 		"scenario/neglen": 10, "scenario/capneg": 10, "scenario/lennil": 10, "scenario/lenstr": 10,
 		"scenario/capnil": 10, "scenario/capstr": 10, "scenario/capjunkfree": 10, "choose/lost-on-readd": 10, "remove/foreign": 10, "scenario/foreignremove": 10,
 		// the saved pace and the gone fighter (U3: R28, R60, R62, "Leaving or disconnecting")
-		"pref/set": 10, "pref/garbage": 10, "pref/over-cap": 10, "pref/negative": 10, "pref/fraction": 10, "pref/npc": 10, "pref/edge": 10, "pref/counted": 10, "link/down": 10, "link/up": 10, "absent/round": 10, "absent/noticed": 10, "absent/back": 10, "absent/dropped": 10, "absent/dropped-at-once": 10, "absent/never-drops": 10, "absent/choice-dropped": 10, "absent/pace-skipped": 10, "absent/highest-skipped": 10, "absent/pace-resumed": 10, "fail/present": 10, "fail/present-floor": 10, "fail/on_absent": 10, "fail/on_back": 10, "fail/on_dropped": 10, "fail/absent_rounds": 10, "knob/away": 10, "present/odd": 10, "present/odd-floor": 10, "present/linkodd": 10, "pref/junk-fighter": 10, "reenter/destroy-self": 10,
-		"scenario/awaynilpres": 10, "scenario/awayyes": 10, "scenario/awayactn0": 10, "scenario/awaydestroyself": 10},
+		"pref/set": 10, "pref/garbage": 10, "pref/over-cap": 10, "pref/negative": 10, "pref/fraction": 10, "pref/npc": 10, "pref/edge": 10, "pref/counted": 10, "link/down": 10, "link/up": 10, "absent/round": 10, "absent/noticed": 10, "absent/back": 10, "absent/dropped": 10, "absent/dropped-at-once": 10, "absent/never-drops": 10, "absent/choice-dropped": 10, "absent/pace-skipped": 10, "absent/highest-skipped": 10, "absent/pace-resumed": 10, "fail/present": 10, "fail/present-floor": 10, "fail/on_absent": 10, "fail/on_back": 10, "fail/on_dropped": 10, "fail/absent_rounds": 10, "knob/away": 10, "present/odd": 10, "present/odd-floor": 10, "present/linkodd": 10, "pref/junk-fighter": 10, "reenter/destroy-self": 10, "scenario/calmfin": 10, "scenario/speedfin": 10, "scenario/startpace": 10, "scenario/quietstart": 10, "scenario/awaystr": 10, "scenario/prefnpc": 10, "pref/npc-direct": 10, "add/ended": 10, "reenter/finishc": 10, "reenter/finishspeed": 10, "reenter/finishp1": 10, "length/second": 10,
+		"scenario/awaynilpres": 10, "scenario/awayyes": 10, "scenario/awayactn0": 10, "scenario/awaydestroyself": 10, "reenter/hook-remove": 10, "scenario/awayhookabs": 10, "scenario/awayhookback": 10, "scenario/awayhookdef": 10},
 		"start/two-speed", "start/slow", "start/fast", "start/again", "add", "add/fresh",
 		"add/refused", "remove", "choose", "choose/refused", "act/hold", "act/chosen", "round", "quicken", "slow",
 		"scenario/brawl", "scenario/newcomer", "scenario/suppressed", "scenario/cap", "scenario/pace2", "scenario/pace6",
@@ -2778,5 +2924,5 @@ func TestEncounterLaw(t *testing.T) {
 		"end/bare", "scenario/bare", "length/junk", "fail/cap-junk", "cap/junk-unseen", "length/clamped", "pace/cap-nonpositive",
 		"scenario/neglen", "scenario/capneg", "scenario/lennil", "scenario/lenstr", "scenario/capnil", "scenario/capstr",
 		"scenario/capjunkfree", "choose/lost-on-readd", "remove/foreign", "scenario/foreignremove",
-		"pref/set", "pref/garbage", "pref/over-cap", "pref/negative", "pref/fraction", "pref/npc", "pref/edge", "pref/counted", "link/down", "link/up", "absent/round", "absent/noticed", "absent/back", "absent/dropped", "absent/dropped-at-once", "absent/never-drops", "absent/choice-dropped", "absent/pace-skipped", "absent/highest-skipped", "absent/pace-resumed", "fail/present", "fail/present-floor", "fail/on_absent", "fail/on_back", "fail/on_dropped", "fail/absent_rounds", "knob/away", "scenario/prefpace", "scenario/prefmid", "scenario/prefhook", "scenario/prefplain", "scenario/prefcap", "scenario/prefrange", "scenario/awaydrop", "scenario/awayback", "scenario/awaypace", "scenario/awayprefpace", "scenario/awaydestroy", "scenario/awayjoin", "scenario/awaychoice", "scenario/awayn1", "scenario/awayn0", "scenario/awayn5", "scenario/awaynil", "scenario/awaycross", "scenario/awayall", "scenario/awaytwo", "scenario/awayrfinish", "scenario/awayremove", "scenario/awayact", "scenario/badpres", "scenario/badabsent", "scenario/badback", "scenario/baddrop", "scenario/badar", "scenario/badpres+r", "scenario/badabsent+r", "scenario/badback+r", "scenario/baddrop+r", "scenario/badar+r", "scenario/awayn1+r", "scenario/awaydrop+r", "scenario/awayall+r", "present/odd", "present/odd-floor", "present/linkodd", "pref/junk-fighter", "reenter/destroy-self", "scenario/awaynilpres", "scenario/awayyes", "scenario/awayactn0", "scenario/awaydestroyself")
+		"pref/set", "pref/garbage", "pref/over-cap", "pref/negative", "pref/fraction", "pref/npc", "pref/edge", "pref/counted", "link/down", "link/up", "absent/round", "absent/noticed", "absent/back", "absent/dropped", "absent/dropped-at-once", "absent/never-drops", "absent/choice-dropped", "absent/pace-skipped", "absent/highest-skipped", "absent/pace-resumed", "fail/present", "fail/present-floor", "fail/on_absent", "fail/on_back", "fail/on_dropped", "fail/absent_rounds", "knob/away", "scenario/prefpace", "scenario/prefmid", "scenario/prefhook", "scenario/prefplain", "scenario/prefcap", "scenario/prefrange", "scenario/awaydrop", "scenario/awayback", "scenario/awaypace", "scenario/awayprefpace", "scenario/awaydestroy", "scenario/awayjoin", "scenario/awaychoice", "scenario/awayn1", "scenario/awayn0", "scenario/awayn5", "scenario/awaynil", "scenario/awaycross", "scenario/awayall", "scenario/awaytwo", "scenario/awayrfinish", "scenario/awayremove", "scenario/awayact", "scenario/badpres", "scenario/badabsent", "scenario/badback", "scenario/baddrop", "scenario/badar", "scenario/badpres+r", "scenario/badabsent+r", "scenario/badback+r", "scenario/baddrop+r", "scenario/badar+r", "scenario/awayn1+r", "scenario/awaydrop+r", "scenario/awayall+r", "present/odd", "present/odd-floor", "present/linkodd", "pref/junk-fighter", "reenter/destroy-self", "scenario/awaynilpres", "scenario/awayyes", "scenario/awayactn0", "scenario/awaydestroyself", "reenter/hook-remove", "scenario/awayhookabs", "scenario/awayhookback", "scenario/awayhookdef", "scenario/calmfin", "scenario/speedfin", "scenario/startpace", "scenario/quietstart", "scenario/awaystr", "scenario/prefnpc", "pref/npc-direct", "add/ended", "reenter/finishc", "reenter/finishspeed", "reenter/finishp1", "length/second")
 }

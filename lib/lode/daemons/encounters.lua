@@ -6,6 +6,13 @@
 -- mistakes in game code, not against a hostile builder.
 local Reg = {}
 
+-- The books' size, dead entries included: a number that never falls back is a leak (doc/lib/encounter.md).
+local function gauge(self)
+  local n = 0
+  for _ in pairs(self.map) do n = n + 1 end
+  pcall(metric_gauge, "encounter_fighters", n)
+end
+
 function Reg:create() self.map = {} end -- fighter -> encounter
 
 -- A dead fighter, or one whose encounter is gone, is in none.
@@ -26,6 +33,7 @@ function Reg:claim(f, enc)
   local e = self.map[f]
   if e ~= nil and e ~= enc then return false, e end
   self.map[f] = enc
+  gauge(self)
   return true
 end
 
@@ -38,7 +46,10 @@ end
 
 -- Take f out, only when enc is the encounter that holds it.
 function Reg:release(f, enc)
-  if self.map[f] == enc then self.map[f] = nil end
+  if self.map[f] == enc then
+    self.map[f] = nil
+    gauge(self)
+  end
 end
 
 return Reg

@@ -116,6 +116,14 @@ func TestEncounterOneActionEach(t *testing.T) { // S14, S27, S37
 	h.want("return tostring(E:choose(clone_object('areas/t/fighter'), 'x'))", "false") // not a fighter
 }
 
+func TestEncounterOneSecondPace(t *testing.T) { // a listener hears "1 second", not "1 seconds"
+	h := encHost(t)
+	h.ev(`E = clone_object("areas/t/enc")
+	  a = clone_object("areas/t/fighter") a.id = "a" a.pace = 1 E:add(a)
+	  E:start() return 1`)
+	h.want("return a.heard", "Rounds now last at least 1 second.\n")
+}
+
 func TestEncounterPaceFloor(t *testing.T) { // S18, S19, S49 to S51, R28, R60 to R62
 	h := encHost(t)
 	h.ev(`E = clone_object("areas/t/enc")
@@ -305,7 +313,7 @@ func TestEncounterJoinHook(t *testing.T) { // on_join: once per real add, and a 
 	h.want("return A.joined", "1") // not for a duplicate, a refusal or a non-fighter
 	h.ev(`function A:on_join(f) error("join broke") end
 	  b = clone_object("areas/t/fighter") b.id = "b" return 1`)
-	h.want("return tostring(A:add(b))", "true")
+	h.want("return select(2, A:add(b))", "ended") // the fight ended on the way: b is not in it
 	h.want("return tostring(A.running) .. #A.fighters .. tostring(tostring(a.heard):find('over') ~= nil)", "false0true")
 	h.want("return tostring(find_object('lode/daemons/encounters'):of(b))", "nil")
 	if h.logged("on_join failed") == 0 {
@@ -434,6 +442,16 @@ func TestEncounterResolveIdle(t *testing.T) { // a round called on a fight that 
 	h.want("return E.round .. #E.log", "00")
 	if n := h.timers() - base; n != 0 {
 		t.Errorf("%d timers left", n)
+	}
+}
+
+func TestEncounterResolveRunning(t *testing.T) { // a round called by hand on a running fight leaves one timer
+	h := encHost(t)
+	base := h.timers()
+	h.encNew("E", "slow", "a")
+	h.ev(`E:resolve() return 1`)
+	if n := h.timers() - base; n != 1 {
+		t.Errorf("%d timers, want 1", n)
 	}
 }
 
@@ -583,4 +601,41 @@ func TestEncounterGoneFighter(t *testing.T) { // a gone fighter holds position, 
 	h.want("return tostring(E:has(p)) .. #E.fighters", "false1")
 	h.want("return q.heard:match('A fighter has left the fight.\\n$')", "A fighter has left the fight.\n")
 	h.want("return tostring(find_object('lode/daemons/encounters'):of(p))", "nil") // let go (R55)
+}
+
+func TestEncounterMetrics(t *testing.T) { // hook errors, ends, rounds, presence, refusals and the books
+	h := encPresence(t)
+	h.ev(`E = clone_object("areas/t/plain") E:start()
+	  p = clone_object("areas/t/player") p.id = 1 E:add(p)
+	  q = clone_object("areas/t/player") q.id = 2 E:add(q)
+	  F = clone_object("areas/t/plain") F:add(q) -- q is busy
+	  return 1`)
+	h.wantMetric("encounter_started/", 1)
+	h.wantMetric("encounter_join_refused/", 1)
+	h.wantMetric("encounter_fighters/", 2)
+	h.ev("p.linkdead = true return 1")
+	h.secs(12) // fighters added to a running fight act from its next round
+	h.wantMetric("encounter_presence/absent", 1)
+	h.ev("p.linkdead = false return 1")
+	h.secs(6)
+	h.wantMetric("encounter_presence/back", 1)
+	h.ev("p.linkdead = true return 1")
+	h.secs(30)
+	h.wantMetric("encounter_presence/dropped", 1)
+	h.wantMetric("encounter_fighters/", 1)
+	h.ev("destruct(q) return 1")
+	h.secs(12)
+	h.wantMetric("encounter_presence/destroyed", 1)
+	h.wantMetric("encounter_ended/empty", 1)
+	h.ev(`G = clone_object("areas/t/plain")
+	  function G:on_round() error("round broke") end
+	  r = clone_object("areas/t/fighter") G:add(r) G:start() return 1`)
+	h.secs(6)
+	h.wantMetric("encounter_hook_errors/on_round", 1)
+	h.wantMetric("encounter_ended/error", 1)
+	h.ev(`G:finish("victory") G:start() G:finish("victory") return 1`)
+	h.wantMetric("encounter_ended/other", 1) // the first finish found it already over
+	if got := h.m["encounter_rounds/"]; got == 0 {
+		t.Errorf("encounter_rounds not observed")
+	}
 }

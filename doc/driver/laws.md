@@ -303,8 +303,8 @@ another client's login, or real argon2 cost; the luart tests cover some of these
 `driver/internal/vm/luart/encounter_law_test.go` runs two encounters
 (`lode/std/encounter.lua`) on one clock with six fighters, against a Go model
 written from `doc/prd/tactical-combat.md` (U3: R18 to R33, R55, R60 to R62,
-R65, R80 to R83), not from the Lua. The model comments say which rules come from the
-PRD. The actions are start in any mode, add, remove, choose (and let the round
+R65, R80 to R83), not from the Lua. The model comments say which rules come
+from the PRD. The actions are start in any mode, add, remove, choose (and let the round
 come), melee, paces (also ones that are not a positive number), destroy,
 respawn, finish with and without a reason, game numbers (calm, cap, lengths, the
 default action; a calm of 0, a cap or length of nothing or less), every hook
@@ -336,12 +336,16 @@ with the highest pace gone, one destroyed, joined, removed or taken out by a
 rule while gone, a fight that starts again, two fights, and each of the new
 hooks raising. The PRD gives no number for "a few rounds" and no words for the
 three lines (R65 asks only for short ones, with no countdown), so the law pins
-the lib: 3 rounds, and the words in `doc/lib/encounter.md`. The proposed PRD
-rules are listed in the report of that change. Only an answer of `false`
+the lib: 3 rounds, and the words in `doc/lib/encounter.md`. The law's header
+lists each rule the PRD leaves open. Only an answer of `false`
 from `present` means gone: the law gives nil, 0 and a string for a dead link,
 and a link field that is not `true`, and the fighter is there. A rule that
 destroys the actor in its own act, or takes a gone actor out with a limit of 0,
 must not tell the others that it dropped out.
+The law also checks that a hook which ends the fight from inside
+(`calm_rounds`, `on_speed`, and `on_pace` while `start()` runs) stops the round,
+that a count kept for a destroyed fighter is dropped, that a saved pace written
+on an NPC is no pace, and that a builder file cannot clone the daemon.
 After every round the whole state must equal the model, the daemon's books
 must match, and each running fight must have exactly one timer. In a second
 with no round due, only the round numbers and the timers are compared: this

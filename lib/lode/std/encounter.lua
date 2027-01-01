@@ -14,10 +14,15 @@
 local Prefs = load_object("lode/util/prefs")
 local Enc = {}
 
+-- Metrics (doc/lib/encounter.md, "Metrics"). Labels come from fixed sets, never a name.
+local function count(name, label) pcall(metric_count, name, 1, label) end
+local ENDS = { error = true, empty = true } -- a game's own reasons all count as "other"
+
 local function try(self, m, ...)
   local ok, res = pcall(self[m], self, ...)
   if ok then return res end -- false stays false: it is an action
   log("encounter " .. m .. " failed in " .. object_name(self) .. ": " .. tostring(res))
+  count("encounter_hook_errors", m)
   self:finish("error")
   return nil
 end
@@ -63,7 +68,8 @@ function Enc:on_speed(speed, changed)
 end
 -- Nobody is named and no reason is given (R31).
 function Enc:on_pace(floor)
-  self:tell_all(floor > 0 and ("Rounds now last at least " .. string.format("%g", floor) .. " seconds.\n")
+  local unit = floor == 1 and " second" or " seconds"
+  self:tell_all(floor > 0 and ("Rounds now last at least " .. string.format("%g", floor) .. unit .. ".\n")
     or "Rounds no longer have a minimum length.\n")
 end
 
@@ -102,7 +108,8 @@ function Enc:has(f)
   return false
 end
 
--- True, or false and a reason: "not a fighter", "already here" or "busy" (in another fight).
+-- True, or false and a reason: "not a fighter", "already here", "busy" (in another fight) or
+-- "ended" (on_join failed and that ended the fight, so the fighter is not in it).
 function Enc:add(f)
   if not objectp(f) then return false, "not a fighter" end
   if self:has(f) then return false, "already here" end
@@ -111,7 +118,11 @@ function Enc:add(f)
     local ok, other = reg:claim(f, self)
     if not ok then
       local hooked, err = pcall(self.on_refused, self, f, other) -- the refused fighter must not end this fight
-      if not hooked then log("encounter on_refused failed in " .. object_name(self) .. ": " .. tostring(err)) end
+      if not hooked then
+        log("encounter on_refused failed in " .. object_name(self) .. ": " .. tostring(err))
+        count("encounter_hook_errors", "on_refused")
+      end
+      count("encounter_join_refused")
       return false, "busy"
     end
   end
@@ -119,6 +130,7 @@ function Enc:add(f)
   -- acts from the next round (S15). One added while a round resolves is next round's anyway.
   if self.running and not self.resolving then self.fresh[f] = true end
   try(self, "on_join", f)
+  if not self:has(f) then return false, "ended" end
   return true
 end
 
@@ -168,6 +180,7 @@ function Enc:differs(a, b) return self:round_len(a) ~= self:round_len(b) end
 function Enc:start()
   if self.running then return false end
   self.running = true
+  count("encounter_started")
   self.speed = self.mode == "fast" and "fast" or "slow"
   self.round, self.quiet, self.floor = 0, 0, 0 -- a fight that ended can start again
   self.pending, self.fresh, self.missed = {}, {}, {}
@@ -178,7 +191,11 @@ function Enc:start()
 end
 
 -- A round lasts a second at least: a length of 0 or less would run the round again at once.
-function Enc:arm() self.timer = call_out(self, "resolve", math.max(1, self:round_len(self.speed))) end
+-- It drops a timer still pending, so a round called by hand on a running fight keeps one timer.
+function Enc:arm()
+  if self.timer then remove_call_out(self.timer) end
+  self.timer = call_out(self, "resolve", math.max(1, self:round_len(self.speed)))
+end
 function Enc:schedule() try(self, "arm") end
 
 function Enc:finish(reason)
@@ -186,9 +203,14 @@ function Enc:finish(reason)
   self.running = false
   self.gen = self.gen + 1
   if self.timer then remove_call_out(self.timer) end
+  count("encounter_ended", ENDS[reason] and reason or "other")
+  pcall(metric_observe, "encounter_rounds", self.round) -- before on_end: it may start the fight again
   -- Not through try: a failing hook must not loop back here. The fight is over either way.
   local ok, err = pcall(self.on_end, self, reason)
-  if not ok then log("encounter on_end failed in " .. object_name(self) .. ": " .. tostring(err)) end
+  if not ok then
+    log("encounter on_end failed in " .. object_name(self) .. ": " .. tostring(err))
+    count("encounter_hook_errors", "on_end")
+  end
   if self.running then return end -- on_end started the fight again: it keeps its fighters
   local reg = registry()
   for _, f in ipairs(self.fighters) do
@@ -210,11 +232,17 @@ function Enc:play()
   local gen = self.gen
   local live = {}
   for _, f in ipairs(self.fighters) do
-    if objectp(f) then live[#live + 1] = f else self.missed[f] = nil end
+    if objectp(f) then
+      live[#live + 1] = f
+    else -- destructed mid-fight: no hook and no log say so, the count does
+      self.missed[f] = nil
+      count("encounter_presence", "destroyed")
+    end
   end
   self.fighters = live
   for _, f in ipairs(copy(live)) do
     if not self.fresh[f] and objectp(f) and self:has(f) then
+      repeat -- one pass: break skips the rest of this fighter's turn
       local here = try(self, "present", f)
       if self.gen ~= gen then return end
       local action, gone = self.pending[f], here == false
@@ -222,17 +250,21 @@ function Enc:play()
         action = nil
         self.missed[f] = (self.missed[f] or 0) + 1
         if self.missed[f] == 1 then
+          count("encounter_presence", "absent")
           try(self, "on_absent", f)
           if self.gen ~= gen then return end
         end
       elseif self.missed[f] then
         self.missed[f] = nil
+        count("encounter_presence", "back")
         try(self, "on_back", f)
         if self.gen ~= gen then return end
+        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
       end
-      if action == nil then
+      if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
         action = try(self, "default_action", f) -- a game's default may raise too (S17)
         if self.gen ~= gen then return end
+        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
       end
       try(self, "act", f, action)
       if self.gen ~= gen then return end
@@ -241,10 +273,12 @@ function Enc:play()
         if self.gen ~= gen then return end
         if type(most) == "number" and (self.missed[f] or 0) >= most then
           self:remove(f)
+          count("encounter_presence", "dropped")
           try(self, "on_dropped", f)
           if self.gen ~= gen then return end
         end
       end
+      until true
     end
   end
   self.pending, self.fresh = {}, {}

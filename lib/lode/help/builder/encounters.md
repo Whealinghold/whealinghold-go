@@ -13,10 +13,13 @@ round, with no name.
 Your game may answer for a fighter itself:
 
 ```lua
-function Fight:pace(f) return f.game.slow and 10 or nil end
+local Enc = inherit("lode/std/encounter")
+local Fight = setmetatable({}, { __index = Enc })
+function Fight:pace(f) return f.game.slow and 10 or Enc.pace(self, f) end
 ```
 
-An answer of `nil` gives the saved pace back.
+Your `pace` replaces the one in Lode. To keep the saved pace when you have no
+answer, call `Enc.pace(self, f)` as above. An answer of `nil` means no pace.
 
 ## A fighter whose player is gone
 

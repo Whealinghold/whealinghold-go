@@ -16,19 +16,39 @@ import (
 //
 // Mutants that do not change what the lib does are not listed. They were checked by reading the
 // code: pace p >= 0 (a pace of 0 raises nothing: max(top, 0) is top), refloor without its
-// running check (refloor is only called while the fight runs), resolve without its running
-// check (finish removes the timer, so a timer never fires into an ended fight; the guard stays
-// for a direct call, which the poke action of the law and TestEncounterResolveIdle check), start keeping the quiet count (it
-// only counts in a fast fight, and a fight starts slow after melee resets it, or is fixed in
-// slow or fast mode), try returning the error text on failure (the fight has ended and every
-// caller checks that), and refloor placed before the quiet count (refloor reads only paces and
+// running check (refloor is only called while the fight runs), refloor placed before the quiet count (refloor reads only paces and
 // the floor, the count reads only melee, and no hook of the law sees both), and the daemon's claim
 // with `e ~= enc` replaced by true (add answers "already here" before it asks the daemon, so claim
-// never sees the encounter that already holds the fighter).
+// never sees the encounter that already holds the fighter). The check after on_absent is left out
+// too: a gone fighter always has no choice, so default_action runs next and its check does the same.
 
 type encMutant struct{ name, file, old, new string }
 
 var encMutants = []encMutant{
+	{"try_returns_error_text", "lode/std/encounter.lua",
+		"  self:finish(\"error\")\n  return nil\nend",
+		"  self:finish(\"error\")\n  return tostring(res)\nend"},
+	{"on_pace_always_plural", "lode/std/encounter.lua",
+		`local unit = floor == 1 and " second" or " seconds"`,
+		`local unit = " seconds"`},
+	{"add_ended_unchecked", "lode/std/encounter.lua",
+		`if not self:has(f) then return false, "ended" end`,
+		``},
+	{"start_quiet_kept", "lode/std/encounter.lua",
+		`self.round, self.quiet, self.floor = 0, 0, 0`,
+		`self.round, self.floor = 0, 0`},
+	{"absent_rounds_junk_unchecked", "lode/std/encounter.lua",
+		`type(most) == "number" and`,
+		`most ~= nil and`},
+	{"missed_dead_kept", "lode/std/encounter.lua",
+		`if objectp(f) then live[#live + 1] = f else self.missed[f] = nil end`,
+		`if objectp(f) then live[#live + 1] = f end`},
+	{"pace_npc_allowed", "lode/std/encounter.lua",
+		`if not (objectp(f) and f.is_player) then return nil end`,
+		`if not objectp(f) then return nil end`},
+	{"master_makers_encounters_open", "lode/master.lua",
+		`["lode/daemons/encounters"] = "lode/master.lua",`,
+		``},
 	{"claim_skipped", "lode/std/encounter.lua",
 		`local ok, other = reg:claim(f, self)`,
 		`local ok, other = true, nil`},
@@ -54,8 +74,9 @@ end
 		`self.gen = self.gen + 1`,
 		`self.gen = self.gen`},
 	{"finish_timer_kept", "lode/std/encounter.lua",
-		`if self.timer then remove_call_out(self.timer) end`,
-		``},
+		`if self.timer then remove_call_out(self.timer) end
+  -- Not through try`,
+		`-- Not through try`},
 	{"finish_on_end_unprotected", "lode/std/encounter.lua",
 		`local ok, err = pcall(self.on_end, self, reason)`,
 		`local ok, err = true, self:on_end(reason)`},
@@ -292,12 +313,14 @@ end
 		`self.speed = self.mode == "fast" and "fast" or "slow"`,
 		`self.speed = self.mode ~= "slow" and self.mode ~= "two-speed" and "fast" or "slow"`},
 	{"default_asked_when_chosen", "lode/std/encounter.lua",
-		`      if action == nil then
+		`      if action == nil then -- a gone fighter always gets here, so this check also covers on_absent
         action = try(self, "default_action", f) -- a game's default may raise too (S17)
         if self.gen ~= gen then return end
+        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
       end`,
 		`      local d = try(self, "default_action", f)
       if self.gen ~= gen then return end
+      if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)
       if action == nil then action = d end`},
 	{"refloor_before_melee", "lode/std/encounter.lua",
 		`  local melee = false
@@ -351,6 +374,20 @@ end
 	{"add_no_objectp", "lode/std/encounter.lua",
 		`if not objectp(f) then return false, "not a fighter" end`,
 		``},
+	{"hook_back_no_actor_check", "lode/std/encounter.lua",
+		`        try(self, "on_back", f)
+        if self.gen ~= gen then return end
+        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)`,
+		`        try(self, "on_back", f)
+        if self.gen ~= gen then return end
+`},
+	{"hook_default_no_actor_check", "lode/std/encounter.lua",
+		`        action = try(self, "default_action", f) -- a game's default may raise too (S17)
+        if self.gen ~= gen then return end
+        if not (objectp(f) and self:has(f)) then break end -- a hook removed or destroyed the actor (R82)`,
+		`        action = try(self, "default_action", f) -- a game's default may raise too (S17)
+        if self.gen ~= gen then return end
+`},
 	{"resolve_no_running_guard", "lode/std/encounter.lua",
 		`function Enc:resolve()
   if not self.running then return end`,
@@ -390,8 +427,8 @@ end
 		`"Rounds now last at least "`,
 		`"Rounds will last at least "`},
 	{"pace_text_tail", "lode/std/encounter.lua",
-		`" seconds.\n"`,
-		`" seconds!\n"`},
+		`unit .. ".\n"`,
+		`unit .. "!\n"`},
 	// A hook that raises is logged: it is the builder's only clue (S17).
 	{"try_no_log", "lode/std/encounter.lua",
 		`  log("encounter " .. m .. " failed in " .. object_name(self) .. ": " .. tostring(res))

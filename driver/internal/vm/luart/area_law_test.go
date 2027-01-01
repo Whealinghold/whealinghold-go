@@ -2,6 +2,7 @@ package luart
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,10 @@ func arNeed(t *testing.T, st *arStats, law string, keys ...string) {
 func arNeedMin(t *testing.T, st *arStats, law string, least int, rare map[string]int, keys ...string) {
 	t.Helper()
 	var missing []string
+	// a name in rare is a key too: a floor that nothing checks proves nothing
+	keys = slices.Concat(keys, slices.Collect(maps.Keys(rare)))
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
 	for _, k := range keys {
 		need := least
 		if r, ok := rare[k]; ok {
