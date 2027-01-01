@@ -936,6 +936,62 @@ func (l *AccountsLaw) pickConns(open bool) func() []vm.ConnID {
 	}
 }
 
+// doLeave: a playing connection drops, and the others hear that its character left.
+func (l *AccountsLaw) doLeave(id vm.ConnID) error {
+	s := l.playing[id]
+	delete(l.playing, id)
+	delete(l.online, s.name)
+	for _, c := range accConns {
+		l.h.take(c)
+	}
+	if err := l.h.drop(id); err != nil {
+		return err
+	}
+	accTally.leaves.Add(1)
+	for c := range l.playing { // the character was not online elsewhere, so the rest hear it left
+		if got := l.h.take(c); !strings.Contains(got, "* "+s.name+" left\n") {
+			return fmt.Errorf("conn %d did not hear that %s left: %q", c, s.name, got)
+		}
+	}
+	if l.h.disc[id] != 1 {
+		return fmt.Errorf("Disconnect ran %d times", l.h.disc[id])
+	}
+	return nil
+}
+
+// accTakeoverScenario plays one takeover and one leave by hand (alice plays on connection 1, logs in
+// again as the same character on connection 2, then connection 2 drops), so a run does not depend on
+// the random search reaching them. The same model checks every step.
+func accTakeoverScenario(t *testing.T, dir string, cfg accCfg) {
+	t.Helper()
+	l := &AccountsLaw{dir: dir, cfg: cfg}
+	if err := l.Given(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := l.AfterRun(); err != nil {
+			t.Error(err)
+		}
+	}()
+	takeovers, leaves := accTally.takeovers.Load(), accTally.leaves.Load()
+	err := func() (err error) {
+		defer l.recoverFlow(&err)
+		if err = l.doRegister(1, "alice", "good1", true, "alice"); err != nil {
+			return err
+		}
+		if err = l.doLogin(2, "alice", "right", 1, 0, false, ""); err != nil {
+			return err
+		}
+		return l.doLeave(2)
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accTally.takeovers.Load() != takeovers+1 || accTally.leaves.Load() != leaves+1 {
+		t.Fatal("the scripted takeover and leave were not reached")
+	}
+}
+
 func (l *AccountsLaw) Actions() []lexlegis.ActionDef {
 	free, busy := gen.Choice(l.pickConns(false)), gen.Choice(l.pickConns(true))
 	return []lexlegis.ActionDef{
@@ -973,27 +1029,7 @@ func (l *AccountsLaw) Actions() []lexlegis.ActionDef {
 			}
 			return nil
 		}),
-		lexlegis.Action("leave", lexlegis.Inputs{lexlegis.In("id", busy)}, func(id vm.ConnID) error {
-			s := l.playing[id]
-			delete(l.playing, id)
-			delete(l.online, s.name)
-			for _, c := range accConns {
-				l.h.take(c)
-			}
-			if err := l.h.drop(id); err != nil {
-				return err
-			}
-			accTally.leaves.Add(1)
-			for c := range l.playing { // the character was not online elsewhere, so the rest hear it left
-				if got := l.h.take(c); !strings.Contains(got, "* "+s.name+" left\n") {
-					return fmt.Errorf("conn %d did not hear that %s left: %q", c, s.name, got)
-				}
-			}
-			if l.h.disc[id] != 1 {
-				return fmt.Errorf("Disconnect ran %d times", l.h.disc[id])
-			}
-			return nil
-		}),
+		lexlegis.Action("leave", lexlegis.Inputs{lexlegis.In("id", busy)}, l.doLeave),
 		lexlegis.Action("reset", lexlegis.Inputs{lexlegis.In("id", busy), lexlegis.In("target", gen.Choice(accTargets))},
 			func(id vm.ConnID, target string) error { return l.doReset(id, target) }),
 		// Log in again to an account that is playing: as the same character (a takeover), as
@@ -1215,6 +1251,7 @@ func (*AccountsRanksLaw) MaxActions() int { return 16 }
 
 func TestAccountsLaw(t *testing.T) {
 	dir := accLib(t, accDefaultCfg)
+	accTakeoverScenario(t, dir, accDefaultCfg)
 	reach(t, func() { lexlegis.Run(t, func() *AccountsLaw { return &AccountsLaw{dir: dir, cfg: accDefaultCfg} }) }, func() bool {
 		return accTally.takeovers.Load() > 0 && accTally.joins.Load() > 0 && accTally.leaves.Load() > 0 && accTally.timeouts.Load() > 0
 	})
