@@ -40,4 +40,5 @@ world a room is in, and other features will want the same.
 
 ## Not decided here
 
-- What else is derived from an area, and nested areas or regions.
+- What else is derived from an area, and nested areas or regions. ADR 0018
+  (proposed) asks for an optional `parent` field for reputation.
