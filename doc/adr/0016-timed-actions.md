@@ -2,10 +2,14 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Revised after the design review of ADRs 0015 to 0026.
+
 ## Context
 
-Spells and skills take time. A spell has a casting time counted in ticks, and
-the caster is busy until it lands or something stops it. The model we studied
+Spells, skills and crafts take time. An action has a duration counted in
+ticks, and the actor is busy until it lands or something stops it. Words such
+as spell, Fireball, stun and mana in this ADR are example words only. Lode
+names none of them. The model we studied
 (retroai, an LPC lib) does this with one mechanism for spells, skills and
 powers: the caster holds `action_duration`, `next_action` and a target, a
 heartbeat counts the duration down, and a few checks interrupt it. We want
@@ -29,43 +33,67 @@ Facts from the code:
 ## Decision
 
 - **A timed action is a `std` concept.** A living has at most one. It records
-  a kind (an opaque word such as `spell` or `skill`), a name, a target, the
-  ticks left, the ticks in all, and one opaque `data` value that std never
+  a kind (an opaque word, for example `spell` or `craft`), a name, a target,
+  the ticks left, the ticks in all, and one opaque `data` value that std never
   reads. It lives on the living and is never saved. A logout interrupts it.
-- **A tick is one round in a fight and one driver heartbeat outside.**
-  Whoever owns the clock calls the tick. If a fighter is in an encounter
-  (the registry from R55 says so), the encounter ticks the action once each
-  round. Otherwise a small std daemon ticks it from the master's `heartbeat`
-  apply. A fighter who joins a fight mid-cast keeps the ticks left. They are
-  counted in rounds from then, and in heartbeats again when the fight ends.
+- **One owner of the clock.** A timed action is **not** subject to the pulse
+  caps or the three-strike rule of ADR 0017. It has its own tick, and one
+  clock owns it at a time:
+  - Outside a fight, the std tick daemon ticks it from the master's
+    `heartbeat` apply, once per heartbeat. `std` must work with no pulse
+    daemon present.
+  - In a fight (the registry from R55 says so), the encounter's resolve
+    `call_out` ticks it once per round. The heartbeat does not tick it then.
+  - **A tick that crosses the switch.** When a fighter joins a fight, or the
+    fight ends, the action keeps its ticks left. The next tick is given by the
+    new owner. No tick is skipped and none is doubled, because the action
+    records which owner ticked it last. A tick is worth one heartbeat (2
+    seconds today) outside a fight and one round inside. The pace floor (PRD
+    R60) changes how long a round takes, never how many ticks an action needs.
 - **Counting.** Starting an action of N ticks uses that round's action.
-  Its effect happens at the end of the Nth round after the start. In the
-  rounds between, the fighter is busy. An action of 0 ticks happens at once,
-  as an ordinary action. The pace floor (PRD R60) changes how long a tick
-  takes, never how many ticks an action needs.
-- **Interrupts are flexible.** Std raises these by itself: the living moves
-  to another place, the living starts another timed action, or chooses an
-  ordinary action instead, or disconnects or is destroyed. Any other code can
-  raise one too: `interrupt(living, reason, source)`, where `reason` is an
-  opaque word such as `stun` or `hit`. Combat rules use this for their own
-  interrupts. Two hooks give the game control:
+  Its effect happens at the end of the Nth tick after the start. In between,
+  the fighter is busy. An action of 0 ticks happens at once, as an ordinary
+  action.
+- **Interrupts.** Std raises these by itself: the living moves to another
+  place, starts another timed action, runs a command that declares
+  `busy = true`, is destroyed, or **goes linkdead**. Any other code can raise
+  one: `interrupt(living, reason, source)`, where `reason` is an opaque word
+  such as `stun` or `hit`. Two hooks give the game control:
   - `interrupts(living, reason, source)` says whether this interrupt
     works. The default is yes. A game can add a concentration roll here.
   - `on_interrupt(living, reason, source)` runs when it works.
-- **Hooks with dull defaults.** `can_start`, `on_start`, `on_tick` (says
-  "Fireball: 2 of 4." through `Text.pair`), `on_done`, `interrupts`,
-  `on_interrupt`. Costs, success chances and effects are the game's, in the
-  completion call.
+- **What counts as "an ordinary action".** The default is dull. Only movement,
+  starting another timed action and a command that declares `busy = true`
+  interrupt. `look`, `say`, `score`, `help` and `report` never do. A hook,
+  `interrupts_on_command(living, cmd)`, lets a game change that for one
+  command. In a fight, choosing an action with `/choose` is also an ordinary
+  action and interrupts (PRD R22).
+- **Linkdead.** A linkdead character stays alive for `linkdead_seconds` and
+  stays in the fight as `f.linkdead` (`doc/lib/encounter.md`). Its timed
+  action is interrupted at once, with reason `linkdead`. In a fight this is
+  tied to `Enc:present` and `on_absent`: the same moment the fighter stops
+  being present. A character that returns does not get the action back.
+- **Hooks with dull defaults.** `can_start`, `on_start`, `on_tick`, `on_done`,
+  `interrupts`, `on_interrupt`, `interrupts_on_command`. Costs, success
+  chances and effects are the game's, in the completion call.
+- **Speech is short and silent between.** The default `on_start` and the end
+  (done or interrupted, with the reason) each say one short sentence. The
+  default `on_tick` is **silent**, so nothing speaks a count each tick (PRD
+  R69, `doc/lib/conventions.md`). A command, for example `/left`, answers
+  "how far along" in one sentence on request. A game may turn on a per-tick
+  line. It is off by default.
 - **Completion is a call, not a closure.** The action names an object and a
-  method, like `call_out`. When the ticks run out, std checks that the caster
-  and the target are still live, then calls `obj:method(caster, target, data)`.
-  A spell or skill is a shared program, the way retroai does it, and holds no
-  per-cast state.
+  method, like `call_out`. When the ticks run out, std checks that the actor
+  and the target are still live, then calls `obj:method(actor, target, data)`.
+  A spell or skill is a shared program and holds no per-cast state.
+- **Completion re-checks its inputs.** A craft, a salvage or a rite (ADRs
+  0019, 0024 and 0025) may have lost an input during the wait. `on_done` can
+  cancel at no cost: nothing is spent or changed, and the actor is told in
+  one sentence. The game's method must check, and std calls `on_done` first.
 - **Effects with a duration are objects.** A buff that wears off is a small
   object that `call_out`s itself, not a closure in an event daemon.
 - **Spells and skills as objects is the next decision.** This ADR is only the
-  timed action under them. The declarative `spell { }` form is a separate
-  ADR.
+  timed action under them.
 
 ## Consequences
 
@@ -73,13 +101,22 @@ Facts from the code:
   (tick each round, and an `interrupt` when a fighter chooses something else).
 - The encounter already treats a chosen action as the fighter's one action.
   A busy fighter's default action becomes "continue". R22, R23 and R68 in the
-  PRD must say so (see PRD R73 to R79).
+  PRD must say so.
+- **PRD R77 must change.** It says the fighter is told at each tick
+  ("Fireball: 2 of 4."). This ADR says start and end only, and progress on a
+  query, because of R69. Amend R77 in the PRD (not done here). R73 to R79 need
+  a read for the "not subject to pulse caps" and linkdead rules.
 - Needs a lexlegis law with a model of one living over start, tick,
   interrupt (each built-in kind and a raised one), a refused interrupt, a
-  restart, a fight joined and left mid-cast, destruction of the caster and of
-  the target, checked with mutation tests.
-- Accessibility: every start, tick and end is one short sentence, and each
-  fits the round report budget (PRD R65).
+  restart, a fight joined and left mid-action (no tick lost or doubled), the
+  linkdead case, the destruction of the actor and of the target, a completion
+  that cancels for a lost input, and a world with no pulse daemon. Checked
+  with mutation tests through `scripts/capped`.
+- Metrics: one name, `timed_action{event}`. The `event` values are `start`,
+  `done`, `interrupted`, `refused`, `cancelled` and `dropped`. No action name
+  or kind is a label (ADR 0027).
+- Accessibility: start and end are one short sentence each. Ticks are
+  silent. Each line fits the round report budget (PRD R65).
 
 ## Not decided here
 
@@ -102,5 +139,4 @@ Facts from the code:
 - **Whether damage interrupts by default.** Left to the game's rules.
 - **Queued actions**, so a second cast waits instead of interrupting.
 - **Resources:** mana, cooldowns and components. They are game rules.
-- **The tick daemon's cost** with many casters, and whether it should run
-  from `call_out` instead of the master's heartbeat. Measure first.
+- **The tick daemon's cost** with many actors. Measure first.

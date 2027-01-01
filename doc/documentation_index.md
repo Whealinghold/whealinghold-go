@@ -36,6 +36,10 @@ For the folder layout and the Wheal/Lode names, see `README.md`.
 | [adr/0024-recipes-and-crafting.md](adr/0024-recipes-and-crafting.md) | Proposed. Recipes as data files, crafting as a timed action, and item quality taken from the properties of the inputs. |
 | [adr/0025-salvage.md](adr/0025-salvage.md) | Proposed. Salvage turns items into materials and always loses something: a clamped yield rate, a quality loss, and a preview before anything is destroyed. |
 | [adr/0026-sockets-and-sets.md](adr/0026-sockets-and-sets.md) | Proposed. Sockets that hold other items, and sets whose bonuses depend on how many pieces are worn, both as hooks with no genre words. |
+| [adr/0027-kits-and-shared-rules.md](adr/0027-kits-and-shared-rules.md) | Proposed. The kit layer (`lode/kits/<genre>/`), the shared per-character document helper, the vocabulary, the item line and the metric budget. |
+| [adr/0028-gear-effects.md](adr/0028-gear-effects.md) | Proposed. Gear that acts on its wearer: passive grants such as flying, carried hooks, and tick hooks such as regeneration. |
+| [adr/0029-gated-exits.md](adr/0029-gated-exits.md) | Proposed. Exits that need a reputation band, an effect or a tag, with a spoken refusal. |
+| [adr/0030-delete-object.md](adr/0030-delete-object.md) | Proposed. A driver `delete_object` efun, so a deleted character's saved documents are really deleted. |
 | **Contracts (contracts/): the driver and lib boundary** | | |
 | [contracts/efuns.md](contracts/efuns.md) | Every function the lib may call on the driver: arguments, returns, errors. | What does efun X do? Is there an efun for Y? Read when you write lib code, or add an efun (keep it in step with the Go list). |
 | [contracts/applies.md](contracts/applies.md) | The functions the driver calls on the master object, and their limits. | When does the driver call my code? What happens on error or timeout? Read when you write or debug the master object. |

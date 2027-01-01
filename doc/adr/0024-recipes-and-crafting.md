@@ -2,12 +2,14 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Revised after the design review of ADRs 0015 to 0026.
+
 ## Context
 
 A game wants players to make items from materials (ADR 0023). The owner's
 decisions so far:
 
-- Material properties are numbers that map to named tiers for display.
+- Material properties are numbers that map to named bands for display.
 - Crafting and salvage are linked: salvaged materials feed crafting, and
   salvage always loses something (ADR 0025).
 - Sockets and sets are part of the item model (ADR 0026).
@@ -23,17 +25,17 @@ What design sources agree on:
 Facts we checked:
 
 - ADR 0016 gives timed actions: a start, ticks, interrupts and a completion.
-  ADR 0019 already uses that pattern for rites: pay on completion, so an
-  interrupted rite costs nothing.
-- ADR 0020 gives an event pipeline: open kinds, fixed stages, named hooks, one
-  `apply` that writes.
-- ADR 0021 (grades), ADR 0022 (condition and repair) and ADR 0023 (stacks and
-  materials) give the item side.
-- There are no skills yet (ADR 0015 is proposed). ADR 0019 and ADR 0022 each
-  solve this the same way: Lode ships the call a skill will make, and staff,
-  or any game code, may call it until skills exist.
+  The tick is silent (ADR 0016 revised). ADR 0019 uses the same pattern for
+  rites: pay on completion, so an interrupted rite costs nothing.
+- ADR 0020 gives an event pipeline: open kinds, fixed stages (`base`,
+  `modify`, `cap`, `seal`, `apply`, `after`), named hooks, a seal that Lode
+  code owns, `Events.preview` and one `apply` that writes.
+- ADR 0027 gives kits, `tags` on items and rooms, `texts`, `chardoc` and
+  `Characters`. ADRs 0021, 0022 and 0023 give the item side.
+- There are no skills yet. ADR 0027 says a system calls `who:skill_level(id)`
+  if the game defines it, and treats a missing method as no skill.
 - Lode must serve any genre. It ships no recipe, no skill name and no
-  formula. A starter kit may ship sample recipes.
+  formula. A kit may ship sample recipes.
 
 ## Decision
 
@@ -43,150 +45,211 @@ One file for each recipe, `game/recipes/<id>.lua`, in the style of `room { }`
 (ADR 0007), with checked fields and did-you-mean errors:
 
     return recipe {
-      name  = "iron sword",
-      makes = "items/iron_sword",          -- an item class
-      needs = {
+      name       = "iron sword",
+      makes      = "items/iron_sword",      -- an item class
+      needs      = {
         { material = "iron", count = 3 },
         { material = "leather", count = 1 },
-        { property = "hardness", min = 30, count = 2, as = "blade" },
+        { item = "items/whetstone", count = 1 },
       },
-      tool    = "anvil",                    -- a tool tag, optional
-      skill   = "smithing",                 -- a skill id, optional
-      level   = 3,                          -- difficulty, a whole number
-      ticks   = 4,                          -- a timed action (ADR 0016)
-      game    = { ... },                    -- opaque data, as for areas
+      tool       = "anvil",                 -- a tag, optional
+      skill      = "smithing",              -- a skill id, optional
+      difficulty = 3,                       -- a whole number
+      ticks      = 4,                       -- a timed action (ADR 0016)
+      game       = { ... },                 -- opaque data, as for areas
     }
 
 - The id is the file name. A file that returns `false` removes a shipped
   recipe.
 - `needs` is a list of **inputs**. An input is one of:
   - `material` and `count`: that material, so many units.
-  - `property`, `min`, `count`: any material whose property is at least `min`.
-    This lets a recipe say "anything hard enough", so new materials work with
-    old recipes without a change.
   - `item` and `count`: an item class (a whetstone, a finished part).
-  - A list `any = { ... }` of inputs of which one is enough.
-- `as` names an input so a hook can find it (`ev.data.used.blade`).
-- `makes` is an item class, or a table of `{ item, count }` for several
-  results, or a stack of a material (a smelter makes iron from ore).
-- `tool` and `station` are **tags**. An item or room with that tag in reach
-  counts. Lode ships no tags. The game names them (`anvil`, `terminal`,
-  `bench`).
-- `skill`, `level` and `ticks` are optional. With no `skill` anyone may make
-  it, as a category with `skill = false` in ADR 0022.
+- `makes` is one item class, or `{ material = "iron" }` for a stack of a
+  material (a smelter makes iron from ore). A recipe makes one result. An
+  optional `count` sets how many units of a material it makes.
+- **Tool and station** are one field, `tool`: a **tag** (ADR 0027). A thing
+  with that tag that the crafter **carries**, or that is in the **same
+  room** (an item or the room itself), counts. Lode ships no tag. The game
+  names them (`anvil`, `terminal`, `bench`).
+- `skill`, `difficulty` and `ticks` are optional. With no `skill` anyone may
+  make it. `difficulty` replaces the old `level`, so it does not clash with an
+  item level (ADR 0027).
 - Recipes are data, so a game adds, changes or removes one by id, and the kit
   is optional.
 
 ### Learning and knowing
 
 - A recipe may set `learn = true`. Then a character must **know** it:
-  `Craft.teach(who, recipe)` and `Craft.knows(who, recipe)`. Known recipes are
-  saved in `craft/<character>`, one small document.
-- Until a skills system exists, a game or staff calls `Craft.teach`. A skill
-  will call it too. Any game code may. A recipe with `learn` unset is known to
-  all who meet `skill` and `level`.
-- Who may craft is `can_craft(who, recipe)`, a hook with a dull default that
-  checks `knows`, the skill through the method `who:skill_level(id)` if it
-  exists, the tool and the inputs.
+  `Craft.teach(who, recipe)` and `Craft.knows(who, recipe)`. **The game or
+  staff calls `Craft.teach`**, for example from a trainer or a quest. Lode
+  never teaches by itself.
+- A recipe with `learn` unset is known to all who meet `skill` and
+  `difficulty`. The skill is `who:skill_level(id)` if the game defines it
+  (ADR 0027). A missing method means no skill.
+- `can_craft(who, recipe)` is a hook point with a dull default: it checks
+  `knows`, the skill, the tool and the inputs. **A game may add `can_craft`
+  hooks**, at most 8 (a setting in `game/config/craft.lua`).
+- **Known recipes** are one small document per character, `craft/<character>`,
+  kept by `chardoc` (ADR 0027):
+  - The family registers with `Characters.register("craft/")`, and the prefix
+    has a `PROTECTED` entry in `lib/lode/master.lua`, so a builder file cannot
+    save it.
+  - The list is cut at a size limit (1000 recipe ids, and the document stays
+    well below 1 MiB).
+  - An entry for a recipe that no longer exists is **ignored and kept**. It is
+    never shown and never counted. If the game brings the recipe back, the
+    character knows it again.
+  - When the character is deleted, `Characters.forget` stops saves and then
+    calls `delete_object` for the document (ADR 0030). The document is
+    **deleted**. There is no marker.
 
 ### Making an item
 
-`Craft.make(who, recipe, opts)` is the one call. It answers a timed action
-(ADR 0016) that the game starts. The steps:
+`Craft.make(who, recipe, opts)` is the one call. **The `craft` command calls
+it**, and `Craft.make` starts the timed action (ADR 0016). A game or an NPC
+may call it too. The steps:
 
-1. **Check.** The character has the inputs, in reach of the tool or station,
-   and `can_craft` says yes. If not, one plain sentence names the first thing
-   missing: "You need 2 more iron."
-2. **Reserve, not consume.** The inputs are chosen and reserved at the start.
-   They are **consumed at completion**, so an interrupted craft costs nothing
-   (the rule of ADR 0019).
-3. **Time.** The action takes `ticks`. Interrupts are as in ADR 0016.
-4. **Completion** emits the event `craft` through the pipeline (ADR 0020).
-   Its `data` holds the recipe, the crafter, the used inputs and their
-   properties, and the **quality**. Stages:
-   - `base`: Lode computes the quality (below) and the chance of success (by
-     default 100%).
-   - `modify`: the game and the world: skill, station, time of day, a festival,
-     a rule that a broken tool cannot be used.
+1. **Check at start.** The crafter has the inputs, has the tool in reach, and
+   `can_craft` says yes. If not, one sentence names **all** missing inputs:
+   "You need 2 more iron and 1 leather." Nothing is taken.
+2. **Choose the inputs.** The lowest-quality stacks are used first, so good
+   material is kept. An item input may not be **worn**.
+3. **Time.** The action takes `ticks`. Interrupts are as in ADR 0016. The tick
+   is silent. **Nothing is reserved or taken at the start.**
+4. **Re-check at completion.** The inputs are checked again. If one is
+   missing now (the player dropped it, or another action used it), the craft
+   is **cancelled at no cost**, with one sentence: "You no longer have the
+   iron."
+5. **Completion** emits the event `item_craft` through the pipeline
+   (ADR 0020). Its `data` holds the recipe, the crafter, the used inputs with
+   their numbers, the quality and the `chance` of success (default 1). Stages:
+   - `base`: Lode computes the quality (below).
+   - `modify`: the game and the world: skill, station, time of day, a
+     festival, a rule that a broken tool cannot be used. A hook that wants a
+     random outcome calls `ev:chance(p)`.
    - `cap`: limits.
-   - `apply`: Lode's own write. It consumes the inputs, creates the item and
-     records its composition (`made`, ADR 0023). On failure it consumes the
-     **inputs in full** and creates nothing, unless a hook set
+   - `seal`: Lode code that keeps the invariants (below). A game cannot remove
+     it.
+   - `apply`: Lode's own write. It **consumes the inputs**, creates the item
+     (or `Stack.place`s a material stack) and records `made`. On failure it
+     consumes the **inputs in full** and creates nothing, unless a hook set
      `data.refund`. A failed craft is a real cost, so crafting is not free.
-5. **Tool wear.** A tool or station with `durability` takes one `item_wear`
-   event (ADR 0022) for each craft. The amount is the game's.
+6. **Tool wear.** A tool or station item with `durability` takes one
+   `item_wear` event (ADR 0022) for each craft. The amount is the game's.
+
+**The seal** clamps every quality number to 0 to 100 and rounds it down to a
+multiple of `step` (ADR 0023). No hook can raise a number past the range.
+
+**Crafting during a fight** is refused by default, with one sentence. A game
+allows it with a `can_craft` hook. Lode does not decide for the game.
 
 ### Quality
 
-- **The quality of the result comes from the inputs.** Lode's default is the
-  **count-weighted mean of each property** of the inputs used, cut with
-  `math.floor`. So iron with hardness 62 and iron with hardness 50 make a
-  blade of about 57.
-- The result records those numbers as its `made` state. A result item may list
-  `properties` of its own that `made` overrides.
-- **Skill is a bonus, not a gate to quality.** A `modify` hook adds to the
-  numbers or the chance. Lode ships no formula, so a game chooses whether
-  skill raises quality, lowers waste or both.
-- The result's **grade** (ADR 0021) comes from its item `level`. A recipe may
-  set `level` on the result, and a hook may lift it with quality, so craft
-  quality can lead to a higher grade. Lode does not decide that.
+- **The quality of the result comes from the inputs.** For each property, the
+  default is the **mean over the inputs that have that property**, cut with
+  `math.floor`. Inputs without that property do not count. So iron with
+  hardness 62 and iron with hardness 50 make a blade of
+  floor((62 + 50) / 2) = 56 hardness.
+- The result keeps these numbers as `made`, saved in its `s` (ADR 0023). The
+  numbers are clamped and rounded by the seal.
+- `Craft.quality(item)` returns two things: a number, and the **band word**
+  of it (ADR 0023 bands). The word is shown on `examine` only, never on the
+  item line (ADR 0027): "Made well: fine."
+- **Skill is a bonus, not a gate.** A `modify` hook adds to the numbers or the
+  chance. Lode ships no formula, so a game chooses whether skill raises
+  quality, lowers waste or both.
+- **The grade is not affected.** Grade is class data (ADR 0021). A crafted
+  sword of poor quality is still the same grade. Quality is its own number.
 
 ### Speaking it
 
 - `recipes` lists the recipes a character may make, one line each, in name
-  order: "Iron sword: 3 iron, 1 leather." Long lists page as other lists do.
-- `craft <recipe>` answers first with **a preview**: what it needs, whether
-  they have it, and that it takes a short time: "Iron sword needs 3 iron and
-  1 leather. You have them. It takes a short time. Say craft iron sword yes to
-  start." The preview has no timer and no countdown, as the accessibility rule
-  requires. On completion: "You make an iron sword, fine." One sentence.
+  order, each marked **ready** or **missing**: "Iron sword, ready." "Iron
+  sword, missing 2 iron." Long lists page as other lists do.
+- `craft <recipe>` gives **one sentence** first. It is built with
+  `Events.preview` (ADR 0020), so it shows what the hooks would do: "Iron
+  sword needs 3 iron and 1 leather. You have them. It takes a short time."
+  If the chance is below 1, it says so: "You might fail." Then a **yes or no
+  question** (`Modal` or `Menu.pick`, `doc/lib/modal.md`). The player does not
+  retype the name (`doc/lib/conventions.md`). There is no timer and no
+  countdown.
+- On completion: "You make an iron sword." One sentence.
 - An interrupted craft says so in one sentence and costs nothing.
-- Preview before action is also a rule of ADR 0025.
+- The command words and messages come from the system's `texts` config
+  (ADR 0027), with neutral defaults `craft` and `recipes`.
+
+### The search cost
+
+`recipes` and `can_craft` look at every recipe, and a recipe may need many
+things. To keep it cheap:
+
+- Lode keeps an index from material id to the recipes that use it. A player
+  with no stack of a material is never checked against its recipes.
+- The result of a check is cached for each player, and it is dropped when the
+  player's inventory or room changes.
+- The number of `can_craft` hooks is capped (above).
 
 ### Economy
 
 - Crafting is a **sink** for materials and, with failure, a hard sink. Salvage
   (ADR 0025) is a faucet, and it always loses something. Crafted goods wear
   (ADR 0022), so the demand for materials does not end.
-- Metrics use fixed labels only: `craft_started`, `craft_done`,
-  `craft_failed` and `craft_interrupted`. No recipe id is a label, so an
-  author cannot grow the label set.
+- Metrics use one name, `craft{event}` (ADR 0027), with a fixed `event` label:
+  `started`, `done`, `failed` and `interrupted`. No recipe id is a label.
 
 ### The optional kit
 
 `lode/kits/fantasy/recipes/` ships a few sample recipes that use the fantasy
-materials of ADR 0023. A game opts in with `kit = "fantasy"` in
-`game/config/craft.lua`. The kit is sample data.
+materials of ADR 0023. A game names the kit once in `game/config/kits.lua`
+(ADR 0027). The kit is sample data.
 
 ### Tooling
 
-`Craft.lint()` is registered with `Lint.register("craft", fn)`. It reports: a
-recipe whose `makes` item does not exist; an input with an unknown material; a
-`property` input that no material can satisfy; a tool tag that no item or room
-has; a `skill` that the game does not define, when skills exist; a recipe that
-makes its own input, so a loop creates value; and a recipe whose inputs, if
-salvaged, would return more than its inputs cost (the loss rule of ADR 0025
-makes this impossible, so it is a check on the rule).
+`Craft.lint()` is registered with `Lint.register("craft", fn)`. It reports:
+
+- a recipe whose `makes` item does not exist;
+- an input with an unknown material or item;
+- a `tool` tag that no item or room has;
+- a `skill` that the game does not define, when skills exist;
+- **a loop that creates value.** For each recipe, and for each material, the
+  result's `made_of` times its count must not exceed the units of that
+  material that the recipe consumes. The lint names the recipe. This is a real
+  check of the arithmetic, not a promise.
+
+ADR 0025's salvage lint may also read recipes. That link is optional and runs
+late, so the two lints never need each other at load.
 
 ## Consequences
 
 - No driver change. The work is `lode/util/craft.lua` with a small daemon
-  for the known-recipes document, the `recipe { }`
-  constructor, the `craft` event kind, the timed-action hookup, the commands
-  `recipes` and `craft`, a lint, a guide in `doc/lib/` and a builder help topic.
-- The known-recipes document `craft/<character>` is a new key family. The
-  contract and `doc/driver/persistence.md` change first, as for
-  `reputation/<character>`. Deleting a character deletes it.
-- ADRs 0016, 0020, 0022 and 0023 must be built first, or together.
+  for the known-recipes document, the `recipe { }` constructor, the
+  `item_craft` event kind and its seal, the timed-action hookup, the commands
+  `craft` and `recipes`, a lint, a guide in `doc/lib/` and a builder help
+  topic.
+- The known-recipes document `craft/<character>` is a new key family. It needs
+  a `PROTECTED` entry in `lib/lode/master.lua` and a
+  `Characters.register("craft/")` call. `doc/driver/persistence.md` lists the
+  key before the code. Deletion is ADR 0030.
+- ADRs 0016, 0020, 0023, 0027 and 0030 must be built first, or together.
+  ADR 0022 is needed for tool wear.
 - A game that writes no recipe sees no change.
-- Needs a lexlegis law with a model: the inputs by material, property and
-  item, `any` groups, reserve and consume, an interrupt at each tick, failure,
-  the quality mean, a tool that wears, a recipe that is not known, and an
-  unknown input. Checked with mutation tests through `scripts/capped`.
-- Accessibility: the preview is one sentence, steady in order, with no timer.
+- Needs a lexlegis law with a model: inputs by material and item, the
+  lowest-quality-first choice, a worn item input refused, check at start and
+  re-check at completion, an interrupt at each tick, a missing input at
+  completion, failure, the quality mean over only the inputs that have the
+  property, the seal clamp and rounding, a tool in the room and in the pack,
+  a recipe that is not known, the loop lint, a fight, and a dead entry in the
+  known-recipes document. Checked with mutation tests through
+  `scripts/capped`.
+- Accessibility: the preview is one sentence, steady in order, with no timer,
+  and the player answers yes or no.
 
 ## Not decided here
 
+- **`any` input groups and `as` names,** and inputs by property ("anything
+  hard enough"). They are cut for the first version.
+- **Several results** from one recipe.
+- **`exact` batches and `property_tiers`.**
 - **Experimenting and discovery.** Some games let players try combinations to
   find recipes. It needs a rule for what a failed experiment reveals.
 - **Crafting by others,** such as an NPC smith who makes an item for coin.

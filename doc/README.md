@@ -78,6 +78,10 @@ doc/
     0024-recipes-and-crafting.md recipes as data and crafting by timed action (proposed)
     0025-salvage.md             salvage always loses something (proposed)
     0026-sockets-and-sets.md    sockets and set bonuses as hooks (proposed)
+    0027-kits-and-shared-rules.md  kits, shared documents, vocabulary, item line (proposed)
+    0028-gear-effects.md        gear grants, carried hooks and tick hooks (proposed)
+    0029-gated-exits.md         exits that need a band, an effect or a tag (proposed)
+    0030-delete-object.md       a real delete efun for saved keys (proposed)
 ```
 
 ## Rules
