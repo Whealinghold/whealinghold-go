@@ -195,9 +195,13 @@ emit first. Adding an emit in Lode is a small change and does not break games.
 - **Follow-ups are queued.** They run after the current event ends, `apply`
   included, at most 4 deep, as in ADR 0018. A hook that calls `Events.run`
   directly counts as one level deeper. Deeper calls are dropped and counted.
-- **Limits:** at most 64 hooks for a kind, and at most 32 reasons in one
-  event. The extra reasons are counted and dropped.
-- **Synchronous.** The whole pipeline runs in one call. There is no timer.
+- **Limits:** by default at most 64 hooks for a kind, and at most 32 reasons
+  in one event. Both are settings in `game/config/events.lua`. The extra
+  reasons are counted and dropped.
+- **Synchronous.** The whole pipeline runs in one call. There is no timer. A
+  hook cannot wait. An effect that comes later is a new event that the game
+  emits later, for example from a timed action (ADR 0016), so delays and
+  damage over time still work.
 - **Time.** A slow hook is cut by the apply time limit like any code. Hooks
   have the power of all game code. The pipeline is not a sandbox.
 - **Reload.** `update("game/hooks/damage/resist")` reloads one hook. A file with

@@ -4,6 +4,10 @@ Status: proposed. Nothing is built. Owner: Andy.
 
 ## Context
 
+The mechanism is **allegiance to a power that grants things**. A game may
+call that power a god, a corporation, a gang, a machine intelligence or an
+ideology (see "Words are data"). Religion is the fantasy reading of it.
+
 A game wants religion to be a real mechanic, and a source of power: a
 character follows a god, earns its favor by acts it values, spends grace on
 rites, gains boons, holds a rank in the clergy, and suffers its wrath. A game
@@ -66,6 +70,11 @@ last in the build order.
     both ("You cannot follow Night while you follow Sun."). The character may
     leave the other god first.
   - `max_gods` (a setting, default 3) caps how many a character may follow.
+    `follow_rule` (a setting) chooses the rule itself: `"allied"` (the
+    default, the rule above), `"one"` (at most one, whatever the relations)
+    or `"any"` (no relation check, only `max_gods`). The default is the
+    owner's choice. The others cost nothing and keep a game from being forced
+    into it.
   - A change to the relations in the config does not release anyone. Existing
     follows stay, and only a new follow is checked.
 - **Tenets are acts, and gods echo.**
@@ -106,6 +115,10 @@ last in the build order.
     god, and that the rank is above the target's current one. It answers yes
     or no and a reason. `Faith.revoke(by, target, god)` (excommunication)
     works the same way and may also subtract favor, as the config says.
+  - A game with no clergy sets `ranks = {}` and none of this exists for it.
+    Any game code may also call `Faith.ordain`, so a game that wants a
+    different rule (a vote, a quest, a purchase) writes it and calls the same
+    API.
   - Lode ships this API and not the skill. The skill is a timed action (ADR
     0016) that a game gives to players and NPCs when skills exist, and its
     effect calls `Faith.ordain`. Until then only staff can grant a rank, with
@@ -118,6 +131,9 @@ last in the build order.
     answers for both, so rites and conditions treat an NPC priest like a
     player one.
 - **Wrath is automatic.**
+  - Automatic is the default. A god, a pantheon or the whole game may set
+    `wrath = false`, and then nothing is withdrawn by itself and the hooks
+    are the only reaction.
   - A god may set `wrath = { below = "wary" }` (a favor band) and `abandon =
     { below = "hated" }`.
   - When a follower's favor falls below `wrath`, they are **in wrath**: their
@@ -204,6 +220,14 @@ hooks or subclass. Nothing is loaded until a game takes one of them.
   others may be written inside a god file, and then win for that god. The
   game-wide hooks in `game/config/faith.lua` are the fallback, and Lode's dull
   default is the last.
+- **Words are data.** The ids and API names (`god`, `pantheon`, `rite`,
+  `rank`, `grace`, `wrath`) are names in code. Every word a player reads comes
+  from `terms` and `texts`. `terms = { god = "patron", pantheon = "order",
+  rite = "protocol", grace = "standing", wrath = "censure" }` changes the
+  words in every default sentence at once, so a corporation or machine-cult
+  game says "You cannot serve Helix while you serve Orbit." and never "god".
+  A game may also rename a band or a rank freely, as they are ids and names in
+  its own files.
 - **Texts are data.** Each sentence (a refused follow, wrath, an ordination, a
   refused rite) is a key in `texts`, in `lode/defaults/faith.lua`, with
   placeholders (`{god}`, `{other}`, `{rank}`, `{band}`). A game replaces a key,
