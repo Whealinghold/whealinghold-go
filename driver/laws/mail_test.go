@@ -561,6 +561,12 @@ func TestMailLaw(t *testing.T) {
 		if err := l.settle(); err != nil {
 			t.Fatalf("directed %s: %v", name, err)
 		}
+		if l.bad != nil {
+			t.Fatalf("directed %s: %v", name, l.bad)
+		}
+		if got, err := l.ask("status"); err != nil || got != fmt.Sprintf("%d/%d/%d", len(l.msgs), l.sent, l.dropped) {
+			t.Fatalf("directed %s: service says %q (%v), model %d/%d/%d", name, got, err, len(l.msgs), l.sent, l.dropped)
+		}
 		_ = l.AfterRun()
 		if mailSeen[name].Load() == before {
 			t.Fatalf("the directed script for %s no longer reaches it", name)
