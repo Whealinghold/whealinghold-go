@@ -14,6 +14,7 @@ several of them. Each ADR assumed that someone else had decided them:
 - **Deleting a character's saved documents.** Four ADRs promise that deleting
   a character deletes its key. The driver has no delete. The accounts code
   says "keys cannot be deleted" and writes `{unlinked = true}` instead.
+  ADR 0030 adds the missing efun.
 - **Vocabulary.** "Band", "tier" and "grade" mean the same shape of thing with
   three names. `level` means four things. Event kinds, hook names and stage
   names differ from ADR to ADR.
@@ -178,27 +179,29 @@ write their own. It does the following:
   far as it can be and **never overwritten**. The character goes on with
   defaults and the daemon logs once.
 
-**Deleting.** The driver cannot delete a key, so Lode does not promise that.
-It promises that the data is **gone**:
+**Deleting.** The driver gains a real delete, `delete_object` (ADR 0030). A
+deleted character's documents are **deleted**, not overwritten:
 
 - `lode/daemons/characters.lua` keeps the registry of families. Each system
   calls `Characters.register("stats/")` when it loads.
 - When an account deletes a character, the accounts daemon calls
-  `Characters.forget(name)`. For each family it saves
-  `{ deleted = <stamp> }` over the key. The old content is gone. The key
-  stays, with a few bytes.
-- A loader reads a `deleted` document as empty. A new character with the same
-  name starts blank, and the first save replaces the marker.
-- Docs and help say **"cleared"**, not "removed". If the driver later gains a
-  `delete_object` efun (a contract change of its own), `forget` switches to it
-  and nothing else changes.
-- A law checks that every registered family is cleared, and that a family
-  added later is cleared too.
+  `Characters.forget(name)`. It first drops the name from every dirty set and
+  makes each `chardoc` refuse to save it, so a later flush cannot make the
+  key again. Then it calls `delete_object` for each family and waits for the
+  callbacks. If one fails, it logs and retries.
+- A new character with the same name finds no document and starts blank. No
+  marker is needed.
+- Docs and help say the data is **deleted from the game**. Backups and
+  exports follow the operator's own rules (ADR 0030).
+- A law checks that every registered family is deleted, that a family added
+  later is deleted too, that no flush runs between the stop and the delete,
+  and that a name reused starts blank.
 
 ### Metrics budget
 
 The lib may have 64 metric names and 512 series in all
-(`doc/contracts/efuns.md`). It is shared with `time_`, `encounter_` and the commands. So:
+(`doc/contracts/efuns.md`). It is shared with `time_`, `encounter_` and
+the commands. So:
 
 - **One name for each system,** with one label `event` whose values are a
   fixed list of at most 8 words. No game id, item, material, recipe, set or
@@ -223,6 +226,7 @@ The ADRs were not written in the order they must be built. The order is:
 | 3 | ADR 0023 (stacks and materials), then ADR 0022 (condition) | items that change |
 | 4 | ADR 0024 (crafting), then ADR 0026 (sets, then sockets) | uses 0023 and 0028 |
 | 5 | ADR 0025 (salvage) | uses 0022, 0023, 0024 and 0026 |
+| 0 | ADR 0030 (`delete_object` efun, a driver change) | `Characters.forget` needs it |
 | - | ADR 0029 (gated exits), ADR 0018 (reputation), ADR 0019 (religion) | a separate track on top of 0020 and 0016 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees
@@ -230,9 +234,9 @@ no change.
 
 ## Consequences
 
-- No driver change. The work is the kit layer in `Config.get`, `chardoc`,
-  `Characters`, `label()`, `tags` in the schema, a wider genre test and a
-  fixture kit.
+- One driver change, ADR 0030. The rest is lib: the kit layer in
+  `Config.get`, `chardoc`, `Characters`, `label()`, `tags` in the schema, a
+  wider genre test and a fixture kit.
 - `doc/lib/layout.md`, `doc/lib/conventions.md` and the accounts contract
   change first, then the code.
 - Every earlier ADR is amended to match: the kit name and layer, the word
@@ -249,7 +253,6 @@ no change.
 
 ## Not decided here
 
-- **A real delete efun.** It is a driver change with its own contract.
 - **A migration runner** for saved documents. Each family carries a version
   and reads older ones. A runner is not built.
 - **Kit versioning.** A kit changes when Lode does. We have not decided how a
