@@ -106,6 +106,9 @@ func newTime(t *testing.T, files map[string]string, pre func(*timeHost), old *ti
 		if err := os.CopyFS(w.dir, os.DirFS("../../../../lib")); err != nil {
 			t.Fatal(err)
 		}
+		if arMutate != nil { // a mutation proof breaks this copy of lib/ (encounter_mutants_test.go)
+			arMutate(w.dir)
+		}
 		write(t, w.dir, "lode/defaults/accounts.lua", "return {}")
 		write(t, w.dir, "game/config/prefs.lua", "return { prompt = false }") // the shipped default is a prompt line
 		write(t, w.dir, "areas/t/probe.lua", timeProbe)

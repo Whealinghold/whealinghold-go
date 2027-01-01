@@ -41,8 +41,9 @@ var encMutants = []encMutant{
 		`type(most) == "number" and`,
 		`most ~= nil and`},
 	{"missed_dead_kept", "lode/std/encounter.lua",
-		`if objectp(f) then live[#live + 1] = f else self.missed[f] = nil end`,
-		`if objectp(f) then live[#live + 1] = f end`},
+		`self.missed[f] = nil
+      count("encounter_presence", "destroyed")`,
+		`count("encounter_presence", "destroyed")`},
 	{"pace_npc_allowed", "lode/std/encounter.lua",
 		`if not (objectp(f) and f.is_player) then return nil end`,
 		`if not objectp(f) then return nil end`},
@@ -189,7 +190,12 @@ end
 		`if not objectp(f) then return false, "not a fighter" end`,
 		``},
 	{"play_live_filter_gone", "lode/std/encounter.lua",
-		`if objectp(f) then live[#live + 1] = f else self.missed[f] = nil end`,
+		`if objectp(f) then
+      live[#live + 1] = f
+    else -- destructed mid-fight: no hook and no log say so, the count does
+      self.missed[f] = nil
+      count("encounter_presence", "destroyed")
+    end`,
 		`live[#live + 1] = f`},
 	{"d_release_any", "lode/daemons/encounters.lua",
 		`if self.map[f] == enc then`,
@@ -435,11 +441,11 @@ end
 `,
 		``},
 	{"on_end_no_log", "lode/std/encounter.lua",
-		`if not ok then log("encounter on_end failed in " .. object_name(self) .. ": " .. tostring(err)) end`,
-		`if not ok then local _ = err end`},
+		`log("encounter on_end failed in " .. object_name(self) .. ": " .. tostring(err))`,
+		`local _ = err`},
 	{"on_refused_no_log", "lode/std/encounter.lua",
-		`if not hooked then log("encounter on_refused failed in " .. object_name(self) .. ": " .. tostring(err)) end`,
-		`if not hooked then local _ = err end`},
+		`log("encounter on_refused failed in " .. object_name(self) .. ": " .. tostring(err))`,
+		`local _ = err`},
 	// on_pace is called with self.floor already the new floor (the PRD is silent; the law pins it).
 	{"floor_after_hook", "lode/std/encounter.lua",
 		`    self.floor = floor
@@ -653,6 +659,43 @@ end
 		`        local most = try(self, "absent_rounds")`},
 }
 
+// Mutants of the metrics. EncounterLaw does not read metrics, so TestEncounterMetrics must fail for each.
+var encMetricMutants = []encMutant{
+	{"metric_hook_errors_dropped", "lode/std/encounter.lua",
+		`  count("encounter_hook_errors", m)
+`, ``},
+	{"metric_started_dropped", "lode/std/encounter.lua",
+		`  count("encounter_started")
+`, ``},
+	{"metric_ended_label_fixed", "lode/std/encounter.lua",
+		`ENDS[reason] and reason or "other"`, `"other"`},
+	{"metric_ended_label_open", "lode/std/encounter.lua",
+		`ENDS[reason] and reason or "other"`, `reason or "other"`},
+	{"metric_rounds_dropped", "lode/std/encounter.lua",
+		`  pcall(metric_observe, "encounter_rounds", self.round)`, `  local _ = self.round`},
+	{"metric_join_refused_dropped", "lode/std/encounter.lua",
+		`      count("encounter_join_refused")
+`, ``},
+	{"metric_absent_dropped", "lode/std/encounter.lua",
+		`          count("encounter_presence", "absent")
+`, ``},
+	{"metric_back_dropped", "lode/std/encounter.lua",
+		`        count("encounter_presence", "back")
+`, ``},
+	{"metric_dropped_dropped", "lode/std/encounter.lua",
+		`          count("encounter_presence", "dropped")
+`, ``},
+	{"metric_destroyed_dropped", "lode/std/encounter.lua",
+		`      count("encounter_presence", "destroyed")
+`, ``},
+	{"metric_fighters_claim_dropped", "lode/daemons/encounters.lua",
+		`  self.map[f] = enc
+  gauge(self)`, `  self.map[f] = enc`},
+	{"metric_fighters_release_dropped", "lode/daemons/encounters.lua",
+		`    self.map[f] = nil
+    gauge(self)`, `    self.map[f] = nil`},
+}
+
 var encMutantOnce sync.Once
 
 func init() { // the child process of TestEncounterMutants: break the copy the law boots from
@@ -662,7 +705,7 @@ func init() { // the child process of TestEncounterMutants: break the copy the l
 	}
 	arMutate = func(dir string) {
 		encMutantOnce.Do(func() {
-			for _, m := range encMutants {
+			for _, m := range append(append([]encMutant{}, encMutants...), encMetricMutants...) {
 				if m.name != name {
 					continue
 				}
@@ -681,6 +724,19 @@ func init() { // the child process of TestEncounterMutants: break the copy the l
 	}
 }
 
+// runMutant runs one test in a child process with the mutant applied, and says whether it failed.
+func runMutant(t *testing.T, exe, test, name string) {
+	t.Helper()
+	cmd := exec.Command(exe, "-test.run", test, "-test.count=1", "-test.timeout=60s") // a mutant that never lets the clock move is caught by the timeout
+	cmd.Env = append(os.Environ(), "ENCOUNTER_MUTANT="+name, "ENCOUNTER_MUTATE=")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Errorf("%s passed with %s broken", test, name)
+	} else if strings.Contains(string(out), "does not apply once") {
+		t.Errorf("mutant %s no longer applies to the lib: %s", name, out)
+	}
+}
+
 // TestEncounterMutants runs the law once for each mutant and fails for each one the law lets pass.
 func TestEncounterMutants(t *testing.T) {
 	if os.Getenv("ENCOUNTER_MUTATE") == "" {
@@ -696,14 +752,15 @@ func TestEncounterMutants(t *testing.T) {
 			t.Parallel()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			cmd := exec.Command(exe, "-test.run", "^TestEncounterLaw$", "-test.count=1", "-test.timeout=60s") // a mutant that never lets the clock move is caught by the timeout
-			cmd.Env = append(os.Environ(), "ENCOUNTER_MUTANT="+m.name, "ENCOUNTER_MUTATE=")
-			out, err := cmd.CombinedOutput()
-			if err == nil {
-				t.Errorf("the law passed with %s broken", m.name)
-			} else if strings.Contains(string(out), "does not apply once") {
-				t.Errorf("mutant %s no longer applies to the lib: %s", m.name, out)
-			}
+			runMutant(t, exe, "^TestEncounterLaw$", m.name)
+		})
+	}
+	for _, m := range encMetricMutants {
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			runMutant(t, exe, "^TestEncounterMetrics$", m.name)
 		})
 	}
 }
