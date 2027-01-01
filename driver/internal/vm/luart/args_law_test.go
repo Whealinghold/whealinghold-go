@@ -222,9 +222,12 @@ func TestArgsLaw(t *testing.T) {
 	rt, _, _ := realRT(t, map[string]string{"t/probe.lua": argsProbe})
 	probe := mustClone(t, rt, "t/probe")
 	stats := &argsStats{}
-	lexlegis.Run(t, func() *ArgsLaw { return &ArgsLaw{rt: rt, probe: probe, stats: stats} })
+	short := func() bool {
+		return stats.ok < 10 || stats.usage < 3 || stats.empty < 3 || stats.twice < 3 || stats.long < 3 || stats.junk < 3
+	}
+	reach(t, func() { lexlegis.Run(t, func() *ArgsLaw { return &ArgsLaw{rt: rt, probe: probe, stats: stats} }) }, func() bool { return !short() })
 	t.Logf("args law: %+v", *stats)
-	if stats.ok < 10 || stats.usage < 3 || stats.empty < 3 || stats.twice < 3 || stats.long < 3 || stats.junk < 3 {
+	if short() {
 		t.Errorf("the law did not reach every outcome: %+v", *stats)
 	}
 }

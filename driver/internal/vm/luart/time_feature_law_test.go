@@ -34,7 +34,7 @@ func init() {
 
 type TimeFeatureLaw struct{ tfLaw }
 
-func (l *TimeFeatureLaw) Runs() int       { return 9 }
+func (l *TimeFeatureLaw) Runs() int       { return 30 } // the rare asks (an hour-level far clock) need many runs
 func (l *TimeFeatureLaw) MaxActions() int { return 40 }
 
 func (l *TimeFeatureLaw) Given() error {
@@ -143,10 +143,11 @@ func (l *TimeFeatureLaw) Check(c *lexlegis.C) { l.tsStaff.Check(c) }
 
 func TestTimeFeatureLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
-	lexlegis.Run(t, func() *TimeFeatureLaw {
-		return &TimeFeatureLaw{tfLaw{tsStaff: tsStaff{arBase: arBase{t: t, st: st}}}}
-	})
-	arNeed(t, st, t.Name(), "set/done", "pause/done", "resume/done", "nobuild/set", "denied/set", "travel", "advance", "restart",
+	arNeed(t, st, t.Name(), func() {
+		lexlegis.Run(t, func() *TimeFeatureLaw {
+			return &TimeFeatureLaw{tfLaw{tsStaff: tsStaff{arBase: arBase{t: t, st: st}}}}
+		})
+	}, "set/done", "pause/done", "resume/done", "nobuild/set", "denied/set", "travel", "advance", "restart",
 		"pref/time/home", "pref/accuracy/hour", "pref/accuracy/minute", "pref/rejected",
 		"ask/exact/earth", "ask/minute/far", "ask/hour/far")
 }
