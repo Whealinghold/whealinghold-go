@@ -441,7 +441,7 @@ type TimeCommandParseLaw struct {
 	audit  map[string]int
 }
 
-func (l *TimeCommandParseLaw) Runs() int       { return 18 }
+func (l *TimeCommandParseLaw) Runs() int       { return 40 } // a clamp at the calendar limit is rare
 func (l *TimeCommandParseLaw) MaxActions() int { return 40 }
 
 func (l *TimeCommandParseLaw) Given() error {

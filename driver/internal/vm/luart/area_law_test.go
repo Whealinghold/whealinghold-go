@@ -73,7 +73,13 @@ func arMissing(st *arStats, keys []string) []string {
 // is still unreached.
 func arNeed(t *testing.T, st *arStats, law string, run func(), keys ...string) {
 	t.Helper()
-	reach(t, run, func() bool { return len(arMissing(st, keys)) == 0 })
+	reach(t, run, func() bool {
+		m := arMissing(st, keys)
+		if len(m) > 0 {
+			t.Logf("%s unreached so far: %v", law, m)
+		}
+		return len(m) == 0
+	})
 	missing := arMissing(st, keys)
 	t.Logf("%s reached: %v", law, st.n)
 	if len(missing) > 0 && !t.Failed() {

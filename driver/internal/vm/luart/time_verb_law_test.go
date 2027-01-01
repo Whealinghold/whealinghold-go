@@ -458,15 +458,15 @@ type TimeVerbLaw struct{ tvBase }
 type TimeVerbGameLaw struct{ tvBase }
 type TimeVerbFallbackLaw struct{ tvBase }
 
-func (l *TimeVerbLaw) Runs() int       { return 20 }
+func (l *TimeVerbLaw) Runs() int       { return 40 }
 func (l *TimeVerbLaw) MaxActions() int { return 40 }
 func (l *TimeVerbLaw) Given() error    { l.variant = "shipped"; return l.tvBase.Given() }
 
-func (l *TimeVerbGameLaw) Runs() int       { return 14 }
+func (l *TimeVerbGameLaw) Runs() int       { return 40 }
 func (l *TimeVerbGameLaw) MaxActions() int { return 40 }
 func (l *TimeVerbGameLaw) Given() error    { l.variant = "game"; return l.tvBase.Given() }
 
-func (l *TimeVerbFallbackLaw) Runs() int       { return 10 }
+func (l *TimeVerbFallbackLaw) Runs() int       { return 40 }
 func (l *TimeVerbFallbackLaw) MaxActions() int { return 40 }
 func (l *TimeVerbFallbackLaw) Given() error    { l.variant = "fallback"; return l.tvBase.Given() }
 
