@@ -53,10 +53,26 @@ The kit keeps the report within a word budget: about 3 words for each second of
 the round, never under 12. It cuts the lowest events and says how many. A
 player's `report_length` setting scales the rate, never the 12. The numbers are
 in `game/config/report.lua`. An event with no words, a newline, a timer or
-countdown ("5 seconds left"), or more than seven words is refused with an error.
+countdown ("5 seconds left"), or more than five words is refused with an error.
+A cut report ends "Type /report." (the `hint` setting), so an event must fit
+beside it. Players hear their reports again with `/last`, and the whole newest
+one with `/report`; the default `report(n)` keeps them. If you override
+`report(n)`, call `Enc.keep(f, sent, full)` with what `Report:send` answers.
 
 In a test, `Report.check(text, secs, who, width)` lists what is wrong with a
-report. See `doc/lib/report.md`.
+report. `help reader-test` plays a whole fight and checks it. See
+`doc/lib/report.md`.
+
+## Player choices
+
+`/choose <action>` gives your fight `answer_choice(f, action)`, which checks,
+stores and says one short line. You own two hooks. `check_choice(f, action)`
+answers `true`, or `false` and a reason, which is the line the player hears
+while the earlier choice stays. `choice_line(f, action)` words the answer; the
+default is "You will <action> this round." A change adds "You change your
+choice." before it. `act(f, action)` gets the text the player typed. A hook
+that raises ends the fight. `Enc:choose` is the raw store, with no line, for
+NPCs. See `doc/lib/encounter.md`, "Choosing".
 
 ## A fighter whose player is gone
 

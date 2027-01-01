@@ -217,28 +217,125 @@ report. A game may override `report(n)` to send its own, or to send nothing.
   fighters drop out in one round sends one line for each. Every such line, and
   the refusal "You are already in a fight.", is wrapped to a player's window
   (R71) and sent whole to a fighter that is not a player.
-- Not kept yet: the last reports for `last` (R67).
+- The report is kept for `/last` and `/report` (next section).
+
+## Kept reports: /last and /report
+
+The default `report(n)` keeps what each player was sent (R67). A player's
+character holds, in `kept_reports`, the last 10 texts as they were sent, cut
+and with the hint, oldest first, and the newest one in full. `Enc.kept(f)`
+answers `{ list = {...}, full = "..." }`, or `nil`. It keeps nothing for a
+fighter that is not a player.
+
+- The set starts fresh when the player joins a fight (`add`), so the reports
+  stay after the fight ends, until the next one begins.
+- The texts are kept as rendered, with the reader mode and width of that
+  moment.
+- A game that overrides `report(n)` keeps nothing unless it calls
+  `Enc.keep(f, sent, full)` with what `Report:send` answers.
+- Shortcut: the reports live in memory on the character. A logout or a
+  restart forgets them. Question 17 (shared history) is open.
+
+The commands are slash commands, `/last` and `/report`, and have no alias:
+a chat line may start with "last" or "report", as with `/pace` (question 18).
+The channel history in the roadmap wants `/last` too, so it takes another
+word.
+
+| Typed | Said |
+|---|---|
+| `/last` | The newest report, as it was sent. |
+| `/last 3` | The newest 3 reports, oldest first. Up to 10: `/last 50` gives 10. |
+| `/report` | The newest report in full, with no event cut for the budget. |
+| no reports yet | "You have no fight reports." (`/report`: "You have no fight report.") |
+| `/last 0`, `/last abc` | "Use /last or /last <number from 1 to 10>." |
+
+Both work in and out of a fight. The hint in the tail of a cut report is
+"Type /report." (`defaults/report.lua`, `report.md`).
+
+## Choosing
+
+A player chooses with `/choose <action>` (`lode/cmds/players/choose.lua`, R22),
+at any time in a round. The choice is used when the round ends. It is a slash
+command with no alias, as `/pace` is, because a chat line may start with
+"choose" (question 18). What an action is, is the game's: `act(f, action)`
+gets the words the player typed.
+
+The command calls `Enc:answer_choice(f, action)` on the player's fight. That
+checks, stores and says one line (R68). The line is short, names nobody but
+what the game puts in it, and has no timer (R65):
+
+| Case | Said |
+|---|---|
+| first choice | "You will shoot this round." |
+| a change | "You change your choice. You will hide this round." |
+| refused | the game's reason, for example "You cannot fly." The earlier choice stays. |
+| refused, no reason | "You cannot do that now." |
+| not in a fight | "You are not in a fight." |
+| `/choose` alone | "Use /choose <action>." |
+
+Three hooks of the fight belong to the game:
+
+- `check_choice(f, action)` answers `true`, or `false` and a reason. The
+  default answers `true`. Anything but `true` refuses.
+- `choice_line(f, action)` words the answer. The default is
+  "You will <action> this round." A game that wants the target in it, as in
+  "You will shoot Goblin 1 this round.", words it here.
+- `default_action(f)` is as before (R23).
+
+A hook that raises is a rule that broke (R99): the fight ends, counts
+`encounter_hook_errors` with the hook, and says nothing more to the chooser.
+`Enc:choose(f, action)` is the raw store. It says nothing and does not ask the
+hooks, so a game's own code (an NPC) still uses it. A choice of `false` is
+"no action" (R90) and is stored. A gone fighter's choice is not used (see "A
+fighter whose player is gone"). A choice does not survive the fighter leaving
+or the round ending.
+
+Question 21 (a busy fighter choosing) is open: nothing in Lode has a busy
+state yet.
+
+## Asking how long is left
+
+`/left` (`lode/cmds/players/left.lua`, R69) is the only place time appears.
+No report, notice or prompt carries a countdown (R65, S58). It is a slash
+command with no alias, as `/pace` is (question 18). It says one coarse
+sentence:
+
+| Case | Said |
+|---|---|
+| 2 or more seconds left | "About 4 seconds are left in this round." |
+| 1 second or less | "The round ends very soon." |
+| not in a fight | "You are not in a fight." |
+| in a fight that is not running | "No round is running." |
+
+`Enc:arm` keeps the end of the round in `self.ends`. `Enc:time_left()` answers
+the whole seconds to it, never under 0, or `nil` when no round is running.
+`Enc:left_line()` words it. Shortcut: the `time()` efun counts whole seconds
+(`contracts/efuns.md`), so the answer is right to about one second, which is
+why the words are coarse. A fight that quickens or slows changes the length
+only at the next round, so the answer always fits the round that is running.
+`Report.check` flags both sentences, so a game cannot put them in a report.
+
+## The reader test kit
+
+`lode/util/fight_test_kit.lua` runs a scripted fight and flags any message the
+report builder or the clock did not send (S61, R72). The clock's `say` tells
+`Enc.sink`, `nil` in a game, that a notice line is coming. See `report.md`,
+"Reader test".
 
 ## Not built
 
-- **R67: a last command.** `last` repeats the newest report, or up to 10. The
-  reports are not kept, and the command names are open (question 18).
-- **R68: a one-line answer to a choice,** changeable until the round ends.
-  `Enc:choose` answers `true` or `false` and says nothing to the player.
-- **R69: ask how long is left in the round.** No command says it.
-- **A player command for `Enc:choose`** (R22). A game must call it from its
-  own command.
 - **Reach and `in_melee`.** `in_melee(f)` is a stub that answers `false`, and
   reach (R56) does not exist, so no fight quickens unless the game overrides
   the hook.
-- **The `report`, `last` and `row` commands** and "Say report." in the tail of
-  a cut report (`report.md`, "Not built").
-- **The reader test kit** (S61, R72): a scripted fight an author can run, to
-  prove that a game's own fight text keeps R11, R12 and the word budget.
-  Only `Report.check` exists today (`report.md`, "Not built").
+- **The `row` command** (`report.md`, "Not built").
 - **The cue at the start of a round** (question 19). "Round N." already opens
   each report, so a separate cue would only be a player setting.
 
 The tests are `EncounterLaw` and `ReportLaw` (`driver/laws.md`),
 `encounter_test.go`, `report_test.go` (the report and its hook in the clock)
 and `linkdead_test.go` (which holds `TestPaceCommand`, for `/pace`).
+`TestLastAndReportCommands` in `report_test.go` covers `/last` and `/report`,
+and `TestKeptReports` (`encounter_test.go`) the kept set.
+`TestChooseAnswers` (`encounter_test.go`) and `TestChooseCommand`
+(`linkdead_test.go`) cover choosing. `TestTimeLeft` (`encounter_test.go`) and
+`TestLeftCommand` (`linkdead_test.go`) cover `/left`.

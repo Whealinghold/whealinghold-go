@@ -18,7 +18,7 @@ local TAIL_WORDS = 3 -- "N more events." / "1 more event."
 local MAX_EVENTS = 200 -- a report holds this many; the rest are counted as left out
 local FLOOR = 12 -- PRD R65: no report has a smaller budget, whatever a game's config says
 local TIMERS = { "%d+%s*seconds?%s+left", "%d+%s*seconds?%s+remain", "in%s+%d+%s*seconds?", "countdown",
-  "time%s+left", "time%s+remaining" } -- what a listener cannot use (R65, R69)
+  "time%s+left", "time%s+remaining", "%d+%s*seconds?%s+are%s+left", "ends%s+very%s+soon" } -- what a listener cannot use (R65, R69)
 
 -- The text a client shows: the half it does not see is dropped, the other loses its tag. "{{" is kept whole.
 local function half(s, reader)
@@ -125,7 +125,8 @@ local function ordered(self, listener)
 end
 
 -- The report for `listener` as text. o.reader: the listener hears {reader} text; o.width: the client's
--- columns (under 60, one fact to a line; R71). Answers the text and how many events were left out.
+-- columns (under 60, one fact to a line; R71). o.full: every event, no budget cut (R66, the report command).
+-- Answers the text and how many events were left out.
 function Report:text(listener, o)
   o = o or {}
   local reader, width = o.reader == true, tonumber(o.width)
@@ -144,8 +145,9 @@ function Report:text(listener, o)
     return Text.wrap(header .. " No actions.", width), 0 -- one short line, unless the client is very narrow (S90)
   end
   local hint = type(c.hint) == "string" and c.hint or ""
-  if self.over == 0 and HEADER_WORDS + sum <= budget then
+  if o.full or (self.over == 0 and HEADER_WORDS + sum <= budget) then
     for _, it in ipairs(items) do it.keep = true end
+    cut = self.over -- only the events past MAX_EVENTS are ever left out of a full text
   else
     local rank = {}
     for i, it in ipairs(items) do rank[i] = it end
@@ -168,7 +170,7 @@ function Report:text(listener, o)
   end
   if cut > 0 then
     local tail = string.format(cut == 1 and "%d more event." or "%d more events.", cut)
-    lines[#lines + 1] = hint ~= "" and (tail .. " " .. hint) or tail
+    lines[#lines + 1] = (hint ~= "" and not o.full) and (tail .. " " .. hint) or tail
   end
   local text
   if width and width < 60 then
@@ -180,6 +182,7 @@ function Report:text(listener, o)
 end
 
 -- Send the report to a fighter in one tell (R63). A player gets its own width and reader mode.
+-- Answers the text sent and the full text (the same when nothing was cut), for the last and report commands.
 function Report:send(f)
   if not (objectp(f) and f.tell) then return end
   local o = {}
@@ -189,7 +192,12 @@ function Report:send(f)
     local okw, w = pcall(get_option, f.id, "width")
     o.width = okw and tonumber(w) or nil
   end
-  f:tell(self:text(f, o) .. "\n")
+  local sent, cut = self:text(f, o)
+  if Report.sink then Report.sink(f, "report") end -- nil in a game: the reader test kit sets it (doc/lib/report.md)
+  f:tell(sent .. "\n")
+  if cut == 0 then return sent, sent end
+  o.full = true
+  return sent, (self:text(f, o))
 end
 
 -- Problems in a report text: a list of strings, empty when it is fine. For an author's tests.

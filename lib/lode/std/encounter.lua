@@ -19,6 +19,9 @@ local Prefs = load_object("lode/util/prefs")
 local Report = load_object("lode/util/report")
 local Text = load_object("lode/util/text")
 
+local Enc = {}
+-- Enc.sink is nil in a game. The reader test kit sets it to hear which tells are the clock's notices (S61).
+
 -- One notice line to a fighter: a player gets it wrapped to their window (R71), the same as a report.
 -- A line is still sent at once and whole: the word budget never touches it (R88).
 local function say(f, text)
@@ -26,17 +29,17 @@ local function say(f, text)
     local ok, w = pcall(Text.wrap_for, f.id, text)
     if ok and type(w) == "string" then text = w end
   end
+  if Enc.sink then Enc.sink(f, "notice") end
   f:tell(text)
 end
-local Enc = {}
 
 -- Metrics (doc/lib/encounter.md, "Metrics"). Labels come from fixed sets, never a name.
 local function count(name, label) pcall(metric_count, name, 1, label) end
 local ENDS = { error = true, empty = true } -- a game's own reasons all count as "other"
 
 local function try(self, m, ...)
-  local ok, res = pcall(self[m], self, ...)
-  if ok then return res end -- false stays false: it is an action
+  local ok, res, why = pcall(self[m], self, ...)
+  if ok then return res, why end -- false stays false: it is an action; why is a refusal's reason
   log("encounter " .. m .. " failed in " .. object_name(self) .. ": " .. tostring(res))
   count("encounter_hook_errors", m)
   self:finish("error")
@@ -78,8 +81,20 @@ function Enc:on_round(n) end
 function Enc:report(n)
   local r = self.rep or Report.new{ round = n, secs = self.secs or 0 }
   r.round, r.secs = n, self.secs or 0 -- events from on_round or a join were filed under the round before
-  for _, f in ipairs(self.fighters) do r:send(f) end
+  for _, f in ipairs(self.fighters) do Enc.keep(f, r:send(f)) end
 end
+-- What a player was last sent (R67): cut texts, oldest first, at most KEEP of them, and the newest in full.
+-- shortcut: kept in memory on the player object, so a logout or a restart forgets it; upgrade with Q17.
+local KEEP = 10
+function Enc.keep(f, sent, full)
+  if not (sent and objectp(f) and f.is_player) then return end
+  local k = f.kept_reports or { list = {} }
+  k.list[#k.list + 1], k.full = sent, full
+  if #k.list > KEEP then table.remove(k.list, 1) end
+  f.kept_reports = k
+end
+-- The kept reports of f: { list = {cut texts, oldest first}, full = the newest in full }, or nil.
+function Enc.kept(f) return objectp(f) and f.kept_reports or nil end
 -- Nobody is named: the others hear one short line each time (no timers, no countdown).
 function Enc:on_absent(f) self:tell_others(f, "A fighter has gone quiet.\n") end
 function Enc:on_back(f) self:tell_others(f, "A fighter is back.\n") end
@@ -156,6 +171,7 @@ function Enc:add(f)
     end
   end
   self.fighters[#self.fighters + 1] = f
+  if objectp(f) then f.kept_reports = nil end -- the next fight starts a fresh set (R67)
   -- acts from the next round (S15). One added while a round resolves is next round's anyway.
   if self.running and not self.resolving then self.fresh[f] = true end
   try(self, "on_join", f)
@@ -176,6 +192,31 @@ end
 function Enc:choose(f, action)
   if not self:has(f) then return false end
   self.pending[f] = action
+  return true
+end
+
+-- Hooks of a choice (R68). The game may refuse with false and a reason, and may word the answer.
+function Enc:check_choice(f, action) return true end
+function Enc:choice_line(f, action)
+  return type(action) == "string" and ("You will " .. escape(action) .. " this round.\n") or "Your choice is set.\n"
+end
+
+-- What a player's command calls: checks, stores and says one line (R68). A refusal says why and the
+-- earlier choice stays. A choice of false (no action, R90) is stored like any other. Answers true or false.
+function Enc:answer_choice(f, action)
+  if not self:has(f) then return false end
+  local ok, why = try(self, "check_choice", f, action)
+  if not self:has(f) then return false end -- the hook raised: the fight ended, and said so
+  if ok ~= true then
+    say(f, type(why) == "string" and why or "You cannot do that now.\n")
+    return false
+  end
+  local line = try(self, "choice_line", f, action)
+  if not self:has(f) then return false end
+  if type(line) ~= "string" then line = Enc.choice_line(self, f, action) end
+  if self.pending[f] ~= nil then line = "You change your choice. " .. line end
+  self.pending[f] = action
+  say(f, line)
   return true
 end
 
@@ -225,6 +266,22 @@ function Enc:arm()
   if self.timer then remove_call_out(self.timer) end
   self.secs = math.max(1, self:round_len(self.speed)) -- kept for the report's word budget: no second call of the hooks
   self.timer = call_out(self, "resolve", self.secs)
+  self.ends = time() + self.secs -- time() is whole seconds, so time_left is right to about one second
+end
+
+-- Whole seconds left in this round (never under 0), or nil when no round is running (R69).
+-- Only a player's request reads it: nothing the fight sends carries it (R65).
+function Enc:time_left()
+  if not self.running or not self.ends then return nil end
+  return math.max(0, self.ends - time())
+end
+
+-- The one sentence of /left: coarse on purpose, and the only place time appears (R69).
+function Enc:left_line()
+  local n = self:time_left()
+  if not n then return "No round is running.\n" end
+  if n <= 1 then return "The round ends very soon.\n" end
+  return "About " .. n .. " seconds are left in this round.\n"
 end
 function Enc:schedule() try(self, "arm") end
 

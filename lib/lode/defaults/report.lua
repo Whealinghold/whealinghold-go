@@ -5,5 +5,5 @@ return {
   words_per_second = 3,  -- the budget grows this many words for each second of the round (R65)
   floor_words = 12,      -- no report has a smaller budget; the report-length setting never scales it
   scale = { short = 0.5, normal = 1, long = 2 }, -- what the player's report_length multiplies the rate by
-  hint = "",             -- words after "N more events." (for example "Say report."); off until that command exists
+  hint = "Type /report.", -- words after "N more events." that name the command for the full text; "" turns it off
 }

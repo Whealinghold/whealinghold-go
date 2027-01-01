@@ -267,3 +267,41 @@ func TestPaceCommand(t *testing.T) { // R101, S88
 	w.take(2)
 	say("/pace off", "Pace cleared.\nIt takes effect from the next round.\n")
 }
+
+func TestChooseCommand(t *testing.T) { // R22, R68: /choose in and out of a fight
+	w := ldWorld(t, "")
+	w.register(1, "alice", "alice")
+	w.take(1)
+	say := func(line, want string) {
+		t.Helper()
+		w.line(1, line)
+		got := regexp.MustCompile(`\* tick \d+\n`).ReplaceAllString(w.take(1), "")
+		if got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+	say("/choose", "Use /choose <action>.\n")
+	say("/choose shoot", "You are not in a fight.\n")
+	w.fight("plain", 1)
+	say("/choose shoot", "You will shoot this round.\n")
+	say("/choose hide", "You change your choice. You will hide this round.\n")
+}
+
+func TestLeftCommand(t *testing.T) { // R69: /left says it in one sentence, only when asked
+	w := ldWorld(t, "")
+	w.register(1, "alice", "alice")
+	w.take(1)
+	ticks := regexp.MustCompile(`\* tick \d+\n`)
+	say := func(line, want string) {
+		t.Helper()
+		w.line(1, line)
+		if got := ticks.ReplaceAllString(w.take(1), ""); got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+	say("/left", "You are not in a fight.\n")
+	w.fight("plain", 1)
+	say("/left", "About 6 seconds are left in this round.\n")
+	w.advance(4 * time.Second)
+	say("/left", "About 2 seconds are left in this round.\n")
+}

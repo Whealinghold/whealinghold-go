@@ -167,11 +167,11 @@ func (l *ReportLaw) build(r *rand.Rand, kind int, target int) []repEv {
 		last := 0
 		if kind == 2 {
 			want++
-			last = 4 + r.Intn(4)
+			last = 3 + r.Intn(3) // at most 5 words: an event must fit beside the hint
 			want -= last
 		}
 		for want > 0 {
-			w := min(want, 1+r.Intn(7))
+			w := min(want, 1+r.Intn(5))
 			lens, want = append(lens, w), want-w
 		}
 		if kind == 2 {
@@ -180,18 +180,18 @@ func (l *ReportLaw) build(r *rand.Rand, kind int, target int) []repEv {
 	case 5:
 	case 6: // the listener's event takes the whole budget of a short report
 		for range 2 + r.Intn(5) {
-			lens = append(lens, 7)
+			lens = append(lens, 5)
 		}
 	default:
 		for range n {
-			lens = append(lens, 1+r.Intn(7))
+			lens = append(lens, 1+r.Intn(5))
 		}
 	}
 	evs := make([]repEv, len(lens))
 	for i, n := range lens {
 		e := repEv{Prio: 1 + r.Intn(9), Group: repGroups[r.Intn(len(repGroups))], Row: r.Intn(3), Near: r.Intn(3)}
 		if r.Intn(4) == 0 { // a number with a maximum: the screen and the reader get different words
-			v, rd := 1+r.Intn(5), 1+r.Intn(7)
+			v, rd := 1+r.Intn(5), 1+r.Intn(5)
 			e.vis, e.rd = repWords(i, 0, v), repWords(i, 10, rd)
 			e.Fmt = "{visual}" + strings.Join(e.vis, " ") + "{/visual}{reader}" + strings.Join(e.rd, " ") + "{/reader}"
 		} else {
@@ -227,6 +227,9 @@ func (l *ReportLaw) build(r *rand.Rand, kind int, target int) []repEv {
 	}
 	return evs
 }
+
+// The shipped hint in the tail of a cut report (lode/defaults/report.lua), so its words count (R65, R66).
+var hintWords = []string{"Type", "/report."}
 
 type repItem struct {
 	ev   *repEv
@@ -349,7 +352,7 @@ func (l *ReportLaw) verify(req repReq, budget int, got, body string) {
 			}
 			return pos[x] < pos[y]
 		})
-		left := budget - 5
+		left := budget - 5 - len(hintWords) // the tail carries the shipped hint
 		for _, it := range rank {
 			if it.w > left {
 				break
@@ -388,6 +391,7 @@ func (l *ReportLaw) verify(req repReq, budget int, got, body string) {
 				noun = "event."
 			}
 			want = append(want, strconv.Itoa(cut), "more", noun)
+			want = append(want, hintWords...)
 		}
 	}
 	if fields := strings.Fields(got); !slices.Equal(fields, want) {
@@ -480,8 +484,10 @@ func (l *ReportLaw) verify(req repReq, budget int, got, body string) {
 func TestReportLaw(t *testing.T) {
 	st := &arStats{n: map[string]int{}}
 	run := func() { lexlegis.Run(t, func() *ReportLaw { return &ReportLaw{t: t, st: st} }) }
+	// "singular-tail" is not asked for: with the shipped hint a lone event left out cannot happen (the
+	// kept ones leave under 6 words, an event is at most 5), so TestReportOrderAndCut covers it with no hint.
 	arNeedMin(t, st, "ReportLaw", run, 10, nil,
-		"empty", "cut/none", "cut/some", "cut/all-others", "listener-only", "singular-tail", "plural-tail",
+		"empty", "cut/none", "cut/some", "cut/all-others", "listener-only", "plural-tail",
 		"exact-budget", "reader", "screen", "width-none", "width-narrow", "width-wide", "width-20",
 		"scale-short", "scale-normal", "scale-long", "floor-binds", "rate-binds", "tie-order")
 }

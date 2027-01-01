@@ -1,6 +1,7 @@
 package luart
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -22,9 +23,10 @@ function TRY(fn, ...) local ok, e = pcall(fn, ...) return ok and "ok" or tostrin
 func repHost(t *testing.T, cfg string) *timeHost {
 	t.Helper()
 	files := map[string]string{"areas/t/rfighter.lua": repFighter, "areas/t/enc.lua": encClass}
-	if cfg != "" {
-		files["game/config/report.lua"] = cfg
+	if cfg == "" {
+		cfg = `return { hint = "" }` // the kit tests below count words with no hint in the tail
 	}
+	files["game/config/report.lua"] = cfg
 	h := newTime(t, files, nil, nil)
 	h.ev(repPre + " return 1")
 	return h
@@ -208,7 +210,7 @@ return E`
 	// the round length is the one that just ended: a fight that quickens at its end reports with the old one
 	h.ev(`E.say = false E.many = true a.melee = true return 1`)
 	h.secs(6)
-	h.want(`return E.speed .. ":" .. a.got[3]`, "fast:Round 3.\na goes up now. a goes up now. a goes up now. 3 more events.\n")
+	h.want(`return E.speed .. ":" .. a.got[3]`, "fast:Round 3.\na goes up now. a goes up now. 4 more events. Type /report.\n")
 	// events are cleared each round, and nothing stays for the next fight
 	h.ev(`E.many = false return 1`)
 	h.secs(2)
@@ -262,7 +264,7 @@ func TestEncounterPresenceDuringCutReport(t *testing.T) { // S91: a full, cut re
 	// the presence line is its own message, is not counted in the budget, and is never part of the cut
 	h.want(`return #a.got`, "2")
 	h.want(`return a.got[1]`, "A fighter has gone quiet.\n")
-	h.want(`return a.got[2]`, "Round 1.\nEv1 w w w. Ev2 w w w. Ev3 w w w. 3 more events.\n")
+	h.want(`return a.got[2]`, "Round 1.\nEv1 w w w. Ev2 w w w. 4 more events. Type /report.\n")
 }
 
 func TestEncounterPresenceLinesWrap(t *testing.T) { // R71: a notice line fits a narrow window, as a report does
@@ -309,7 +311,7 @@ func TestEncounterReportTakesRoundAndLengthAtSend(t *testing.T) { // an event fi
 	  E.rep.round, E.rep.secs = 9, 100 -- as if filed in the round before, with its length
 	  return 1`)
 	h.secs(6)
-	h.want(`return a.got[1]`, "Round 1.\nEv1 w w w. Ev2 w w w. Ev3 w w w. 3 more events.\n")
+	h.want(`return a.got[1]`, "Round 1.\nEv1 w w w. Ev2 w w w. 4 more events. Type /report.\n")
 }
 
 func TestEncounterReportClearedOnStart(t *testing.T) { // an event from before the fight is not in its first report
@@ -318,4 +320,129 @@ func TestEncounterReportClearedOnStart(t *testing.T) { // an event from before t
 	  E:event{ fmt = "Stale news." } E:start() return 1`)
 	h.secs(6)
 	h.want(`return a.got[1]`, "Round 1. No actions.\n")
+}
+
+const repTalkClass = `local E = inherit("lode/std/encounter")
+function E:act(f, a)
+  if self.many then for i = 1, 6 do self:event{ fmt = "Ev" .. i .. " w w w." } end
+  else self:event{ fmt = "Hit " .. (self.round + 1) .. "." } end
+end
+return E`
+
+// A player's kept reports, /last and /report (R66, R67, S56), on the real master.
+func TestLastAndReportCommands(t *testing.T) {
+	w := newWorld(t, "", map[string]string{"areas/t/talk.lua": repTalkClass})
+	w.register(1, "alice", "alice")
+	w.register(2, "bobby", "bobby")
+	w.take(1)
+	ticks := regexp.MustCompile(`\* tick \d+\n`)
+	say := func(line, want string) {
+		t.Helper()
+		w.line(1, line)
+		if got := ticks.ReplaceAllString(w.take(1), ""); got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+	round := func(n int) {
+		t.Helper()
+		for range n {
+			w.beat(6)
+		}
+		w.take(1)
+	}
+	say("/last", "You have no fight reports.\n")
+	say("/report", "You have no fight report.\n")
+	w.fight("talk", 1)
+	round(3)
+	say("/last", "Round 3.\nHit 3.\n")
+	say("/report", "Round 3.\nHit 3.\n")
+	say("/last 3", "Round 1. No actions.\nRound 2.\nHit 2.\nRound 3.\nHit 3.\n") // oldest first
+	say("/last 2", "Round 2.\nHit 2.\nRound 3.\nHit 3.\n")
+	for _, bad := range []string{"0", "-1", "x", "1.5", "2 3"} {
+		say("/last "+bad, "Use /last or /last <number from 1 to 10>.\n")
+	}
+	round(9) // 12 reports in all; 10 are kept
+	w.line(1, "/last 50")
+	got := ticks.ReplaceAllString(w.take(1), "")
+	if n := strings.Count(got, "Round "); n != 10 || !strings.HasPrefix(got, "Round 3.\n") || !strings.HasSuffix(got, "Round 12.\nHit 12.\n") {
+		t.Errorf("/last 50 gave %d reports: %q", n, got)
+	}
+	// a cut report: /last says it as it was sent, /report has every event
+	w.ev(`E.many = true return 1`)
+	round(1)
+	say("/last", "Round 13.\nEv1 w w w. Ev2 w w w. 4 more events. Type /report.\n")
+	say("/report", "Round 13.\nEv1 w w w. Ev2 w w w. Ev3 w w w. Ev4 w w w. Ev5 w w w. Ev6 w w w.\n")
+	// the reports stay when the fight ends, and go when the player's next fight begins
+	w.ev(`E:finish("over") return 1`)
+	w.take(1)
+	say("/last", "Round 13.\nEv1 w w w. Ev2 w w w. 4 more events. Type /report.\n")
+	w.fight("talk", 1)
+	say("/last", "You have no fight reports.\n")
+	say("/report", "You have no fight report.\n")
+	// another player's reports are not yours
+	w.ev(`E:add(M.players[2]) E.many = nil return 1`)
+	round(1)
+	w.take(2)
+	w.line(2, "/last")
+	if got := ticks.ReplaceAllString(w.take(2), ""); got != "Round 1. No actions.\n" {
+		t.Errorf("bobby /last: %q", got)
+	}
+}
+
+func TestReportFullText(t *testing.T) { // R66: no budget cut, and no hint when nothing was cut
+	h := repHost(t, `return { hint = "Type /report." }`)
+	h.repWant(`local r = RP() for i = 1, 6 do r:add{ fmt = W(4, "e" .. i) } end
+	  local t, c = r:text(nil, {}) local f, d = r:text(nil, { full = true })
+	  return c .. "|" .. t:match("%d+ more.*$") .. "|" .. d .. "|" .. select(2, f:gsub("e%d", ""))`,
+		"4|4 more events. Type /report.|0|6")
+	// only the events past the cap of 200 are left out of a full text, and it does not point at itself
+	h.repWant(`local r = RP() for i = 1, 203 do r:add{ fmt = "Go." } end
+	  local f, d = r:text(nil, { full = true }) return d .. "|" .. f:match("%d+ more.*$")`, "3|3 more events.")
+}
+
+// The reader test kit (lode/util/fight_test_kit.lua, doc/lib/report.md "Reader test"): S61, R72, R71.
+func TestReaderKit(t *testing.T) {
+	h := newTime(t, map[string]string{"game/config/report.lua": `return { hint = "" }`}, nil, nil)
+	pre := `Kit = load_object("lode/util/fight_test_kit")
+	function GO(o) o.rounds = o.rounds or 2 return Kit.run(o) end
+	`
+	// a fight that uses the builder passes, and its messages are the builder's
+	h.want(pre+`local r = GO{ fight = "lode/examples/fights/duel", script = { [1] = { "shoot", "hide" }, [2] = { "wait" } },
+	  width = 40 }
+	  return tostring(r.ok) .. "|" .. r.text .. "|" .. #r.log .. "|" .. r.log[1].text`,
+		"true||6|Round 1.\nFighter 1 shoot.\nFighter 2 hide.\n")
+	// a fight that prints its own text fails, and says which message broke which rule, in which round
+	h.want(pre+`local r = GO{ fight = "lode/examples/fights/own_text" }
+	  return tostring(r.ok) .. "|" .. r.problems[1].round .. "|" .. r.problems[1].fighter .. "|" .. r.problems[1].rule
+	  .. "|" .. r.text:match('^[^\n]*')`,
+		`false|1|Fighter 1|R63|round 1, Fighter 1, R63: "You hit.": R63: sent outside the report builder, so not one ordered, budgeted message. Use self:event{...}`)
+	// the kit puts back what it swapped, and a fighter is gone after the run
+	h.want(`return tostring(Report) .. tostring(get_option ~= nil)`, "niltrue")
+}
+
+func TestReaderKitRules(t *testing.T) { // the checks on text the kit can see: R12, R65, R69, R71
+	cls := `local Enc = inherit("lode/std/encounter")
+local G = setmetatable({}, { __index = Enc })
+function G:act(f, a)
+  if a == "timer" then f:tell("The door closes in 3 seconds.") end
+  if a == "long" then f:tell("Round 1.\n" .. string.rep("word ", 40)) end
+  if a == "visual" then f:tell("{visual}+--+{/visual}") end
+  if a == "wide" then f:tell("one two three four five six seven") end
+  if a == "notice" then self:tell_all("A fighter is back.\n") end
+end
+return G`
+	h := newTime(t, map[string]string{"game/config/report.lua": `return { hint = "" }`, "areas/t/g.lua": cls}, nil, nil)
+	pre := `Kit = load_object("lode/util/fight_test_kit")
+	function RULES(a, width)
+	  local r = Kit.run{ fight = "areas/t/g", fighters = 1, rounds = 1, script = { [1] = { a } }, width = width }
+	  local out = {}
+	  for _, p in ipairs(r.problems) do out[#out + 1] = p.rule end
+	  return table.concat(out, ",")
+	end
+	`
+	h.want(pre+`return RULES("timer")`, "R63,R69")
+	h.want(pre+`return RULES("long")`, "R63,R65")
+	h.want(pre+`return RULES("visual")`, "R63,R12")
+	h.want(pre+`return RULES("wide", 12)`, "R63,R71")
+	h.want(pre+`return RULES("notice", 40)`, "") // the clock's own notice is trusted text
 }

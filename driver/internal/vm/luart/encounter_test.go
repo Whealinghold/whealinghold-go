@@ -554,8 +554,8 @@ func TestEncounterFinishUnstarted(t *testing.T) { // R98: a fight that never sta
 	}
 	// Ended, then filled again: the fighters go too. A running fight is told once, as before.
 	h.ev(`G = clone_object("areas/t/plain") c = clone_object("areas/t/fighter") c.id = "c" G:add(c) G:start()
-	  function G:on_end(r) self.ends = (self.ends or 0) + 1 end G:finish("x") G:add(c) G:finish("x") return 1`)
-	h.want("return G.ends .. #G.fighters .. tostring(find_object('lode/daemons/encounters'):of(c))", "10nil")
+	  function G:on_end(r) self.told = (self.told or 0) + 1 end G:finish("x") G:add(c) G:finish("x") return 1`)
+	h.want("return G.told .. #G.fighters .. tostring(find_object('lode/daemons/encounters'):of(c))", "10nil")
 }
 
 func TestEncounterBrokenRound(t *testing.T) { // R99: a round that breaks ends the fight, frees the fighters, and leaves no timer
@@ -742,4 +742,64 @@ func TestEncounterMetrics(t *testing.T) { // hook errors, ends, rounds, presence
 	if got := h.m["encounter_rounds/"]; got == 0 {
 		t.Errorf("encounter_rounds not observed")
 	}
+}
+
+func TestChooseAnswers(t *testing.T) { // S57, R22, R68: one line each, and a refusal keeps the earlier choice
+	h := encHost(t)
+	h.encNew("E", "slow", "a", "b")
+	h.ev(`function E:check_choice(f, a) if a == "fly" then return false, "You cannot fly.\n" end return a ~= "" end return 1`)
+	h.want(`return tostring(E:answer_choice(a, "shoot")) .. a.heard`, "trueYou will shoot this round.\n")
+	h.ev(`a.heard = "" return 1`)
+	h.want(`return tostring(E:answer_choice(a, "hide")) .. a.heard`, "trueYou change your choice. You will hide this round.\n")
+	h.ev(`a.heard = "" return 1`)
+	h.want(`return tostring(E:answer_choice(a, "fly")) .. a.heard`, "falseYou cannot fly.\n") // says why
+	h.ev(`a.heard = "" return 1`)
+	h.want(`return tostring(E:answer_choice(a, "")) .. a.heard`, "falseYou cannot do that now.\n") // no reason given
+	h.want("return E.pending[a]", "hide")                                                          // the earlier choice stands
+	h.want(`return tostring(E:answer_choice(b, false)) .. b.heard .. tostring(E.pending[b])`, "trueYour choice is set.\nfalse")
+	h.ev(`E.pending[b] = "wait" return 1`)                                                    // the test's act cannot join a boolean
+	h.want(`return tostring(E:answer_choice(clone_object("areas/t/fighter"), "x"))`, "false") // not in the fight: no line
+	h.ev(`b.heard = "" return 1`)
+	h.want(`E:answer_choice(b, "{red}x") local s = b.heard E.pending[b] = "wait" return s`, "You change your choice. You will "+"{{red}x this round.\n") // player text is escaped
+	h.ev(`a.heard = "" function E:choice_line(f, x) return "Noted.\n" end return 1`)
+	h.want(`return tostring(E:answer_choice(a, "run")) .. a.heard`, "trueYou change your choice. Noted.\n")
+	h.secs(6)
+	h.want("return table.concat(E.log, ',')", "a:run,b:wait")
+	h.ev(`function E:check_choice() error("check broke") end return 1`)
+	h.want(`return tostring(E:answer_choice(a, "x")) .. tostring(E.running)`, "falsefalse") // a raised hook ends the fight (R99)
+}
+
+func TestKeptReports(t *testing.T) { // R67: the last 10 texts of a player, and nothing for a fighter that is not one
+	h := encHost(t)
+	h.encNew("E", "slow", "a", "b")
+	h.want(`local K = load_object("lode/std/encounter")
+	  a.is_player = true for i = 1, 12 do K.keep(a, "r" .. i, "f" .. i) end
+	  local k = K.kept(a) return #k.list .. k.list[1] .. k.full`, "10r3f12")
+	h.want(`local K = load_object("lode/std/encounter") local c = clone_object("areas/t/fighter") c.is_player = false
+	  K.keep(c, "x", "x") return tostring(K.kept(c))`, "nil")
+}
+
+func TestTimeLeft(t *testing.T) { // S58, R69: time is told on request, in one coarse sentence, and nowhere else
+	h := encHost(t)
+	h.want(`E = clone_object("areas/t/enc") return tostring(E:time_left())`, "nil") // not running
+	h.want(`return E:left_line()`, "No round is running.\n")
+	h.encNew("E", "slow", "a", "b") // a 6 second round
+	h.want(`return E:time_left()`, "6")
+	h.want(`return E:left_line()`, "About 6 seconds are left in this round.\n")
+	h.secs(2)
+	h.want(`return E:time_left()`, "4")
+	h.want(`return E:left_line()`, "About 4 seconds are left in this round.\n")
+	h.secs(3)
+	h.want(`return E:left_line()`, "The round ends very soon.\n")
+	h.secs(1) // the round ended and the next one is armed
+	h.want(`return E:time_left()`, "6")
+	h.want(`return E.rep == nil and "" or E.rep`, "")
+	// Nothing the fight sent has a countdown, and the shipped check would flag one.
+	h.want(`local R = load_object("lode/util/report") local bad = {}
+	  for _, s in ipairs({ a.rep, b.rep }) do
+	    if s:find("left in this round", 1, true) or #R.check(s, 6) > 0 then bad[#bad + 1] = s end
+	  end
+	  return #bad .. ":" .. #R.check("Round 1.\nAbout 4 seconds are left in this round.", 6)`, "0:1")
+	h.ev(`E:finish("x") return 1`)
+	h.want(`return tostring(E:time_left())`, "nil") // an ended fight has no round
 }

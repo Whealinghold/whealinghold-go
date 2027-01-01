@@ -411,18 +411,27 @@ report something a listener can take in and act on.
   `report` command gives the full detail of the latest round. The words
   "Say report." are sent only when the game turns them on, because the
   command is not built yet (U3). **[assumption]**
+  **Built:** the commands are `/report` and `/last` (Q18), and the shipped
+  tail says "Type /report." (`lode/defaults/report.lua`).
 - R67. A player can hear reports again. `last` repeats the latest report in
   full. `last 3` repeats the latest three, oldest first, up to 10. The
   reports are kept for each player while the fight lasts and until their
   next fight begins. This does not wait for channel history (the roadmap's
   `/last`); the two may share code later. **[assumption]**
+  **Built:** `/last` repeats the reports as they were sent (cut, with the
+  hint); `/report` gives the full latest one. If the channel history later
+  wants `/last`, it takes a word of its own (Q17, Q18).
 - R68. Every choice is answered with one short line that says what will
   happen ("You will shoot Goblin 1 this round."). A player can change the
   choice until the round ends, and the answer says it changed. A choice that
   cannot be made says why, and the earlier choice stays. **[assumption]**
+  **Built:** `/choose <action>` (Q18), `Enc:answer_choice`, and the hooks
+  `check_choice` and `choice_line` (`doc/lib/encounter.md`, "Choosing").
 - R69. Output and prompts carry nothing that changes by the second: no
   countdown, no timer text. A player can ask how long is left in the round
   and gets one sentence. **[assumption]**
+  **Built:** `/left` (Q18), `Enc:time_left`, right to about a second
+  (`doc/lib/encounter.md`, "Asking how long is left").
 - R70. Players have two views of the scene. A short summary lists each group
   by rows, with counts and the nearest enemy. The full list (R5, R8) gives
   every fighter with feet and direction. A report never repeats either one.
@@ -439,6 +448,8 @@ report something a listener can take in and act on.
     and the kit checks R11, R12, R63 to R66 and the word budget.
   - A game that replaces a rule (R27) and prints its own text without the
     builder fails the reader test and is told why.
+  **Built:** `lode/util/fight_test_kit.lua` (`doc/lib/report.md`, "Reader
+  test"). R11 and R12 are checked only for text the kit sees.
 
 **Timed actions**
 
@@ -779,8 +790,9 @@ Each one needs the owner's call. They are listed in the order I would ask.
     words, and how do they sit with the lib's other commands and aliases?
     (U3, U7, U8)
     **Partly decided:** the pace is `/pace`, a slash command with no alias (R101).
-    A plain `pace` would be taken for chat. `report`, `last`, `row` and
-    `where` stay open.
+    A plain `pace` would be taken for chat. `report` and `last` are slash
+    commands too, `/report` and `/last`, for the same reason: a chat line may
+    start with either word. `row` and `where` stay open.
 19. **Spoken cues.** Should a short cue mark the start of each round, for
     listeners who want one, as a player setting? (U8)
     **Open, not built:** "Round N." already opens every report (R63).

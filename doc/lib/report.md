@@ -48,8 +48,11 @@ r:send(player)   -- one tell, wrapped to the client's width
 ```
 
 `r:text(listener, { reader = true, width = 40 })` gives the text without
-sending it. A game that sends a report in two calls lets chat slip in between
-them (R63): always use `send`.
+sending it. With `full = true` it keeps every event and cuts nothing for the
+budget, and the tail has no hint: that is what `/report` shows (R66). `send`
+answers the text it sent and the full text, so the clock can keep both
+(`encounter.md`, "Kept reports"). A game that sends a report in two calls
+lets chat slip in between them (R63): always use `send`.
 
 ## The word budget (R65)
 
@@ -64,7 +67,7 @@ them (R63): always use `send`.
 | `words_per_second` | 3 | The rate. A guess: the PRD asks for real listeners (Q16). |
 | `floor_words` | 12 | No report has a smaller budget. Never scaled. A game may raise it, not lower it under 12 (R65). |
 | `scale` | short 0.5, normal 1, long 2 | What the player's `report_length` multiplies the rate by. |
-| `hint` | `""` | Words added to the tail ("Say report."). Off until the `report` command exists. |
+| `hint` | `"Type /report."` | Words added to the tail of a cut report. They name the command for the full text. `""` turns them off. |
 
 The player's setting is the preference `report_length` (`short`, `normal` or
 `long`, default `normal`; `prefs.md`). It scales only the rate, so a report is
@@ -75,8 +78,8 @@ dropped and the `{reader}` half is kept for a reader. The header "Round N."
 and the tail "N more events." count toward the budget.
 
 An event sentence longer than `floor_words - 5` words (less the words of
-`hint`) cannot ever be shown
-whole, and `add` refuses it (S62).
+`hint`) cannot ever be shown whole, and `add` refuses it (S62). With the
+shipped hint ("Type /report.", 2 words) that is 5 words.
 
 ## Order and cuts (R64, R65, R66)
 
@@ -106,7 +109,9 @@ the text is a paragraph and is not wrapped. The notice lines of the clock
 `add` raises an error that names the rule when the sentence is not a string,
 has no words, has a newline, says a timer or a countdown ("5 seconds left",
 "in 3 seconds", "remaining"), or is too long. A countdown is refused because a
-listener cannot use one (R65, R69).
+listener cannot use one (R65, R69). The only place time appears is a
+player's own request, `/left` (`encounter.md`, "Asking how long is left").
+`Report.check` flags its two sentences too.
 
 ## Testing your game
 
@@ -115,6 +120,50 @@ text: over the budget, a first line that is not "Round N.", countdown text, a
 `{visual}` with no `{reader}`, a line wider than `width`. Call it on what your
 fighters were sent, in your own tests. The repo's tests call it on every
 report the clock sends.
+
+## Reader test
+
+`lode/util/fight_test_kit.lua` plays a scripted fight for listeners in reader
+mode and says which message broke which rule (R72, S61). Nothing is sent to a
+real player.
+
+```lua
+local Kit = load_object("lode/util/fight_test_kit")
+local r = Kit.run{ fight = "game/fights/duel", fighters = 2, rounds = 3,
+               script = { [1] = { "shoot", "hide" } }, width = 40 }
+-- r.ok, r.text (one line for each problem), r.problems, r.log, r.ended
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `fight` | A path to clone, or an encounter object. | required |
+| `fighters` | How many listeners to add. They are players to the fight, so width and reader mode are read. | 2 |
+| `rounds` | Rounds to play. The kit calls `resolve` itself: no timer runs. | 3 |
+| `script` | `script[round][n]` is the action of fighter n, as `/choose` stores it. A fighter with none takes `default_action`. | none |
+| `width`, `reader` | What the listeners' clients report (R71). | 0, `true` |
+
+Every message a fighter is sent is kept in `r.log` with its round. The report
+builder (`Report:send`) and the clock's notice lines (`encounter.md`) tell the
+kit who they are through `Report.sink` and `Enc.sink`. Both are `nil` in a
+game. A message with no such tag is the game's own text, and it breaks R63.
+
+| Rule | Found when |
+|---|---|
+| R63 | A message did not come from the builder or the clock (it is not one ordered, budgeted message), or a report does not start "Round N.". |
+| R65 | A report is over the word budget of its round. |
+| R69 | A message has a timer or a countdown. |
+| R71 | A line is wider than `width`. |
+| R12 | A `{visual}` part has no `{reader}` twin, or a line has only symbols. |
+
+R11 and R12 are checked only for the text the kit sees. It says nothing about
+what a map shows. `r.text` reads, for example: `round 1, Fighter 1, R63: "You
+hit.": R63: sent outside the report builder ...`. The fight ends with the
+reason `"test"` after the last round, so its `on_end` text is checked too.
+`lode/examples/fights/duel.lua` passes. `own_text.lua` in the same folder
+fails on purpose.
+
+Shortcut: for one run the kit swaps `get_option` and `Prefs.get`, and puts them
+back. Do not run it while real players are in a fight.
 
 ## What presence lines do
 
@@ -125,14 +174,11 @@ each.
 
 ## Not built
 
-- The `report`, `last` and `row` commands (U3, R66, R67). The report is not
-  kept yet, so "Say report." is off (`hint`).
-- The reader test of S61 (a game that prints its own fight text without the
-  builder must fail, and say which message broke which rule). It needs a
-  scripted fight an author can run and a way to capture what `act` sends.
-  `Report.check` is the part that works today.
+- The `row` command (U3, R52). `/report` and `/last` are built
+  (`encounter.md`).
 - The cue at the start of a round (Q19).
 
-The tests are `report_test.go` and `ReportLaw` (`driver/laws.md`), and the
+The tests are `report_test.go` (`TestReaderKit` for the kit) and `ReportLaw`
+(`driver/laws.md`), and the
 clock's own in `encounter_test.go`. `just mutate-encounter` also runs the
 mutants of this kit.

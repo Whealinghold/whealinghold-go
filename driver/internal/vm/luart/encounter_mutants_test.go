@@ -110,8 +110,8 @@ function Enc:finish`},
 		``},
 	{"add_not_appended", "lode/std/encounter.lua",
 		`  self.fighters[#self.fighters + 1] = f
-  -- acts`,
-		`  -- acts`},
+  if objectp`,
+		`  if objectp`},
 	{"refused_hook_unprotected", "lode/std/encounter.lua",
 		`local hooked, err = pcall(self.on_refused, self, f, other)`,
 		`local hooked, err = true, self:on_refused(f, other)`},
@@ -316,8 +316,8 @@ function Enc:finish`},
 		`if objectp(f) then n = n + 1 end`,
 		`n = n + 1`},
 	{"tell_all_objectp_gone", "lode/std/encounter.lua",
-		`if objectp(f) and f.tell then f:tell(text) end`,
-		`if f.tell then f:tell(text) end`},
+		`if objectp(f) and f.tell then say(f, text) end`,
+		`if f.tell then say(f, text) end`},
 	{"pace_floor_objectp_gone", "lode/std/encounter.lua",
 		`if objectp(f) and self:present(f) ~= false then
       local ok, p`,
@@ -432,15 +432,15 @@ function Enc:finish`},
 		`function Enc:on_join(f) self:tell_all("Joined.\n") end`},
 	// try used to return `ok and res or nil`, which turned an action of false into nil.
 	{"try_false_to_nil", "lode/std/encounter.lua",
-		`if ok then return res end -- false stays false`,
-		`if ok then return res or nil end -- false stays false`},
+		`if ok then return res, why end -- false stays false`,
+		`if ok then return res or nil, why end -- false stays false`},
 	// A fighter with no tell method hears nothing and must not make a hook raise.
 	{"tell_all_no_tellcheck", "lode/std/encounter.lua",
-		`if objectp(f) and f.tell then f:tell(text) end`,
-		`if objectp(f) then f:tell(text) end`},
+		`if objectp(f) and f.tell then say(f, text) end`,
+		`if objectp(f) then say(f, text) end`},
 	{"refused_no_tellcheck", "lode/std/encounter.lua",
-		`if objectp(f) and f.tell then f:tell("You are already in a fight.\n") end`,
-		`if objectp(f) then f:tell("You are already in a fight.\n") end`},
+		`if objectp(f) and f.tell then say(f, "You are already in a fight.\n") end`,
+		`if objectp(f) then say(f, "You are already in a fight.\n") end`},
 	// The words of the pace message go to screen-reader players: all of them are compared.
 	{"pace_text", "lode/std/encounter.lua",
 		`"Rounds now last at least "`,
@@ -646,8 +646,8 @@ function Enc:finish`},
 		`if f ~= who and objectp(f) and f.tell then`,
 		`if objectp(f) and f.tell then`},
 	{"tell_others_no_tellcheck", "lode/std/encounter.lua",
-		`if f ~= who and objectp(f) and f.tell then f:tell(text) end`,
-		`if f ~= who and objectp(f) then f:tell(text) end`},
+		`if f ~= who and objectp(f) and f.tell then say(f, text) end`,
+		`if f ~= who and objectp(f) then say(f, text) end`},
 	{"absent_text_countdown", "lode/std/encounter.lua",
 		`"A fighter has gone quiet.\n"`,
 		`"A fighter has gone quiet. Two rounds left.\n"`},
@@ -771,13 +771,33 @@ var encMetricMutants = []encMutant{
 const repTests = "^(TestReportLaw|TestReportBudget|TestReportConfig|TestReportOrderAndCut|TestReportWidthAndReader|" +
 	"TestReportFloorAndHintLimit|TestReportRefuses|TestReportEscapesArgs|TestReportCheck|TestEncounterReports|TestEncounterReportHook|" +
 	"TestEncounterReportClearedOnStart|TestEncounterPresenceOutsideReport|TestEncounterPresenceDuringCutReport|" +
-	"TestEncounterPresenceLinesWrap|TestEncounterShippedLinesAreShort)$"
+	"TestEncounterPresenceLinesWrap|TestEncounterShippedLinesAreShort|TestReaderKit|TestReaderKitRules|TestChooseAnswers|TestKeptReports|TestChooseCommand|TestTimeLeft|TestLeftCommand|" +
+	"TestLastAndReportCommands|TestReportFullText)$"
 
 // Not listed: the report that fits although events were over the cap of 200. It needs a budget of 202 words or
 // more, and the shipped rate gives that only for rounds of 68 seconds.
 const repFile = "lode/util/report.lua"
 
 var repMutants = []encMutant{
+	// choosing (R68), the kept reports (R67), the time on request (R69) and the full text (R66)
+	{"choice_check_skipped", "lode/std/encounter.lua", `  if ok ~= true then
+    say(f, type(why)`, `  if false then
+    say(f, type(why)`},
+	{"choice_change_unsaid", "lode/std/encounter.lua",
+		`if self.pending[f] ~= nil then line =`, `if false then line =`},
+	{"choice_line_unescaped", "lode/std/encounter.lua", `.. escape(action) ..`, `.. action ..`},
+	{"left_soon_missed", "lode/std/encounter.lua", `if n <= 1 then return "The round ends`, `if n <= 0 then return "The round ends`},
+	{"left_when_ended", "lode/std/encounter.lua", `if not self.running or not self.ends then return nil end`, `if not self.ends then return nil end`},
+	{"keep_any_fighter", "lode/std/encounter.lua",
+		`if not (sent and objectp(f) and f.is_player) then return end`, `if not sent then return end`},
+	{"keep_unbounded", "lode/std/encounter.lua", `if #k.list > KEEP then`, `if false then`},
+	{"keep_survives_next_fight", "lode/std/encounter.lua",
+		`  if objectp(f) then f.kept_reports = nil end`, `  if false then f.kept_reports = nil end`},
+	{"full_report_cut", repFile, `if o.full or (self.over == 0`, `if (self.over == 0`},
+	{"full_report_hint", repFile, `(hint ~= "" and not o.full) and`, `hint ~= "" and`},
+	// the reader test kit hears which tells are the builder's and the clock's (S61): without the tag, all text is "own"
+	{"kit_report_not_tagged", repFile, `  if Report.sink then Report.sink(f, "report") end`, `  if false then Report.sink(f, "report") end`},
+	{"kit_notice_not_tagged", "lode/std/encounter.lua", `if Enc.sink then Enc.sink(f, "notice") end`, `if false then Enc.sink(f, "notice") end`},
 	// a notice line (presence, end, speed, pace, refusal) is wrapped to a player's window (R71), and only a player's
 	{"notice_all_not_wrapped", "lode/std/encounter.lua",
 		"    if objectp(f) and f.tell then say(f, text) end\n  end\nend\n\nfunction Enc:tell_others",
@@ -847,7 +867,7 @@ var repMutants = []encMutant{
 	{"rep_tail_always_plural", repFile,
 		`cut == 1 and "%d more event." or "%d more events."`, `"%d more events."`},
 	{"rep_tail_dropped", repFile,
-		`    lines[#lines + 1] = hint ~= "" and (tail .. " " .. hint) or tail`, `    lines[#lines + 1] = hint`},
+		`    lines[#lines + 1] = (hint ~= "" and not o.full) and (tail .. " " .. hint) or tail`, `    lines[#lines + 1] = hint`},
 	{"rep_args_not_escaped", repFile,
 		`type(a) == "number" and a or escape(tostring(a))`, `type(a) == "number" and a or tostring(a)`},
 	{"rep_visual_kept_for_reader", repFile,
@@ -905,7 +925,7 @@ var repMutants = []encMutant{
 	{"rep_not_cleared_on_start", "lode/std/encounter.lua",
 		`self.pending, self.fresh, self.missed, self.rep = {}, {}, {}, nil`, `self.pending, self.fresh, self.missed = {}, {}, {}`},
 	{"rep_empty_round_silent", "lode/std/encounter.lua",
-		`  for _, f in ipairs(self.fighters) do r:send(f) end`, `  if self.rep then for _, f in ipairs(self.fighters) do r:send(f) end end`},
+		`  for _, f in ipairs(self.fighters) do Enc.keep(f, r:send(f)) end`, `  if self.rep then for _, f in ipairs(self.fighters) do Enc.keep(f, r:send(f)) end end`},
 	{"rep_event_secs_lost", "lode/std/encounter.lua",
 		`r.round, r.secs = n, self.secs or 0`, `r.round = n`},
 	{"rep_secs_not_kept", "lode/std/encounter.lua",
