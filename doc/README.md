@@ -45,8 +45,8 @@ doc/
     commands.md          commands by role, one file each, the ancestor class
     areas.md             `area.lua`: what an area is, its world and clock (built)
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
-    encounter.md         the encounter clock: the saved pace, /pace and link dead (built)
-    report.md            round reports: the word budget, order, cuts, wrapping and the reader kit (built)
+    encounter.md         the encounter clock: the saved pace, /pace, /last, /report and link dead (built)
+    report.md            round reports: the word budget, order, cuts, wrapping, the reader kit and the reader test (built)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)
@@ -71,6 +71,8 @@ doc/
     0017-pulses-and-item-heartbeats.md  regen ticks, item heartbeats, gear contributions (proposed)
     0018-reputation.md          reputation measures, places and titles as a lib daemon (proposed)
     0019-religion.md            pantheons, gods, favor, rites and clergy ranks as a lib daemon (proposed)
+    0020-event-pipeline.md      open event kinds, stages and named author hooks (proposed)
+    0021-equipment-grades.md    eleven named item grades by level band (proposed)
 ```
 
 ## Rules
