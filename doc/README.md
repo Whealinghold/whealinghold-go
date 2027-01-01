@@ -73,6 +73,7 @@ doc/
     0019-religion.md            pantheons, gods, favor, rites and clergy ranks as a lib daemon (proposed)
     0020-event-pipeline.md      open event kinds, stages and named author hooks (proposed)
     0021-equipment-grades.md    eleven named item grades by level band (proposed)
+    0022-item-condition.md      item condition by events, broken items and repair skills (proposed)
 ```
 
 ## Rules
