@@ -110,6 +110,7 @@ doc/
     0053-communication.md       say, whisper, tell, channels, voices, ignore (proposed)
     0054-unknown-input.md       a typo reply for a line no command takes (proposed)
     0055-giving-and-receiving.md  give to NPCs and players, wants, origin, offers (proposed)
+    0056-virtual-room-servers.md  wilderness rooms from a grid and symbols (proposed)
 ```
 
 ## Rules
