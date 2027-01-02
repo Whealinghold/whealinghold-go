@@ -1,6 +1,10 @@
-# ADR 0028: Gear effects
+# ADR 0028: Gear effects and timed statuses
 
 Status: proposed. Nothing is built. Owner: Andy.
+
+Revised to add timed statuses: effects that a player or an NPC gains for a
+while and loses by themselves. They reuse the source, grant and hook
+machinery of gear, so one rule covers both.
 
 ## Context
 
@@ -11,6 +15,10 @@ Gear must do things to the person who wears it. The owner named two cases:
 - **Passively.** A pair of boots that let the wearer fly, a cloak that hides
   them, a chip that lets them jack in. The effect is simply true while the
   item is worn.
+- **For a while.** A potion that speeds the drinker for ten minutes, a poison
+  that hurts each pulse until it wears off, a hack that blinds a drone. The
+  target can be a player or an NPC, and nothing is worn. The first draft had
+  no answer and said so ("Effects that expire", under "Not decided").
 
 The event pipeline (ADR 0020) has only **global** hooks: a file under
 `game/hooks/<kind>/` runs for every event of that kind. The design review
@@ -42,27 +50,39 @@ same mechanism.
 ### Sources: what counts as a worn thing
 
 `Gear.sources(who)` answers the list of things that are **active** on a
-living. It is computed from what the living wears, **on demand**, and never
-stored. So it is always true, and nothing needs undoing.
+living. The name is historical: a source is anything that carries `grants`
+and `hooks`, gear or not. The list is computed **on demand** from what the
+living wears and from the statuses on it, and is never stored. So it is
+always true, and nothing needs undoing.
 
 A source is, in this order:
 
-1. each **worn** item, in slot order and then by item id;
-2. each **fitted thing** in a socket of a worn item, after its carrier
+1. the living's **natural** sources, if its species or class defines any (a
+   natural ability), first of all;
+2. each **timed status** on the living, oldest first and then by id (see
+   "Timed statuses");
+3. each **worn** item, in slot order and then by item id;
+4. each **fitted thing** in a socket of a worn item, after its carrier
    (ADR 0026);
-3. each **active set bonus**, after the items, in set id order (ADR 0026);
-4. the living's **own** sources, if its species or class defines any (a
-   natural ability), first of all.
+5. each **active set bonus**, after the items, in set id order (ADR 0026).
 
 An item is a source only when it is **worn in a worn slot or held in a hand
-slot**. A pack item is not. A **broken** item is not (ADR 0022), and neither
-is anything fitted into it. A **stack** is never one (ADR 0023). The result
-is memoized for the length of one event or tick, so a hundred lookups cost one.
+slot**. A pack item is not. A status is a source until its end time. The
+result is memoized for the length of one event or tick, so a hundred lookups
+cost one.
+
+**Other systems exclude sources. This ADR names none of them.**
+`Gear.exclude(id, fn)` registers a predicate, once, at load. A source for
+which any predicate answers true is skipped, and so is everything fitted into
+it. ADR 0022 registers "is broken" and ADR 0023 registers "is a stack". With
+neither built, nothing is excluded, and this ADR needs neither. The
+dependency runs one way: they call `Gear`, and `Gear` never reads a
+`durability` or a `stack` field.
 
 ### Three ways a source acts
 
-An item, a fitted thing, a set bonus or a species entry may set three fields.
-All three are data. Lode reads no others.
+An item, a fitted thing, a set bonus, a status or a species entry may set
+three fields. All three are data. Lode reads no others.
 
     grants = { flying = true, haste = 2 }
     hooks  = { "living_damage.ember_ward", "gear_tick.small_regen" }
@@ -172,11 +192,114 @@ A tick hook is a carried hook on the kind `gear_tick`:
   `gear_round`, runs the same way once for each round. The hook names the
   kind it wants. `gear_tick` does not run a second time inside a round.
 
+### Timed statuses
+
+A **status** is a source that a living gains for a while and loses by itself.
+It works the same on a player and on an NPC, because both are livings. A
+status is **data**, one file, `game/status/<id>.lua`, in the style of
+`room { }` (ADR 0007). The example is a sample, not a default:
+
+    -- game/status/overheated.lua
+    return status {
+      name     = "overheated",
+      duration = 120,                        -- seconds
+      grants   = { slowed = true },
+      hooks    = { "gear_tick.heat_damage" },
+      tags     = { "heat" },
+      stacking = "refresh",
+    }
+
+The id is the file name, as for a recipe. A file that returns `false` removes
+a shipped status. Fields:
+
+- `name` is the word a player reads. `duration` is a whole number of seconds,
+  1 or more, at most `status.max_duration` (default 86400).
+- `grants` and `hooks` are exactly the fields above, with the same limits.
+  A tick hook works as for gear, and the subscription rule below holds.
+- `tags` are opaque words (ADR 0027). A cure or a dispel names tags.
+- `stacking` is `refresh` (default: a new application restarts the time),
+  `extend` (adds the duration, up to the maximum), `stack` (adds one stack,
+  up to `max_stacks`, and restarts the time) or `ignore` (keeps the old one).
+  A grant with a number counts once for each stack in `Effects.value`. A
+  `true` grant does not grow.
+- `max_stacks` is a whole number from 1 to 99, default 1. `dispellable` and
+  `hidden` are flags, default true and false.
+
+Calls:
+
+- `Status.apply(who, id, opts)` with `opts.duration`, `opts.by` (a name, for
+  the log) and `opts.reason`. It answers `true`, or `false` and a sentence.
+- `Status.remove(who, id, reason)`, `Status.dispel(who, { tags = { ... },
+  max = n })` and `Status.clear(who, reason)`. A dispel skips a status that is
+  not `dispellable`.
+- `Status.has(who, id)`, `Status.list(who)` and `Status.left(who, id)`.
+- `Effects.has` and `Effects.value` count the grants of every status with no
+  other change. A game reads them as it reads gear.
+
+**Time is computed, and the timer only tidies up.** A status stores `ends`, a
+wall-clock second. It is active while `ends` is in the future, and
+`Gear.sources` skips any status past it. A timer that runs late is never
+wrong: it only delays the spoken line. One daemon, `lode/daemons/status.lua`,
+keeps a min-heap ordered by `ends` and **one** self-arming `call_out` for the
+earliest entry. There is no timer for each living, because `call_out` allows
+256 pending calls on one object. A fire takes at most `status.batch` due
+entries (default 50) and re-arms for the rest. An entry whose living is
+destroyed is dropped at that moment, because `destruct` calls no `_leave`. An
+entry whose `ends` has moved (a refresh) is stale and skipped.
+
+**Statuses are events** (ADR 0020), so an author changes them with hooks and
+not with an edit of Lode:
+
+| Kind | Stages that matter |
+|---|---|
+| `status_apply` | `modify`: refuse or change it (a resistance, an immunity). `seal`: duration at most the maximum, stacks at most `max_stacks`. `apply`: one write. `after`: speak and `Gear.changed` |
+| `status_end` | `reason` is `expired`, `removed`, `dispelled` or `cleared`. A `modify` hook may cancel a `dispelled` or `removed` end. **An expiry cannot be cancelled.** `after`: speak and `Gear.changed` |
+
+Both kinds declare `subjects = { "who" }`, so a worn item can carry a hook
+that halves a poison or refuses a sleep. A status a hook added follows the
+same rules as any other.
+
+**Players keep their statuses, NPCs do not.** A player's statuses are saved in
+one reserved field of the player's own document: a list of `{ id, ends,
+stacks, by }`, at most 32. The contract and `doc/driver/persistence.md` change
+first, as for `_cond` in ADR 0022. Offline time counts, as for decay in
+ADR 0018. At login a status that has ended is dropped without a word, and one
+whose file is gone is dropped and logged once. A save happens at logout and by
+command, so a crash can lose a status gained since the last save, or bring
+back one that was removed. We accept this for effects that last minutes. An
+NPC is rebuilt at boot and is not saved, so its statuses end at a restart or
+when it is destroyed. A living has at most 32 statuses (a setting). Past
+that, an application is refused and counted.
+
+**Death, and a tick.** Lode does not decide what death does. A game calls
+`Status.clear(who, "death")`. A status with a tick hook is a tick source like
+any other: the living is subscribed to the pulse while one is active, the
+cap of ADR 0017 applies (an NPC is in the `npc` group), a tick past `ends` is
+skipped, and a missed tick is not paid back.
+
+**Speech.** A start and an end are one short sentence each, from
+`texts.status[<id>]` (`start`, `stop`, `name`), joined to the event's one
+spoken line (ADR 0020). In a fight they go to the encounter's event line, as
+the band change of ADR 0022 does. A status with no text is silent, and
+`check-game` warns. A command (its word comes from `texts`) lists the
+statuses, one line each, in the order above: "Overheated, about 2 minutes
+left." The time is in coarse words, it is given on request only and never in
+the prompt, and nothing counts down. A `hidden` status is never listed or
+spoken, and staff see it. A cure item calls `Status.dispel`.
+
+**Lint.** `Status.lint()` is registered with `Lint.register("status", fn)`.
+It reports: a `duration` that is not a whole number from 1 to the maximum; an
+unknown `stacking`; `max_stacks` above 1 with a `stacking` that cannot use it;
+a `hooks` name that does not exist or is global; a status with no `texts`
+line; a `grants` id with no effect text; and a tag that nothing dispels, as
+information only.
+
 ### When the set of active sources changes
 
-A wear, a remove, a break, a repair, a fit or an unfit can change the
-sources. The emitters of those events (ADRs 0022 and 0026) call
-`Gear.changed(who)` in their `after` stage. It emits `gear_change`, with
+A wear, a remove, a break, a repair, a fit, an unfit, or a status gained or
+ended can change the sources. The emitters of those events (ADRs 0022 and
+0026, and the status kinds above) call `Gear.changed(who)` in their `after`
+stage, if `Gear` is built. It emits `gear_change`, with
 `data = { who, gained = {...}, lost = {...} }`. The two lists are the effect
 ids that became true and that stopped. It is an `after` event: a hook may
 speak once, in one sentence, ("You rise into the air.") and may
@@ -212,35 +335,61 @@ effects they grant and the hooks they carry, in order. It is the answer to
 ## Consequences
 
 - No driver change. The work is `lode/util/gear.lua` (`Gear.sources`,
-  `Effects`), the `scope`, `as` and `every` hook fields, `subjects` and
-  `quiet` on `event_kind`, the `grants` and `hooks` item fields, the
-  `gear_tick` and `gear_change` kinds, the pulse hookup, a lint, a guide in
-  `doc/lib/` and a builder help topic.
+  `Gear.exclude`, `Effects`), `lode/util/status.lua` and
+  `lode/daemons/status.lua`, the `status { }` constructor, the `scope`, `as`
+  and `every` hook fields, `subjects` and `quiet` on `event_kind`, the
+  `grants` and `hooks` item fields, the `gear_tick`, `gear_change`,
+  `status_apply` and `status_end` kinds, the pulse hookup, one reserved field
+  of the player document, two lints, a guide in `doc/lib/` and a builder help
+  topic.
 - **ADR 0017** drops its own `contributions` and `gives` pull. Gear acts
   through this ADR. The pulse keeps its caps, lateness and strikes.
-- **ADR 0022** says a broken item is not a source. **ADR 0026** makes fitted
-  things and set bonuses sources with the same three fields.
-- A game with no `grants` and no `hooks` on any item sees no change.
-- Nothing is saved. Every effect is derived from what is worn, so a restore
-  needs no repair step, and a login recomputes it for free.
+- **ADR 0022** registers "is broken" with `Gear.exclude`, and **ADR 0023**
+  registers "is a stack". **ADR 0026** makes fitted things and set bonuses
+  sources with the same three fields.
+- **ADR 0016** no longer says that an effect with a duration is an object. It
+  is a status. **ADR 0029** gets a `status:` term.
+- A game with no `grants`, no `hooks` and no status file sees no change.
+- Gear effects are not saved. Every one is derived from what is worn, so a
+  restore needs no repair step, and a login recomputes it for free. The only
+  saved part is a player's list of statuses, and it is data with an end time,
+  not derived state.
 - Needs a lexlegis law with a model: source order across items, fitted things
   and sets; a broken item and a stack giving nothing; `Effects.has` and
   `Effects.value` after a wear, a remove, a drop, a destroy and a species
   change; a carried hook running only for its wearer and role; the order
   with global hooks; the tick with `every`, a late beat, a destroyed wearer
   and a full beat; the seal on `changes`; `gear_change` gained and lost; and
-  the limits. Checked with mutation tests through `scripts/capped`.
+  the limits. **For statuses:** apply in each stacking mode, a refused apply,
+  the seal on duration and stacks, expiry against a fake clock, a timer that
+  runs late (nothing wrong is granted meanwhile), a refresh that moves the
+  heap entry, more due entries than the batch, a dispel by tag and one that a
+  hook cancels, an expiry that a hook cannot cancel, death and destruction, the
+  limit of 32, two statuses that grant one effect, a tick hook under a status,
+  a player's save and load (ended dropped, offline time counted) and an NPC
+  that is not saved. **Each law also runs with excluders absent** (no
+  condition, no stacks). Checked with mutation tests through `scripts/capped`.
 - Metrics: `gear{event}` with a fixed `event` label: `tick`, `tick_dropped`,
-  `change` and `hook_disabled`. No effect id is a label (ADR 0027).
-- Accessibility: a tick never speaks. A change speaks once at most. Effect
-  text is one short line each on examine, in a steady order (sorted by id).
+  `change` and `hook_disabled`. `status{event}` with `apply`, `refresh`,
+  `stack`, `refused`, `end`, `dispel`, `dropped` and `capped`. No effect,
+  status or tag id is a label (ADR 0027).
+- Accessibility: a tick never speaks. A change speaks once at most. A status
+  speaks at its start and its end, one sentence each, and never counts down.
+  Effect text is one short line each on examine, in a steady order (sorted by
+  id).
 
 ## Not decided here
 
-- **Effects that expire** (a buff for ten minutes). A timed action (ADR 0016)
-  or a game event can add and remove a grant on the living itself. Lode has
-  no buff list yet.
-- **Effects that stack or conflict.** Sums are the default. A rule such as "the
+- **Statuses with no end.** A status needs a duration today. One that lasts
+  until removed would also serve as a flag (a quest stage, a mark), so it
+  waits for the question of per-character flags.
+- **Durations in rounds or turns.** A status ends by wall-clock time only. A
+  fight that wants "three rounds" or a turn-based game needs a named clock
+  (`clock = "round"`). The field is left open for it, and ADR 0016 is where the
+  clocks are defined.
+- **Groups of exclusive statuses** ("only one food effect"). Use a `modify`
+  hook on `status_apply` until the need is clear.
+- **Effects that conflict.** Sums are the default. A rule such as "the
   strongest wins" is a game hook that reads `Effects.value`.
 - **Conditions on a grant** ("only at night"). A carried hook can check the
   world, and a game can wrap `Effects.has`. Lode adds nothing.

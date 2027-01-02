@@ -47,7 +47,7 @@ One file for each recipe, `game/recipes/<id>.lua`, in the style of `room { }`
     return recipe {
       name       = "iron sword",
       makes      = "items/iron_sword",      -- an item class
-      needs      = {
+      inputs     = {
         { material = "iron", count = 3 },
         { material = "leather", count = 1 },
         { item = "items/whetstone", count = 1 },
@@ -61,7 +61,10 @@ One file for each recipe, `game/recipes/<id>.lua`, in the style of `room { }`
 
 - The id is the file name. A file that returns `false` removes a shipped
   recipe.
-- `needs` is a list of **inputs**. An input is one of:
+- `inputs` is a list of **inputs**, the things the recipe uses up. (It is not
+  called `needs`: that word means a requirement text only, ADR 0029. A recipe
+  has no such text in the first version. A game adds a requirement with a
+  `can_craft` hook.) An input is one of:
   - `material` and `count`: that material, so many units.
   - `item` and `count`: an item class (a whetstone, a finished part).
 - `makes` is one item class, or `{ material = "iron" }` for a stack of a
@@ -134,7 +137,8 @@ may call it too. The steps:
      (or `Stack.place`s a material stack) and records `made`. On failure it
      consumes the **inputs in full** and creates nothing, unless a hook set
      `data.refund`. A failed craft is a real cost, so crafting is not free.
-6. **Tool wear.** A tool or station item with `durability` takes one
+6. **Tool wear (only when ADR 0022 is built).** A tool or station item with
+   `durability` takes one
    `item_wear` event (ADR 0022) for each craft. The amount is the game's.
 
 **The seal** clamps every quality number to 0 to 100 and rounds it down to a
@@ -231,7 +235,8 @@ late, so the two lints never need each other at load.
   `Characters.register("craft/")` call. `doc/driver/persistence.md` lists the
   key before the code. Deletion is ADR 0030.
 - ADRs 0016, 0020, 0023, 0027 and 0030 must be built first, or together.
-  ADR 0022 is needed for tool wear.
+  ADR 0022 is **optional**: tool wear happens only when condition is built,
+  and condition never calls crafting.
 - A game that writes no recipe sees no change.
 - Needs a lexlegis law with a model: inputs by material and item, the
   lowest-quality-first choice, a worn item input refused, check at start and

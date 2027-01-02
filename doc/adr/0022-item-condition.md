@@ -48,6 +48,24 @@ Facts we checked:
 
 ## Decision
 
+### What this ADR needs, and what it does not
+
+**Needs:** the event pipeline of ADR 0020 (kinds, a seal, a core hook) and
+wave 0 of ADR 0027 (`label()`, tags). Nothing else must exist. Every other
+link below is a registration, or a check that is skipped when the other
+system is missing. Condition calls nothing in them by name, and a law runs
+condition with each one absent.
+
+| Other system | When it is built | When it is not |
+|---|---|---|
+| Gear (0028) | condition registers `Gear.exclude` for a broken item and calls `Gear.changed` after a change | neither call is made. Nothing else is lost |
+| Stacks (0023) | the lint refuses `stack` with `durability` | the rule does not run. Condition reads no `stack` field |
+| Crafting (0024) | a game may wear a tool with `Condition.wear` | nothing. Crafting calls condition, never the reverse |
+| Grades (0021) | the grade word is in the same item line | the line has only the band |
+| Encounter report | a band change joins the round's event line | it goes straight to the holder |
+| Skills | repair asks `who:skill_level(id)` | a category with `skill = false` needs none |
+| A kit | finer bands and categories | three neutral bands and no categories |
+
 An item may have **durability** (how much it can take) and a saved
 **condition** (how much is left). A small module, `lode/util/condition.lua`,
 owns the rules. Lode ships mechanism and neutral default words. The game
@@ -59,8 +77,9 @@ supplies the numbers and the events.
   the field in the schema.
 - **No `durability` means no condition.** The item is never damaged, never
   shows a condition word and cannot be repaired.
-- **A stack has no condition** (ADR 0023). An item with `stack` cannot set
-  `durability`, and `just check-game` refuses the pair with a plain sentence.
+- **A stack has no condition** (ADR 0023). Condition itself never reads a
+  `stack` field. When stacks are built, `just check-game` refuses an item with
+  both `stack` and `durability`, with a plain sentence.
 - A new copy starts at full condition. `condition` is a whole number from 0 to
   `durability`.
 - **Condition is per object.** Two single items with different condition never
@@ -97,9 +116,10 @@ town workshop repairs half as much as a master".
 - The result is always a whole number. Amounts are cut with `math.floor`.
 - A seal adds no reason, and the clamp is exempt from the rule that no change
   is silent (ADR 0020: a seal that tightens a value adds no reason).
-- **After the write,** the `after` stage of `item_wear`, `item_repair` and
-  `item_break` calls `Gear.changed(who)` for the holder (ADR 0028), because
-  a break or a repair can change which items are sources.
+- **After the write,** when ADR 0028 is built, the `after` stage of
+  `item_wear`, `item_repair` and `item_break` calls `Gear.changed(who)` for
+  the holder, because a break or a repair can change which items are
+  sources. With no `Gear`, the call is skipped.
 
 ### Bands, and what a player reads
 
@@ -124,8 +144,9 @@ id, each with a `from` percent. The ids are internal. A player reads the
 - A game overrides the bands in `game/config/condition.lua` with
   `Config.merge_by_id`: rename, retune, add or remove a band. The layer order
   is defaults, kits, game (ADR 0027, a dependency and not yet built).
-- **In the item line, only below the top band.** `label()` (ADR 0027) puts the
-  band name in parentheses after the name: "a Keen sword (battered)", "a
+- **In the item line, only below the top band.** Condition registers its part
+  with `Label.part("band", ...)`, and `label()` (ADR 0027) puts the band name
+  in parentheses after the name: "a Keen sword (battered)", "a
   Mythic crown (broken)". A parenthesis keeps a spoken list intact, and a
   comma would not ("a sword, battered, a shield" is three things or five?).
   An item in the top band says nothing, so most lines stay short. The word is
@@ -167,9 +188,11 @@ id, each with a `from` percent. The ids are internal. A player reads the
   condition). A game that sums gear reads `broken` and counts such an item as
   nothing. A game that wants partial loss multiplies by `fraction`. The default
   rule is that `broken` means zero.
-- **A broken item is not a gear source** (ADR 0028). It grants no effect, runs
-  no carried hook, and nothing fitted into it is active. `Gear.sources` skips
-  it, and the core hook above is the rule that ADR 0028 relies on.
+- **A broken item is not a gear source.** When ADR 0028 is built, condition
+  registers `Gear.exclude("broken", Condition.broken)` at load. The item then
+  grants no effect, runs no carried hook, and nothing fitted into it is
+  active. The rule is this ADR's. ADR 0028 knows only the registry, and reads
+  no `durability` field.
 - A broken item **can be repaired**. Nothing is destroyed, and it does not
   leave the game. A repair that lifts it above 0 makes it a source again
   (`Gear.changed`, above).
@@ -257,10 +280,11 @@ Repair is done by a character with a skill. An item says which one repairs it:
 `Condition.lint()` is registered with `Lint.register("condition", fn)`. It
 reports: a `durability` that is not a whole number from 1 to 100000; a `repair`
 category that is not configured; an item with `durability` and no `repair`;
-an item that is a stack and has `durability`; a band with no `name`; two bands
-with the same `from`; no band at `from = 0`; a `save_state` that returns a key
-beginning with `_`; and a `persist = false` item with `durability`, as
-information only (its condition will not survive a logout).
+(when stacks are built) an item that is a stack and has `durability`; a band
+with no `name`; two bands with the same `from`; no band at `from = 0`; a
+`save_state` that returns a key beginning with `_`; and a `persist = false`
+item with `durability`, as information only (its condition will not survive a
+logout).
 
 ## Consequences
 
@@ -271,10 +295,10 @@ information only (its condition will not survive a logout).
   seal and the core hook, a lint, a guide in `doc/lib/` and a builder help
   topic.
 - The contract note (`s._cond`) and `doc/driver/persistence.md` come first.
-- ADR 0020, ADR 0023, ADR 0027 (`label()` and the kit layer) and ADR 0028
-  must be built first: this needs the pipeline, seals and core hooks, stacks,
-  `label()` and `Gear.sources`. The kit layer is documented there and not
-  built.
+- Only ADR 0020 (the pipeline, seals and core hooks) and wave 0 of ADR 0027
+  (`label()`, tags) must be built first. The kit layer, stacks (0023) and gear
+  (0028) are **not** needed. Condition is one of the smallest item systems, and
+  a survival game may take it alone.
 - A game that sets no `durability` sees no change at all.
 - Renaming a shipped band id or category id later breaks games, so they are
   part of the contract (`doc/contracts/`).
@@ -283,7 +307,10 @@ information only (its condition will not survive a logout).
   change told once (through the encounter line, straight to a holder, and not
   at all with no holder), a hook that changes the amount, a hook that raises,
   an item with no `durability`, and the repair check for staff, a skilled
-  character and one with no skill method. **A law for the seal:** no hook
+  character and one with no skill method. **Decoupling:** the same law runs
+  with no `Gear`, with no stacks and with no kit, and it checks that the
+  exclusion is registered when `Gear` exists and absent when it does not.
+  **A law for the seal:** no hook
   order or content can leave condition below 0 or above `durability`, and the
   core hook cannot be removed by a game file. **Save and restore:** below
   full, full, a bad value, `durability` raised after wear (the same wear is

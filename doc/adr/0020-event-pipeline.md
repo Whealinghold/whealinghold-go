@@ -190,7 +190,7 @@ the style of `room { }` (ADR 0007):
 
 The hook's name is the kind and the file name:
 `living_damage.rain_dampens_fire`. Its fields are `stage`, `order`
-(optional), `always` (optional), `scope` (optional, see ADR 0028), `needs`
+(optional), `always` (optional), `scope` (optional, see ADR 0028), `relies_on`
 (optional, a sentence naming what the hook relies on) and `run`. `stage` must
 be one of the kind's stages a hook may use. The same checked fields and
 did-you-mean errors apply as for the other builder files.
@@ -239,7 +239,9 @@ From small to large:
    kind.
 
 If a game removes or replaces a default that other code needs, then
-`check-game` warns and names what depends on it (`needs` in the default).
+`check-game` warns and names what depends on it (`relies_on` in the default).
+The field is not called `needs`, which means only a requirement text (ADR
+0029).
 
 A name cannot clash inside one layer, because a path is unique. Kits (ADR
 0027) add one layer between Lode and the game.

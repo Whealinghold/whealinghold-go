@@ -99,6 +99,9 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **stage** | a step of the event pipeline (ADR 0020) | a band |
 | **kind** | a name for an event (ADR 0020) | a class |
 | **item level** | the number a grade band reads (ADR 0021) | recipe difficulty (that is `difficulty`) or an NPC's level |
+| **needs** | a requirement text such as `heat < high and effect:flying` (ADR 0029). The only meaning of the word | a recipe's list of inputs (`inputs`, ADR 0024), a hook's note of what it relies on (`relies_on`, ADR 0020) |
+| **grant** | a passive effect id that a source carries (ADR 0028) | a timed effect |
+| **status** | a source that a living has for a while, with an end time (ADR 0028) | a grant, or a condition |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -142,6 +145,10 @@ a listener always hears the same order:
   checks that the template keeps the order.
 - Every place that names an item uses `label()`: pick up, drop, inventory,
   examine and the messages. `short()` stays for the bare name.
+- **Each system supplies its own part.** `Label.part(slot, fn)` registers the
+  count, the grade word or the band. `label()` knows only the template and the
+  slots, and works with none registered. So condition can be built without
+  stacks or grades, and the reverse.
 
 ### Tags on items and rooms
 
@@ -209,8 +216,9 @@ the commands. So:
 - Proposed names (each ADR's Consequences says which it uses):
   `events{kind}` (ADR 0020, Lode kinds and `game`), `pulse{event}`,
   `stats{event}`, `reputation{event}`, `faith{event}`, `condition{event}`,
-  `stack{event}`, `craft{event}`, `salvage{event}`, `socket{event}`. That is
-  10 names and no more than 80 series.
+  `stack{event}`, `craft{event}`, `salvage{event}`, `socket{event}`,
+  `gear{event}` and `status{event}` (ADR 0028). That is 12 names and no more
+  than 96 series.
 - Each ADR that adds a name lists the values of its `event` label. A lint in
   `check-game` cannot count lib names, so the law test for each system does.
 
@@ -222,8 +230,8 @@ The ADRs were not written in the order they must be built. The order is:
 |------|-------|-----------|
 | 0 | This ADR's kit layer, `chardoc`, `Characters`, `label()`, tags | everything else uses them |
 | 1 | ADR 0020 (pipeline), ADR 0021 (grades) | the keystone, and the smallest useful slice |
-| 2 | ADR 0016 (timed actions), ADR 0017 (pulses), ADR 0028 (gear effects), ADR 0015 (stats) | ticks and gear |
-| 3 | ADR 0023 (stacks and materials), then ADR 0022 (condition) | items that change |
+| 2 | ADR 0016 (timed actions), ADR 0017 (pulses), ADR 0028 (gear effects and statuses), ADR 0015 (stats), ADR 0022 (condition) | ticks, statuses and gear |
+| 3 | ADR 0023 (stacks and materials) | items that come in counts |
 | 4 | ADR 0024 (crafting), then ADR 0026 (sets, then sockets) | uses 0023 and 0028 |
 | 5 | ADR 0025 (salvage) | uses 0022, 0023, 0024 and 0026 |
 | 0 | ADR 0030 (`delete_object` efun, a driver change) | `Characters.forget` needs it |
@@ -231,6 +239,12 @@ The ADRs were not written in the order they must be built. The order is:
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees
 no change.
+
+**Waves are an order of value, not of need.** Apart from wave 0 and ADR 0020,
+each ADR works with the others absent. Where one ADR can use another, the link
+is a registration (`Gear.exclude`, `Label.part`) or a check that is skipped
+when the other is missing, and the used system never calls the user. ADR 0022
+needs neither 0023 nor 0028. ADR 0024 needs 0022 only for tool wear.
 
 ## Consequences
 
@@ -246,7 +260,9 @@ no change.
   `false` removing an entry, an unknown kit, `kits = false`; `chardoc` with a
   failing read, a held flush, slices, a newer version and a non-finite value;
   `Characters.forget` over every family and a name reused; and `label()` for
-  every combination of count, grade and condition. Checked with mutation tests
+  every combination of count, grade and condition. **Every system's own law
+  also runs with each soft dependency absent** (condition with no gear and no
+  stacks, crafting with no condition, and so on). Checked with mutation tests
   through `scripts/capped`.
 - Accessibility: one item line in one order, the count first, no commas inside
   a name, and the same words in every place that names the item.

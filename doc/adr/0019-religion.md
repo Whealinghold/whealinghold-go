@@ -302,8 +302,9 @@ collision.
 - **Influence over places.** Each patron holding influence over each area,
   consecrated and defiled ground, and a saved world document. Second phase.
 - **Feast and fast days** tied to the calendar (ADR 0013).
-- **Repeated wrath.** A curse that keeps acting needs a game rule or a pulse
-  (ADR 0017). Lode fires the entry and exit events only.
+- **Repeated wrath.** A curse that keeps acting is a status with a tick hook
+  (ADR 0028), which the game applies from an `after` hook on `patron_wrath`.
+  Lode fires the entry and exit events only.
 - **An avatar's death.** The kind that a death emits waits for combat.
 - **Relations across three or more pantheons** beyond the rules above.
 - **Patrons that grant power to non-followers,** such as a shrine blessing.

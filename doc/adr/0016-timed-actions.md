@@ -90,8 +90,9 @@ Facts from the code:
   0019, 0024 and 0025) may have lost an input during the wait. `on_done` can
   cancel at no cost: nothing is spent or changed, and the actor is told in
   one sentence. The game's method must check, and std calls `on_done` first.
-- **Effects with a duration are objects.** A buff that wears off is a small
-  object that `call_out`s itself, not a closure in an event daemon.
+- **Effects with a duration are statuses** (ADR 0028). A buff that wears off
+  is data with an end time on the living, not a closure in an event daemon and
+  not an object of its own. A timed action may apply one on completion.
 - **Spells and skills as objects is the next decision.** This ADR is only the
   timed action under them.
 

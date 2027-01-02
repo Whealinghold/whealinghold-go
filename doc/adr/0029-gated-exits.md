@@ -28,9 +28,9 @@ Facts we checked:
   write.
 - ADR 0020: a base hook may cancel, and a cancel gives a sentence. ADR 0028
   defines `Effects.has`. ADR 0027 defines `has_tag`, `texts` and `label()`.
-- The word `needs` already has a second meaning: in a recipe (ADR 0024) it is
-  a list of inputs. The two fields keep their own meaning and share no code
-  by name.
+- The word `needs` has **one** meaning in Lode: a needs text, as defined
+  here. A recipe's list of inputs is `inputs` (ADR 0024), and a hook's note of
+  what it relies on is `relies_on` (ADR 0020). ADR 0027 lists the words.
 
 ## Decision
 
@@ -44,6 +44,7 @@ A **needs text** is one or more terms joined by `and`. Nothing else: no
 | `<measure> <op> <band or number>` | a measure of ADR 0018 compares so |
 | `<measure> <op> <band or number> @ <node>` | the same at a place or faction |
 | `effect:<id>` | `Effects.has(who, id)` is true (ADR 0028) |
+| `status:<id>` | `Status.has(who, id)` is true (ADR 0028) |
 | `tag:<id>` | `has_tag(who, id)` is true (ADR 0027) |
 
 - `<op>` is one of `<  <=  ==  !=  >=  >`. A band name compares by the order
@@ -115,7 +116,8 @@ An exit is a path, or a table:
   names the direction and at most two missing terms, in the player's words
   (`Text.list`). Measure terms use the band's name. An `effect:` term uses
   `texts.effect_names[<id>]` from the gear config and falls back to the id
-  with underscores as spaces. A hidden measure (ADR 0018) is never named: the
+  with underscores as spaces. A `status:` term uses `texts.status[<id>].name`
+  in the same way. A hidden measure (ADR 0018) is never named: the
   text says "You cannot go north." and no more.
 - **The exits line shows a gated exit as gated.** When the viewer would be
   refused now, the exit carries a parenthesis: "Exits: south and north

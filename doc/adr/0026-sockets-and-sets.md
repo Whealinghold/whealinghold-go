@@ -173,7 +173,9 @@ modules.
   `unfit` and `sets`, a lint, a guide in `doc/lib/` and a builder help topic.
 - **No change to rule L18.** Fitted things are children in `c`, which is
   already saved. We checked `world.lua` and `persistence.md`.
-- ADRs 0020, 0021, 0022, 0023 and 0028 are built first, or together.
+- ADRs 0020 and 0028 are built first, or together. Condition (0022) and stacks
+  (0023) reach this ADR only through what they register with `Gear.exclude`
+  (ADR 0028), so neither must exist.
 - A game that writes no `sockets` and no set sees no change.
 - Needs a lexlegis law with a model: insert and remove over many socket
   counts and kinds, a wrong kind, a full item, a plain move refused, an insert

@@ -174,8 +174,9 @@ writes its own (a scrapper's terminal in a science-fiction game) ignores it.
 - No driver change. The work is `lode/util/salvage.lua`, the `item_salvage`
   event kind and its seal, a timed-action hookup, the `salvage` command, a
   lint, a guide in `doc/lib/` and a builder help topic.
-- ADRs 0016, 0020, 0022 (for condition hooks), 0023, 0024 and 0027 are built
-  first, or together. ADR 0026 decides what happens to fitted things.
+- ADRs 0016, 0020, 0023, 0024 and 0027 are built first, or together. ADR 0022
+  is optional: condition hooks on salvage are a game's, and work only when it
+  is built. ADR 0026 decides what happens to fitted things.
 - A game that sets no `made_of` sees no change: nothing can be salvaged.
 - Needs a lexlegis law with a model: the rate and the floor over many counts,
   the pooled stack, one unit giving nothing, the seal at 0.95, a hook that
