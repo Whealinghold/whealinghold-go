@@ -54,9 +54,10 @@ matters*, and where that is fun for every player, sighted or not:
 - **Text-first presentation**: a spoken-style description of the battlefield
   is the main view. The ASCII map is a second view of the same facts.
   **[decided]**
-- **Groups and rows**: fighters belong to groups (a party or a monster
-  pack). A group has a formation of rows (front, middle, back) that places
-  it, and players see the group as rows. Feet stay the ground truth. Rows
+- **Groups and rows**: fighters belong to groups (built from a
+  party, or a monster pack). A group is not a party: see R45. A group has a
+  formation of rows (front, middle, back) that places it, and players see the
+  group as rows. Feet stay the ground truth. Rows
   are a view onto them. **[decided]** (rows over feet) **[assumption]**
   (groups as the unit, the row names)
 - **Opt-in** for authors, at several levels (see Rollout). **[decided]**
@@ -336,12 +337,38 @@ Each line is one behaviour. R-numbers are used by the scenarios below.
 
 **Groups and rows**
 
-- R45. A **group** is a set of fighters with a leader. A player party is a
-  group. A monster pack is a group. A fighter with no group is a group of
-  one. **[assumption]**
+- R45. A **group** is a set of fighters with a leader, and it exists only
+  inside one encounter. A **party** (ADR 0033) is a lasting relationship that
+  exists with or without a fight. They are different things:
+  - A group is built from the party members who join the encounter. A member
+    who stays in town is in the party and in no group. A member who joins the
+    fight later joins the party's group.
+  - The group leader is the party leader if they joined. If not, it is the
+    joined member who has been in the party longest. If the party leader
+    joins the fight later, or the party's lead passes to a member in the
+    fight, the group leader becomes that member at the end of the round, and
+    the group hears one line. If the lead passes to a member outside the
+    fight, the group leader stays. The party leader is never changed by a
+    fight.
+  - A monster pack is a group with no party. A fighter with no group is a
+    group of one.
+  - When the fight ends the group ends, and the party does not. Leaving a
+    fight is not leaving the party, and leaving the party during a fight
+    removes the member from the group (see Edge cases). **[assumption]**
 - R46. A group has a **formation**: an ordered list of rows. The default
   rows are front, middle and back. A game may rename them or add more. Std
-  treats the names as plain words. **[assumption]**
+  treats the names as plain words. For a group built from a party, each
+  member starts in their default combat position (R103). A pack sets its
+  own. **[assumption]**
+- R103. A player's **default combat position** is a preference, saved for
+  the character whatever party they are in, or none. It is set with
+  `/pref position <row>`, not the in-fight `row` command of R52. Its values
+  are the game's row names (R46), so a game that renames rows renames them
+  here too. It is unset by default. An unset preference, or one that names a
+  row the game no longer has, places the member in the row the group's
+  formation gives them, and a player is never refused a fight over it. The
+  encounter feature registers and reads the preference. The party (ADR
+  0033) stores no position. **[assumption]**
 - R47. Feet are the ground truth. A fighter's position is always a place
   on the battlefield, in feet. A row never moves anyone. **[decided]**
 - R48. The formation is what the group intends. It places the group when
@@ -564,8 +591,9 @@ The user is mid-fight and usually short of time. Clarity beats detail.
 - Leaving or disconnecting: the fighter holds position, then drops out
   after 3 rounds (R86, R87). The character is kept for that (R102).
   **[assumption]**
-- A member who leaves a group in a fight keeps their position and becomes
-  a group of one. **[assumption]**
+- A member who leaves the party in a fight keeps their position and becomes
+  a group of one. A member who only leaves the fight leaves the group, and
+  stays in the party. **[assumption]**
 - A player who types while a report is being sent still gets the report in
   one piece, and the answer to what they typed comes after it. **[assumption]**
 - A target moves out of range or sight before the action resolves: the
@@ -617,7 +645,7 @@ players can run a full fight without sighted help.
 | U4 Area of effect | Bursts, lines, cones that respect terrain | R16-R17 | U1, U2 | Medium |
 | U5 ASCII map | A drawn view of the same facts | R11 | U1 | Low |
 | U6 Reference rules kit | Ready-made rules and monster behaviours authors can use | R25-R27, R37-R39, R53 | U2, U3, U7 | Medium: must stay genre-neutral |
-| U7 Groups and rows | See your party as rows, and place it by row | R45-R52, R54, R57 | U1 | Medium: facing with three or more groups |
+| U7 Groups and rows | See your group as rows, and place it by row | R45-R52, R54, R57, R103 | U1 | Medium: facing with three or more groups |
 | U8 Reports and reader kit | Short, steady round reports, and tools that keep authors' reports accessible | R63-R66, R71, R72 | U1 | Medium: the word budget numbers need real listeners |
 | U9 Timed actions | Casting and skills that take ticks, and can be interrupted | R73-R79 | U3, U8 | Medium: interrupt rules and the R18 interaction |
 
@@ -670,7 +698,7 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S15 | U3 | R22 | unit | Given a player joins mid-fight, then they get the opening summary and act from the next round. |
 | S16 | U6 | R26, R27 | unit | Given a game that turns the feature on for one area only, then fights elsewhere are unchanged, and an author can replace one rule without touching the rest. |
 | S17 | U3 | R18 | integration | Given a game rule that fails during a fight, then the fight ends, every fighter is told and none is stuck. |
-| S39 | U7 | R47, R49 | unit | Given a party placed by formation, when the middle-row spearman steps forward 10 feet, then the view puts them in the front row and the formation still says middle. |
+| S39 | U7 | R47, R49 | unit | Given a group placed by formation, when the middle-row spearman steps forward 10 feet, then the view puts them in the front row and the formation still says middle. |
 | S40 | U7 | R49, R50 | law | Given any battlefield and groups, every fighter is shown in exactly one row of its group, and the row follows from position alone. |
 | S41 | U7 | R48 | unit | Given a formation, when the encounter begins, then each member stands in their row. After a later move, the formation is not applied again until a player asks (R52). |
 | S42 | U7 | R51 | unit | Given two hostile groups, then each faces the other. Given a leader who sets a facing, then the rows follow it. |
@@ -723,6 +751,7 @@ sequences, lexlegis), **e2e** (a full session through the driver).
 | S89 | U3 | R102 | law | Given any run of connect, drop, reconnect, second login, quit, fight start and end and time passing, then a character name has at most one object, and at most one connection. A kept character is always in a fight and younger than the limit, or is let go at the next heartbeat. After a return it is present in its fight. |
 | S90 | U8 | R63 | unit | Given a round in which nothing happens, then every fighter is sent the report "Round 5. No actions." |
 | S91 | U8 | R88, R65 | unit | Given a fighter goes quiet in a round with a full report, then the others hear the presence line at once as its own message, and the report never holds or cuts it. |
+| S92 | U7 | R45, R103 | unit | Given a party of Ann (leader, position back), Bo (position front) and Cy (unset), when Bo and Cy start a fight, then Bo stands in front, Cy stands in the formation's row, and Bo leads the group. When Ann joins, then Ann stands in back and leads the group from the end of the round. |
 
 ## Open questions
 

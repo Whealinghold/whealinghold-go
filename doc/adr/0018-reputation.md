@@ -2,6 +2,9 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Amended by ADR 0032 (an inline effect list for `Rep.act`, and a lint call for
+it). The amendment is marked below.
+
 Revised after the design review of ADRs 0015 to 0026.
 
 ## Context
@@ -173,7 +176,23 @@ something useful, never a bare `nil`:
   `Rep.titles`, `Rep.measures`, `Rep.bands`.
 - `Rep.check(who, text)` and `Rep.compile(text)`: the measure terms of the
   `needs` grammar of ADR 0029.
-- `opts`: `place` (default: the area of `who`), `faction`, `reason`, `scale`.
+- `opts`: `place` (default: the area of `who`), `faction`, `reason`, `scale`,
+  `tags` (a list of opaque words, added to the act's own).
+- **Amendment (ADR 0032): an inline act.** `Rep.act(who, act, opts)` takes
+  `act` as an act name or as a list of effects in the same form as a named
+  act: `{ { "heat", 5 }, { "respect", -4, faction = "watch" } }`. The effects
+  may name several measures and factions, and an amount may be negative.
+  `faction = "@"` takes `opts.faction`. An inline list is treated as an act
+  with no name: `living_act` carries `act = nil`, the list as `effects`, and
+  the `tags` and `reason` of `opts`. Every seal, `modify` hook, rate window and
+  band sentence applies as for a named act. It exists so a quest, or any data
+  file, can carry an effect list beside its own fields and need no entry in
+  the reputation config.
+- **Amendment (ADR 0032): `Rep.effects_lint(list) -> problems`.** It checks a
+  list without applying it: an unknown measure, faction, node or band, a bad
+  amount, and a `faction = "@"` that needs a call (a warning for a static
+  list). Each problem has a did-you-mean hint. A data file's field check calls
+  it at load. `Rep.lint()` is unchanged.
 - **`who`** is a player or a character name. A name reaches an offline
   character: the document loads first, the call answers `held = true`, and the
   change lands in order. `Rep.ready(who, fn)` runs `fn` when it is there.

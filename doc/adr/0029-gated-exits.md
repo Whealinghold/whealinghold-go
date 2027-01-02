@@ -2,6 +2,9 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Amended by ADR 0032 (four terms and a resolver form) and ADR 0033 (a follow is
+a walk). The amendments are marked "Amendment" below.
+
 Revised after the design review of ADRs 0015 to 0026.
 
 ## Context
@@ -46,6 +49,16 @@ A **needs text** is one or more terms joined by `and`. Nothing else: no
 | `effect:<id>` | `Effects.has(who, id)` is true (ADR 0028) |
 | `status:<id>` | `Status.has(who, id)` is true (ADR 0028) |
 | `tag:<id>` | `has_tag(who, id)` is true (ADR 0027) |
+| `at:<room id>` | `who` is in that room (ADR 0031 id). Owner: quests |
+| `quest:<id>` | the quest is done. `quest:<id>/<step>` is one step. Owner: quests |
+| `did:<command>` | `who` has run that command. Owner: quests |
+| `pref:<name>=<value>` | `who`'s preference has that value. Owner: prefs |
+
+**Amendment (ADR 0032).** The last four rows are owned by the quest daemon
+and the prefs system, and are defined in ADR 0032, part 1. They are read-only
+like the others. They follow the same rules here: a term whose resolver is
+missing is a load error, and the limits of 200 characters and 6 terms stay.
+The `=` in `pref:` belongs to the term and is not an `<op>`.
 
 - `<op>` is one of `<  <=  ==  !=  >=  >`. A band name compares by the order
   of its bands. A number compares as a number.
@@ -56,6 +69,15 @@ A **needs text** is one or more terms joined by `and`. Nothing else: no
   system registers its resolver with `Needs.resolver(kind, fn)`. A term whose
   resolver is missing (a measure term in a game with no reputation) is a load
   error, not a pass.
+- **Amendment (ADR 0032): the resolver form.** A term is `<kind>:<rest>`, or
+  a measure term. `Needs.resolver(kind, r)` takes `r` as a function
+  `check(who, rest)` (the older form), or a table `{ check = fn, parse = fn }`.
+  `parse(rest)` runs once at load. It returns a compiled value or an error
+  with a did-you-mean hint, so a typo in `did:` or `pref:` fails the file,
+  not the play. `check` then receives the compiled value. The `rest` of a term
+  is the text up to the next ` and `, and is at most 64 characters. A resolver
+  owns the grammar of its `rest`, so `at:town/square` and `pref:brief=on` need
+  no change to the parser.
 - `Needs.compile(text)` parses once and caches. It answers a list of terms or
   an error with a did-you-mean hint. `Needs.check(who, text_or_compiled)`
   answers `ok` and a list of the **missing** terms. It reads state and never
@@ -100,6 +122,14 @@ An exit is a path, or a table:
   core, so a game file cannot remove it (ADR 0020).
 - A game adds its own rules as `modify` hooks on `living_move`, for anything a
   needs text cannot say. A `modify` hook may also cancel.
+- **Amendment (ADR 0033): a follow is a walk.** A party member who follows
+  the party's guide (the `party_follow` preference) calls
+  `Living:go(dir, { follow = true })`. The second argument is optional, and
+  a typed direction leaves it out. `Living:go` copies `follow` into the
+  event, so the data becomes `{ who, from, to, dir, via, follow }`, with
+  `follow` `nil` for any other move. `via` stays `"exit"`, so this core hook
+  gates a follow like a typed direction. A follower who fails a rule hears
+  the same refusal and stays.
 - **Only exits are gated.** A teleport, `recall` and a staff move are not
   asked, so a rule can never trap a player or lock out staff.
 - **It fails closed.** A rule that cannot be evaluated (a measure a game
@@ -137,6 +167,10 @@ An exit is a path, or a table:
   (a warning, because Lode holds no list of effects); an unknown tag (a
   warning); a `deny` that is long or has no full stop; a `needs` on an exit
   with no `deny` when the game sets `require_deny = true`.
+- **Amendment (ADR 0032):** the lint knows the four new terms. An `at:` term
+  on an exit is a warning (it says only that the walker is already in a room).
+  A `did:` or `pref:` term that names nothing known is an error with a
+  did-you-mean hint (the resolvers' `parse`).
 - The builder command that lists a room shows each exit's rule, so an author
   can see why a gate is shut.
 
@@ -172,5 +206,6 @@ An exit is a path, or a table:
   refuses entry. A later ADR may add `needs` to them with this grammar.
 - **Tags of carried items in `tag:`.** Today `tag:` reads the living's own
   tags.
-- **Followers.** Whether a follower or a pet may pass when its leader may.
+- **Pets.** Whether a pet may pass when its owner may. A party follower
+  passes only on its own (ADR 0033, amendment above).
 - **A separate refusal for each term.** One `deny` covers the whole text.

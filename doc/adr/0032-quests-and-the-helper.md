@@ -40,9 +40,10 @@ Facts we checked:
   change standing, for several measures and factions at once, from its own
   data. An act there is already a list of effects, so no new model is needed.
   The link below is optional and neither daemon imports the other.
-- **Parties are not built.** `doc/lib/conventions.md` names a party as a
-  `std` relationship (who is in it, who leads it), but no party code exists.
-  The party quest below reads it through one seam, `Quests.party_of`.
+- **Parties are not built** (ADR 0033 proposes them). The party quest below
+  reads the party through one seam, `Quests.party_of`, whose default is
+  `Party.of` of ADR 0033. A member may stay in town while others fight, so
+  `shared` credit has a range (`party_share`).
 - Players may hold several quests but follow one at a time, so the helper
   needs a notion of which quest it speaks for.
 - A helper for a screen-reader player must be short, steady in its wording and
@@ -103,8 +104,9 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
   it a done quest is never offered again. There is no cooldown and no limit,
   because a timer is out of scope. See "Repeating" in part 2.
 - `party = { min = 2, max = 5 }`: a **party quest**. It is offered to a whole
-  party and needs `min` to `max` members at the offer. `max` may not pass the
-  party size the game allows. See "Party quests" in part 2.
+  party and needs `min` to `max` members at the offer. `max` may not pass
+  `party_max`, the party size setting of ADR 0033. See "Party quests" in
+  part 2.
 - A **step** has:
   - `id` (same pattern, unique in the quest) and `text`: one sentence, at most
     120 characters. `text` is the journal line, in the author's voice.
@@ -247,7 +249,7 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
     for each member (`quest_finish` has `who`). A game that wants a leader
     bonus reads the party in the hook.
   - `Quests.party_of(who)` answers a list of members (with `who` in it) or
-    `nil`. The default reads the party relationship of `std`, when it exists.
+    `nil`. The default is `Party.of(who)` and its `members()` (ADR 0033).
     A game may replace it in a hook file. With no party support the default
     answers `nil`, a party quest can never be offered, and lint warns.
 
@@ -396,8 +398,11 @@ it once.
   band or act: error with a hint), a `rep` with no reputation daemon (error),
   and `rep_repeats` on a quest that is not `repeatable` (warning).
 - A `shared` step in a quest with no `party` (error). A `party` with `min`
-  below 2, `max` below `min`, or `max` above the party size the game allows
-  (error). A `party` quest in a game with no party support (warning).
+  below 2, `max` below `min`, or `max` above the `party_max` setting of ADR
+  0033 (error). The lint reads the setting, because the `max_size` hook is
+  asked for each party during play and cannot be read at load. A party is
+  never larger than its `max_size`, so the offer needs no second check. A
+  `party` quest in a game with no party support (warning).
 
 ### 6. Accessibility
 
@@ -459,11 +464,10 @@ touch any number of measures and factions, and an effect may be negative.
 - **Every member** of a party gets the effects of a step or quest they finish,
   because each finish is their own `quest_step` (part 2). A `modify` hook on
   `living_act` may scale it, for example by party size.
-- **Amendment to ADR 0018, made first.** `Rep.act` takes an inline effect
-  list in place of an act name. `Rep.effects_lint(list)` answers the problems
-  of a list with the did-you-mean hint, for the field check. `Rep.lint()` adds
-  a warning for a measure that no quest and no act ever changes, if a game
-  asks for it (not required).
+- **Amendment to ADR 0018, written.** `Rep.act` takes an inline effect list
+  in place of an act name, and `Rep.effects_lint(list)` answers the problems
+  of a list with the did-you-mean hint, for the field check. Both are in ADR
+  0018, marked "Amendment".
 - **Speaking.** The reputation band sentence of ADR 0018 follows the "Done"
   sentence of part 3. It is one sentence for all effects of one act (ADR 0018,
   coalesced band sentences), and a hidden measure is never named. The journal
@@ -569,9 +573,10 @@ Steps 1 and 2 give a working quest system with a journal and no helper.
 
 - **A new daemon and a new file kind.** A game with no quests pays nothing:
   no file, no saved document, no hook.
-- **ADR 0029** gains four terms. ADR 0031 gains `Map.route`. ADR 0018 gains an
-  inline effect list for `Rep.act` and `Rep.effects_lint`. All three change
-  first.
+- **Amendments, written.** ADR 0029 gains four terms and a resolver form
+  with `parse`. ADR 0031 gains `Map.route`. ADR 0018 gains an inline effect
+  list for `Rep.act` and `Rep.effects_lint`. Each is marked "Amendment" in its
+  own ADR, and they change before any code.
 - **An onboarding quest is data only.** Walking, running a command and
   setting a preference all have a term, so a first-hour quest needs no Lua. A
   reward, an NPC offer and a step no state can show still need a small hook

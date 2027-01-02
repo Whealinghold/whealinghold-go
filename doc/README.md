@@ -84,6 +84,7 @@ doc/
     0030-delete-object.md       a real delete efun for saved keys (proposed)
     0031-maps-and-room-ids.md   maps, room ids, fog of war, Mudlet and web (proposed)
     0032-quests-and-the-helper.md  quests, and an optional helper that says the next command (proposed)
+    0033-parties.md             parties: invite, kick, leader succession, memory only (proposed)
 ```
 
 ## Rules

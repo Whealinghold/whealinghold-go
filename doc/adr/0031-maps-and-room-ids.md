@@ -2,6 +2,9 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
+Amended by ADR 0032 (`Map.route`, which closes the "text route helper" item
+under "Not decided"). The amendment is marked below.
+
 ## Context
 
 We want a map in two kinds of client: Mudlet (its mapper), and a web client
@@ -215,6 +218,27 @@ no efun that does not exist. Its jobs:
 - **What a character can see.** A gated exit (ADR 0029) shows as an exit,
   as it does in text. A hidden exit, when one exists, is in neither `exits`
   nor `stubs`.
+- **Amendment (ADR 0032): `Map.route(who, from_id, to_id, opts)`.** It
+  answers `steps | nil, reason`, where `steps` is a list of `{ command,
+  to_id }`. It is a lib call, not a message, so the fog rule does not bar it
+  from holding unknown ids. **A caller must apply the rule before it says
+  anything to a player.** The helper of ADR 0032 does so.
+  - It is a breadth-first search over the room graph (exits, links, and
+    exits between areas), in a fixed order: directions in the table order of
+    `lode/util/dirs.lua`, then links by key, then room id. So the same state
+    always gives the same route.
+  - `command` is built from `dirs.lua` and the link key, the source the
+    parser uses, so it cannot drift from what the game accepts.
+  - `opts.through` is `"any"` (default) or `"known"`: the rooms the route may
+    cross. `opts.passable = who` skips an exit that `Needs.check` refuses
+    now (read only). `opts.limit` caps the rooms loaded (default 2000). A
+    search that hits the cap answers `nil, "far"`. A room with no id is not
+    on the graph, so it is neither a step nor a goal.
+  - The graph of an area is cached with the layout, and dropped when a room
+    of it is updated. If a measure shows the search is too slow in Lua, it is
+    the one piece that may move to Go as a pure function of an edge list
+    (`AGENTS.md`, "Go or Lua").
+  - It adds no message, no metric value and no saved state.
 - **Forgetting.** A daemon call may remove rooms from the server's set. The
   client keeps its copy, because Mudlet cannot forget. Docs say so.
 - **Metrics.** One name, `map_events{event}`, with at most 8 values (`info`,
@@ -339,7 +363,8 @@ Either way the fog invariant and the pacing rule are tested first.
    example rooms get an `id` in the same change.
 3. **The map:** `layout.lua`, `daemons/map.lua`, the known set, the move
    hook, `Room.Info`, the sync and its pacing, the metric (see
-   "Dependencies").
+   "Dependencies"). `Map.route` (ADR 0032) follows `layout.lua` and needs
+   nothing else of this part.
 4. **Mudlet:** the package and its build recipe, with a test that feeds
    recorded messages to the script.
 5. **Web:** the WebSocket listener, the `web` profile, then the PRD and the
@@ -377,9 +402,9 @@ Step 5 is a driver change, and the rest is lib.
 
 ## Not decided here
 
-- **A text route helper** ("how do I get to the quay"). It would use the
-  same known set and give a screen-reader player what the map gives a sighted
-  one. It is a good next design and is not part of this one.
+- **A text route helper for any player** ("how do I get to the quay"). ADR
+  0032 adds `Map.route` and a helper for quests only. A general command,
+  limited to known rooms and the same fog rule, is still to design.
 - **Renames in Mudlet.** A `was` id fixes the server's set. A Mudlet map
   keyed by the old id would need a message such as `Lode.Map.Renamed`. It
   waits until a game needs it.
