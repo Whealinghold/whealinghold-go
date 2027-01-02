@@ -40,10 +40,12 @@ the mechanism and one dull default rule.
 - A **stack** is salvaged as **one pool** (see the yield below).
   `salvage 5 arrows` splits 5 off first (ADR 0023), then salvages that stack.
   A stack of a material is already a material and is refused.
-- **Where the item must be.** It must be **carried** by the salvager, in the
-  pack, or lie **on the floor of the salvager's room**. It is **never worn**
-  or held. The character must take it off first. `Salvage.run(who, item)`
-  follows the same rule and refuses any other item. A game that wants more
+- **Where the item must be.** In the salvager's reach, with the floor:
+  `Living:reaches(item, { floor = true })` (ADR 0047). So it is carried (in
+  the pack, or in an open holder that is), or lies on the floor of the
+  salvager's room. It is **never equipped**. The character must take it off
+  first. `Salvage.run(who, item)` follows the same rule and refuses any
+  other item. A game that wants more
   (looting a corpse for parts) emits its own `game_` event.
 
 ### The default rule: always a loss
@@ -63,18 +65,22 @@ item times the count):
 - The cut is `math.floor`. A loss of a fraction is a loss. **There is no
   minimum.** An item with 1 unit of a material returns nothing of it. The
   preview says "nothing" when the whole yield is empty.
-- The returned materials have the numbers the item was made with (`made`),
-  reduced by `salvage.quality_loss` (default 10 points, whole numbers, floor
-  at 0), and then rounded down to a multiple of `step` (ADR 0023). So
-  salvaged iron is a little worse than the iron it came from.
+- Each returned material has the numbers of its own entry in `made` (ADR
+  0023: one entry for each material, with its count and properties), or
+  the material's default numbers for an item that has only `made_of`. They
+  are reduced by `salvage.quality_loss` (default 10 points, whole numbers,
+  floor at 0), and then rounded down to a multiple of `step` (ADR 0023). So
+  salvaged iron is a little worse than the iron it came from. The crafted
+  `quality` of the item (ADR 0024) is not read.
 
 ### Events and the seal
 
 `item_salvage` goes through the pipeline of ADR 0020. The `data` holds the
 item, the salvager, the `rate`, the `yield` (a list of material, count and
 numbers), `skill` and `chance`. `skill` is `who:skill_level(id)` for the
-optional config `salvage.skill`, when the game defines that method, and
-`nil` otherwise (the one skill seam, ADR 0027). Stages:
+optional config `salvage.skill`, or 0 when the game does not define that
+method (ADR 0045). It is never a gate. A game that requires the skill
+cancels at `modify` when `who:knows_skill(id)` is false. Stages:
 
 - `base`: Lode sets the rate and the yield from the default rule.
 - `modify`: the game and the world. Typical hooks: the salvager's skill adds
@@ -90,9 +96,12 @@ optional config `salvage.skill`, when the game defines that method, and
   - the yield list is **restricted to the item's composition**. A material the
     item is not made of is removed. A hook cannot add an extra material;
   - for each material returned, `units <= floor(n * 0.95)`;
-  - every returned number is at most the original `made` number minus
-    `quality_loss`, and is clamped to 0 to 100.
-- `apply`: Lode's own write. It destroys the item, creates the stacks with
+  - every returned number is at most the number of that material's `made`
+    entry (or its default) minus `quality_loss`, and is clamped to 0 to 100.
+- `apply`: Lode's own write. It rolls once against `data.chance`, with the
+  random source of `ev:chance` (ADR 0020), and records the outcome in
+  `ev.result.ok` (ADR 0044) for `after` hooks and the metric. On success it
+  destroys the item, creates the stacks with
   `Stack.new` and `Stack.place` (ADR 0023) in the salvager's pack, and drops
   what does not fit at their feet. **Fitted things come back whole** (ADR
   0026): each one is moved out of the item to the salvager. `apply` is the
@@ -105,7 +114,8 @@ It emits a `game_` event with its own `apply`, a visible choice (ADR 0020).
 
 ### Failure
 
-- `chance` is 1 by default, so salvage works every time. A hook may lower it.
+- `chance` is 1 by default, so salvage works every time. A hook may lower
+  it. `apply` rolls it (above).
 - On failure the item is **destroyed** and **nothing** is returned. A failed
   attempt is a sink. There is no `fail_yield`.
 - `salvage.tool` in the config names a tag (ADR 0027) that is required, carried
@@ -116,7 +126,7 @@ It emits a `game_` event with its own `apply`, a visible choice (ADR 0020).
 - Salvage is a **timed action** (ADR 0016) of `salvage.ticks` ticks (default
   1). It is interrupted like any action and costs nothing if interrupted. The
   tick is silent. The item is destroyed only at completion, after a **re-check**
-  that it is still carried or on the floor (the rule of ADR 0019). If it is
+  by the same reach rule (the pattern of ADR 0019). If it is
   gone, the salvage is cancelled at no cost, with one sentence.
 - `salvage <item>` gives a **preview first**. The preview is built with
   `Events.preview` (ADR 0020), so it shows what the hooks would give, with
@@ -178,7 +188,8 @@ writes its own (a scrapper's terminal in a science-fiction game) ignores it.
   lint, a guide in `doc/lib/` and a builder help topic.
 - ADRs 0016, 0020, 0023, 0024 and 0027 are built first, or together. ADR 0022
   is optional: condition hooks on salvage are a game's, and work only when it
-  is built. ADR 0026 decides what happens to fitted things.
+  is built. ADR 0026 decides what happens to fitted things. ADR 0047 gives
+  the reach rule.
 - A game that sets no `made_of` sees no change: nothing can be salvaged.
 - Needs a lexlegis law with a model: the rate and the floor over many counts,
   the pooled stack, one unit giving nothing, the seal at 0.95, a hook that

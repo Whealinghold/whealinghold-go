@@ -66,10 +66,10 @@ A source is, in this order:
    (ADR 0026);
 5. each **active set bonus**, after the items, in set id order (ADR 0026).
 
-An item is a source only when it is **worn in a worn slot or held in a hand
-slot**. A pack item is not. A status is a source until its end time. The
-result is memoized for the length of one event or tick, so a hundred lookups
-cost one.
+An item is a source only when it is **equipped**: worn, or held in a `grip`
+slot (ADR 0048, `doc/lib/slots.md`). A pack item is not. A status is a
+source until its end time. The result is memoized for the length of one
+event or tick, so a hundred lookups cost one.
 
 **Other systems exclude sources. This ADR names none of them.**
 `Gear.exclude(id, fn)` registers a predicate, once, at load. A source for
@@ -90,7 +90,8 @@ three fields. All three are data. Lode reads no others.
 - **`grants`: passive effects.** A table of effect id to `true` or a number.
   An effect id is an opaque word that matches `^[a-z][a-z0-9_]{0,31}$`.
   Lode ships none. **Amendment (ADR 0052):** Lode reads two, `blind` and
-  `deaf`.
+  `deaf`. ADR 0047 reads a third, `weight_pct`, a number that makes the
+  living's load lighter or heavier.
   - `Effects.has(who, "flying")` is true if any source grants it.
   - `Effects.value(who, "haste")` sums the numbers of every source that
     grants it, and is 0 if none does. A `true` counts as 1.
@@ -99,9 +100,9 @@ three fields. All three are data. Lode reads no others.
     `flying` means.
 - **`hooks`: event hooks for the wearer.** A list of hook names. Each names a
   hook file that is **carried**, see below. It runs in events that concern the
-  wearer, and only while the source is active.
-- **Tick hooks** are carried hooks of the kind `gear_tick` (below). They are
-  how gear does something on a tick.
+  wearer, or in the `gear_tick` notice, and only while the source is active.
+- **Tick hooks** are carried subscribers of the notice `gear_tick` (below).
+  They are how gear does something on a tick.
 
 Limits, as settings in `game/config/gear.lua`: at most 16 `grants` and 8
 `hooks` on one source, and at most 32 sources on one living. A lint checks
@@ -147,56 +148,64 @@ A **carried hook** is a hook file (ADR 0020) that sets `scope = "carried"`:
 
 ### Ticks: gear that acts over time
 
-A tick hook is a carried hook on the kind `gear_tick`:
+A tick is not an event kind. Nothing outside the source needs to change a
+tick before it is written: a "no healing here" rule belongs on the heal or
+the damage that the tick becomes (ADR 0040), which are kinds. So the tick is
+a notice (ADR 0020), `gear_tick`, and a tick hook is a **carried
+subscriber** of it, a file under `notices/gear_tick/`:
 
-    -- game/hooks/gear_tick/small_regen.lua
+    -- game/notices/gear_tick/small_regen.lua
     hook {
       scope = "carried",
-      stage = "modify",
       every = 3,
-      run = function(ev)
-        ev:change("hp", 2)
+      run = function(tick)
+        tick:change("hp", 2)
       end,
     }
 
 - **`every`** is a number of beats of the pulse named `gear` (ADR 0017).
-  Default 1. A hook runs when its `every` is due. `lode/defaults/pulse.lua`
-  declares `gear = { every = 1, spread = 1 }`, so `every = 3` is three
-  heartbeats. A game may retune it in `game/config/pulse.lua`, and may not
-  remove it while any tick hook exists (a `check-game` error). It costs
-  nothing while nothing subscribes to it. Status tick hooks use the same
-  pulse.
-- **The event.** The pulse daemon emits `gear_tick` once for each living with
-  a due tick hook, with `data = { who = <living>, pulses = <n>, changes = {} }`.
-  The kind is declared `subjects = { "who" }` and `quiet = true`.
-- **`ev:change(stat, amount)`** appends `{ stat = ..., amount = ..., source
-  = ev.source }` to `ev.data.changes`. Lode does not know what `hp` is. A hook
-  may also change or drop entries, so a "no healing here" rule is a `modify`
-  hook that clears the list.
-- **Seal.** Lode's seal on `gear_tick` cuts `changes` to at most 16 entries
-  and drops any entry whose amount is not a finite number. It cannot know
-  what is too much healing, so that limit is the game's (a `cap` hook).
-- **Apply.** The daemon calls `who:on_gear_tick(changes)` if the living's
-  class defines it. The **game's** method writes the stats. With no method,
-  nothing is written. Lode never invents a stat.
-- **Quiet.** The tick is silent. Its reasons go to the log and the trace, not
-  to the player. A player does not hear "you regenerate" each pulse. A game
-  that wants a message sends its own, from a timed action or an `after` hook
-  with a limit.
+  Default 1. A subscriber runs when its `every` is due.
+  `lode/defaults/pulse.lua` declares `gear = { every = 1, spread = 1 }`, so
+  `every = 3` is three heartbeats. A game may retune it in
+  `game/config/pulse.lua`, and may not remove it while any tick subscriber
+  exists (a `check-game` error). It costs nothing while nothing subscribes
+  to it. Status tick subscribers use the same pulse.
+- **The notice.** The pulse daemon sends
+  `Events.notify("gear_tick", { who = <living>, pulses = <n> })` once for
+  each living with a due tick subscriber. A carried subscriber runs only for
+  a source of that living that lists it, with `tick.source`, `tick.who` and
+  `tick.pulses`. A global subscriber may observe every tick and cannot write
+  a change.
+- **`tick:change(stat, amount)`** appends `{ stat = ..., amount = ...,
+  source = tick.source }` to the living's list of changes for this beat.
+  Lode does not know what `hp` is.
+- **One write.** When every carried subscriber of the living has run, the
+  daemon calls `Gear.tick_write(who, changes)`, the only code that turns a
+  tick into a write. It cuts `changes` to at most 16 entries and drops any
+  entry whose amount is not a finite number, then calls
+  `who:on_gear_tick(changes)` if the living's class defines it. The
+  **game's** method writes the stats. With no method, nothing is written.
+  Lode never invents a stat. It cannot know what is too much healing, so
+  that limit is the game's (a `cap` hook on the heal, or its
+  `on_gear_tick`).
+- **Quiet.** The tick is silent. A notice has no reasons. A player does not
+  hear "you regenerate" each pulse. A game that wants a message sends its
+  own, from a timed action or a subscriber with a limit.
 - **Subscription.** A living is subscribed to the pulse for `gear_tick` only
-  while at least one active source lists a tick hook. `Gear.sources` is the
-  test, so a drop, a break or a death ends it. A subscription checked at
+  while at least one active source lists a tick subscriber. `Gear.sources` is
+  the test, so a drop, a break or a death ends it. A subscription checked at
   dispatch time also drops a destroyed object without relying on `_leave`.
 - **No catch-up.** A missed tick (a late beat) is skipped. Gear acts while it
   is worn, and regeneration that was owed to a past beat is not paid later.
   This differs from the catch-up of a pulse that a game asks for.
-- **Cost.** Work per beat is capped by ADR 0017's caps, and one event per
+- **Cost.** Work per beat is capped by ADR 0017's caps, and one notice per
   living is one call. A beat that has more due livings than the cap carries
   the rest to the next beat. The cursor is written before each living, so a
   timeout on one living does not lose the rest (ADR 0017).
-- **In a fight.** A fight has its own clock (the round). A later kind,
-  `gear_round`, runs the same way once for each round. The hook names the
-  kind it wants. `gear_tick` does not run a second time inside a round.
+- **In a fight.** A fight has its own clock (the round). `gear_tick` runs
+  once for each round, in the tick step of the settle (ADR 0043), with
+  `tick.in_fight` set. The pulse skips a living in a fight, so nothing
+  ticks twice. There is no `gear_round` kind.
 
 ### Timed statuses
 
@@ -254,17 +263,35 @@ entries (default 50) and re-arms for the rest. An entry whose living is
 destroyed is dropped at that moment, because `destruct` calls no `_leave`. An
 entry whose `ends` has moved (a refresh) is stale and skipped.
 
-**Statuses are events** (ADR 0020), so an author changes them with hooks and
-not with an edit of Lode:
+**Applying a status is an event; ending one is not** (ADR 0020, "What
+earns a kind"). An outside rule (a resistance, an immunity, a worn charm)
+must be able to change an application, so `status_apply` is a kind:
 
 | Kind | Stages that matter |
 |---|---|
 | `status_apply` | `modify`: refuse or change it (a resistance, an immunity). `seal`: duration at most the maximum, stacks at most `max_stacks`. `apply`: one write. `after`: speak and `Gear.changed` |
-| `status_end` | `reason` is `expired`, `removed`, `dispelled` or `cleared`. A `modify` hook may cancel a `dispelled` or `removed` end. **An expiry cannot be cancelled.** `after`: speak and `Gear.changed` |
 
-Both kinds declare `subjects = { "who" }`, so a worn item can carry a hook
-that halves a poison or refuses a sleep. A status a hook added follows the
-same rules as any other.
+It declares `subjects = { "who" }`, so a worn item can carry a hook that
+halves a poison or refuses a sleep. A status a hook added follows the same
+rules as any other.
+
+An end is a method and a notice. `Status.remove`, `Status.dispel`,
+`Status.clear` and the expiry all end in one write, `Status.finish(who, id,
+reason)`, the only code that takes a status off a living. `reason` is
+`expired`, `removed`, `dispelled` or `cleared`.
+
+- **Keep rules.** For `removed` and `dispelled` only, `Status.finish` first
+  calls the config functions of `status.keep_rules` (in
+  `game/config/status.lua`, keyed by id, merged by layer with
+  `Config.merge_by_id`, run in id order). Each is `function(who, id,
+  reason)` and returns `nil` to allow, or a sentence to keep the status. A
+  kit's rule and the game's rule both run.
+- **An expiry or a clear cannot be stopped.** `Status.finish` calls no rule
+  for them, so no override of `remove` or `dispel` and no rule can keep an
+  ended status alive.
+- **After the write** it speaks the end, calls `Gear.changed(who)` and
+  sends `Events.notify("status_end", { who, id, reason })` for anyone who
+  only needs to hear it.
 
 **Players keep their statuses, NPCs do not.** A player's statuses are saved in
 one reserved field of the player's own document: a list of `{ id, ends,
@@ -285,8 +312,9 @@ cap of ADR 0017 applies (an NPC is in the `npc` group), a tick past `ends` is
 skipped, and a missed tick is not paid back.
 
 **Speech.** A start and an end are one short sentence each, from
-`texts.status[<id>]` (`start`, `stop`, `name`), joined to the event's one
-spoken line (ADR 0020). In a fight they go to the encounter's event line, as
+`texts.status[<id>]` (`start`, `stop`, `name`). The start joins the one
+spoken line of `status_apply` (ADR 0020). The end is said by
+`Status.finish`. In a fight they go to the encounter's event line, as
 the band change of ADR 0022 does. A status with no text is silent, and
 `check-game` warns. A command (its word comes from `texts`) lists the
 statuses, one line each, in the order above: "Overheated, about 2 minutes
@@ -309,29 +337,42 @@ information only.
 A wear, a remove, a break, a repair, a fit, an unfit, or a status gained or
 ended can change the sources.
 
-**Wearing and removing are events.** The std wearing code (ADR 0012,
-`wearer.lua`) emits `item_equip` when a living puts an item on or holds it,
-and `item_unequip` when it takes one off, with
-`data = { who, item, slots }` and `subjects = { "who" }`. `apply` is the
-existing wear or remove write. The hooks `can_wear` and `on_wear` of ADR 0012
-stay and run as now. A `modify` hook on `item_equip` is the place for a game
-rule such as "this grade needs level 90" (ADR 0021). The name `item_wear`
-is taken: it means wear and tear (ADR 0022).
+**Wearing is an event; removing is a method.** The std wearing code (ADR
+0012, `wearer.lua`) emits `item_equip` when a living puts an item on or
+holds it, with `data = { who, item, slots }` and `subjects = { "who" }`.
+`apply` is the existing wear write, and its seal keeps all slots or none.
+A `modify` hook on `item_equip` is the place for a game rule such as "this
+grade needs level 90" (ADR 0021). Taking an item off is `Living:unequip`
+(ADR 0048): the living's and the item's `can_unequip`, the one write that
+clears every slot, then `on_unequip`. The ask and notify hooks around both,
+and their order, are ADR 0048's, with ADR 0012's `can_wear` kept as an
+alias.
 
-The emitters of those events (this section, ADRs 0022 and 0026, and the
-status kinds above) call `Gear.changed(who)` in their `after` stage, if
-`Gear` is built. ADR 0020 queues the event it emits as a follow-up. A worn
-item that is destroyed or moved without a remove (`destruct`, a species
-change) emits nothing: `Gear.sources` is still right, because it is computed,
-but no `gear_change` is spoken. `Gear.changed` emits `gear_change`, with
-`data = { who, gained = {...}, lost = {...} }`. The two lists are the effect
-ids that became true and that stopped. It is an `after` event: a hook may
-speak once, in one sentence, ("You rise into the air.") and may
-`ev:emit` a follow-up. Lode says nothing by itself.
+Every write that can change the sources calls `Gear.changed(who)`, if
+`Gear` is built: the `after` stage of `item_equip` and `status_apply`, the
+unequip write, `Status.finish`, the condition write of ADR 0022 and the
+socket write of ADR 0026. A worn item that is destroyed or moved without a
+remove also calls `Gear.changed(who)`: from its `remove()` for `destruct`
+(object-model D6 runs it first), and from `set_species` for a species
+change. So `Vis.touch` runs (ADR 0052), and a lost blindfold is heard.
 
-If a game hooks nothing, a player gets only what the item's own `on_wear`
+`Gear.changed` sends the notice `gear_change` (`Events.notify`, ADR 0020),
+with `data = { who, gained = {...}, lost = {...}, removed = <item> }`. The
+two lists are the effect ids that became true and that stopped. **Unequip
+always sends it,** because unequip is no longer a kind: the unequip write
+sends `gear_change` with `removed` set, even when no effect changed and
+even with no `Gear` built (then both lists are empty). A watcher such as a
+quest step (ADR 0032) reads `item_equip` for a wear and this notice for a
+removal. The notice changes nothing, so it is not a kind. A subscriber in
+`<layer>/notices/gear_change/` may speak once, in one sentence ("You rise
+into the air."), and may call another system. Sent inside an event, it is
+queued like a follow-up (ADR 0020). Lode says nothing by itself.
+
+If a game subscribes nothing, a player gets only what the item's own `on_wear`
 says. `examine` lists an item's effects, one short line for each `grants`
-entry, from `texts.effects[<id>]` in the gear config. An id with no text
+entry, from `texts.effects[<id>]` in the gear config, an entry of the form
+`{ name = "flight", line = "You can fly." }` like `texts.status` (ADR 0029
+reads `name`). An id with no text
 produces no line, and `check-game` warns.
 
 ### Genre and kits
@@ -367,16 +408,18 @@ effects they grant and the hooks they carry, in order. It is the answer to
   `Gear.exclude`, `Effects`), `lode/util/status.lua` and
   `lode/daemons/status.lua`, the `status { }` constructor, the `scope`, `as`
   and `every` hook fields, `subjects` and `quiet` on `event_kind`, the
-  `grants` and `hooks` item fields, the `item_equip`, `item_unequip`,
-  `gear_tick`, `gear_change`, `status_apply` and `status_end` kinds, the
+  `grants` and `hooks` item fields, the `item_equip` and `status_apply`
+  kinds, the `gear_tick`, `gear_change` and `status_end` notices, carried
+  notice subscribers, `Gear.tick_write`, `Status.finish` and its keep
+  rules, the
   `gear` pulse in `lode/defaults/pulse.lua`, the pulse hookup, one reserved
   field of the player document, two lints, a guide in `doc/lib/` and a
   builder help topic.
 - **ADR 0017** drops its own `contributions` and `gives` pull. Gear acts
   through this ADR. The pulse keeps its caps, lateness and strikes.
-- **ADR 0022** registers "is broken" with `Gear.exclude`, and **ADR 0023**
-  registers "is a stack". **ADR 0026** makes fitted things and set bonuses
-  sources with the same three fields.
+- **ADR 0022** registers "is broken" with `Gear.exclude`, as a tunable
+  default, and **ADR 0023** registers "is a stack". **ADR 0026** makes
+  fitted things and set bonuses sources with the same three fields.
 - **ADR 0016** no longer says that an effect with a duration is an object. It
   is a status. **ADR 0029** gets a `status:` term.
 - A game with no `grants`, no `hooks` and no status file sees no change.
@@ -389,12 +432,14 @@ effects they grant and the hooks they carry, in order. It is the answer to
   `Effects.value` after a wear, a remove, a drop, a destroy and a species
   change; a carried hook running only for its wearer and role; the order
   with global hooks; the tick with `every`, a late beat, a destroyed wearer
-  and a full beat; the seal on `changes`; `gear_change` gained and lost; and
+  and a full beat; the cut on `changes` in `Gear.tick_write`; `gear_change`
+  gained and lost; and
   the limits. **For statuses:** apply in each stacking mode, a refused apply,
   the seal on duration and stacks, expiry against a fake clock, a timer that
   runs late (nothing wrong is granted meanwhile), a refresh that moves the
   heap entry, more due entries than the batch, a dispel by tag and one that a
-  hook cancels, an expiry that a hook cannot cancel, death and destruction, the
+  keep rule stops, a kit rule and a game rule that both run, an expiry that
+  no rule can stop, the `status_end` notice, death and destruction, the
   limit of 32, two statuses that grant one effect, a tick hook under a status,
   a player's save and load (ended dropped, offline time counted) and an NPC
   that is not saved. **Each law also runs with excluders absent** (no
@@ -428,5 +473,6 @@ effects they grant and the hooks they carry, in order. It is the answer to
   in a fight, as `gear_tick`, and adds `ticks`, `dot` and `hot` to a status.
   ADR 0040 makes the default `on_gear_tick` write meters, and death clear
   statuses.
-- **Curses.** An item that cannot be removed is `can_remove` (ADR 0012 hooks),
-  and a cursed effect is a grant. Nothing new is needed, and nothing is shipped.
+- **Curses.** An item that cannot be removed is an item `can_unequip` hook
+  that refuses (ADR 0048), and a cursed effect is a grant. Nothing new is
+  needed, and nothing is shipped.

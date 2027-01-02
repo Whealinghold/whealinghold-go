@@ -28,8 +28,9 @@ Facts we checked:
 - `lode/util/hooks.lua` has `ask` (a `can_*` hook: `true` or a reason of at
   most 200 bytes) and `notify` (an `on_*` hook: failure is logged and changes
   nothing). The wearer uses both (`can_wear`, `on_wear`).
-- ADR 0020 names `item_take` and `item_drop` as kinds and says the
-  per-object hooks of `lode/util/hooks.lua` stay. ADR 0039 and `doc/lib/npc.md`
+- ADR 0020 names `item_take` as a kind and says a drop is not one: the
+  room's `accept` decides it. The per-object hooks of `lode/util/hooks.lua`
+  stay. ADR 0039 and `doc/lib/npc.md`
   say a corpse is not taken by default, and that `can_take` is a hook. No
   such hook exists.
 - ADR 0023 has stacks and says "a pack that fills up ... needs its own ADR".
@@ -46,8 +47,8 @@ Facts we checked:
 What an author needs:
 
 - A number on an item and a limit on a character, with nothing else to write.
-- A spell or skill that makes a load lighter, or one item lighter, for a
-  while, without editing Lode.
+- A spell or skill that makes a load lighter for a while, and an item that
+  is always lighter inside (a bag of holding), without editing Lode.
 - A statue, a fountain or a corpse that cannot be picked up, in one field.
 - A hook named for what happened, on every object, that the author fills in.
 - A rule that the game fully owns: how strong a character is, what being
@@ -71,8 +72,12 @@ Alternatives we weighed:
 - **A flag check in `Object:move`** for an item that cannot be taken. It
   would stop scripts, NPCs and wizards as well. The rule is about a player
   picking something up, so it belongs in the take path.
-- **Weight changed by a skill as a new item class.** A modifier on the
-  object reaches every item and character and needs no class.
+- **Weight changed by a skill as a new item class.** A grant on a source
+  (ADR 0028) reaches every character and needs no class.
+- **A saved modifier set by a call** (`Weight.mod(obj, id, pct)`). Nothing
+  would remove it when the skill or status that set it ends, and it would
+  survive a reboot. A grant is computed from the living's sources, so it
+  ends when its source does.
 
 ## Decision
 
@@ -92,45 +97,43 @@ is `accept`. The take path checks `fixed`. No driver change.
   `Money.weight` (ADR 0035). A class may override it. That is the rule for
   "this item is heavier at night", and it stays a game rule.
 - **`Weight.of(obj)`** is `obj:weight()` plus `Weight.of` of everything the
-  object holds, then the object's modifiers (below), rounded **up**, so
+  object holds, then the object's `weight_mods` (below), rounded **up**, so
   weight is never lost to rounding. It visits at most `weight.walk_cap`
   objects (default 500). Past that it stops, counts `walk_cap` and reports
   the sum as over any limit, so a huge pile cannot run out the time limit
   and cannot be carried.
 - **`Weight.load(who)`** is `Weight.of` of what `who` carries, without the
-  body of `who`, plus `Money.weight(who)` if money is built. Worn items count
-  unless `weight.counts_worn = false`.
+  body of `who`, plus `Money.weight(who)` if money is built, then the
+  living's `weight_pct` grant (below), rounded up. Worn items count unless
+  `weight.counts_worn = false`.
 - ADR 0035's coin weights are whole numbers too. Its `0.02` examples are
   replaced by whole numbers in a smaller unit (ADR 0035 is amended).
 
 ### Modifiers: how skills and spells change a weight
 
-A **modifier** is a percent that is applied to an object's total weight. The
-API works on any object, an item or a living:
+A **modifier** is a percent that is applied to a weight. Modifiers are
+data, never state set by a call, so nothing has to remove them and nothing
+is saved:
 
-    Weight.mod(obj, id, pct)     -- set (id is a string, pct is 0 to 1000)
-    Weight.unmod(obj, id)        -- remove it
-    Weight.mods(obj)             -- a copy: { id = pct }
-
-- On an **item** it changes that item and what is inside it. A feather charm
-  is `mod(sword, "featherlight", 50)`. A bag of holding is `mod(bag, "holding",
-  25)`.
-- On a **living** it changes the whole load the living reports. A lightening
-  spell is `mod(who, "lighten", 70)`.
-- All modifiers of one object multiply. A result is clamped to 0 up to
-  `weight.mod_max` percent (default 1000). A modifier of 0 makes the object
-  weigh 0.
-- An item file may declare permanent ones as data:
-  `weight_mods = { holding = 25 }`.
-- **A modifier has no timer.** The caller removes it: a skill's effect
-  (ADR 0045) ends it, or a status (ADR 0028) does in the step that ends the
-  status. How the two connect is a build detail. Modifiers on a persistent
-  object are saved in its state under the reserved key `_wmods`, as `_wallet`
-  is (ADR 0035). Modifiers on a living are not saved for an NPC, and for a
-  player they are part of the status that put them there.
-- A call changes the object's weight at once, and calls `Weight.touch` for
-  the carrier, so a burden band is right before the next command.
-- The lint warns about a `mod` call with an id that nothing removes.
+- **On an item: `weight_mods`,** class data in the item file. It changes
+  that item and what is inside it. A bag of holding is
+  `weight_mods = { holding = 25 }`. All entries multiply.
+- **On a living: the grant `weight_pct`** (ADR 0028). A source that grants
+  `weight_pct = -30` makes the load 30 percent lighter. `Effects.value`
+  sums the grants of every source, and the load is scaled by
+  `100 + that sum` percent. A lightening spell is a status with the grant,
+  so it ends when the status ends, and a player's status is saved by ADR
+  0028's rules. A worn charm that lightens the load is an item with the
+  grant.
+- A result is clamped to 0 up to `weight.mod_max` percent (default 1000).
+  A percent of 0 makes the object weigh 0.
+- **One item lighter for a while** (a feather charm on one sword) is per
+  copy state, which Lode does not hold. A game that wants it saves its own
+  state and overrides `Object:weight()`.
+- **The band stays right.** A tunable default subscriber of the
+  `gear_change` notice (ADR 0028), `lode/notices/gear_change/burden.lua`,
+  calls `Weight.touch(who)`, because a change of sources can change
+  `weight_pct`. With no `Gear`, there is no grant and no notice.
 
 ### Capacity
 
@@ -180,11 +183,12 @@ only for a living with a capacity.
   `from` is the low end of the band, in percent of capacity. Lode's default
   has these three. A kit or a game replaces them. The band `name` is what
   is spoken, and the `id` is never shown.
-- **`living_burden`** (ADR 0020) is emitted when the band of a living
-  changes. Data: `who`, `from`, `to` (band ids), `load`, `capacity`. It has
-  only an `after` stage that a game hooks for speed, stamina or
-  fatigue. Lode writes the new band in memory. The band is not saved and is
-  worked out again at login. Lode ships no penalty.
+- **`living_burden`** is a notice (`Events.notify`, ADR 0020), not a kind:
+  nothing changes the band, others only hear it. It is sent when the band
+  of a living changes. Data: `who`, `from`, `to` (band ids), `load`,
+  `capacity`. A game subscribes in `game/notices/living_burden/` for speed,
+  stamina or fatigue. Lode writes the new band in memory. The band is not
+  saved and is worked out again at login. Lode ships no penalty.
 - `Weight.touch(obj)` finds the living above `obj` and recomputes its band.
   `Object:move` calls it for the old and the new environment after the
   notifications. A game calls it after it changes a capacity. With no
@@ -207,6 +211,18 @@ only for a living with a capacity.
   Whether a fixed item shows in the room's item list is not changed here.
 - The corpse of ADR 0039 is `fixed` with its own sentence. The hook
   `can_take` that `doc/lib/npc.md` mentions is the one below.
+
+### Reach
+
+`Living:reaches(item, opts)` is the one rule for "an item that this living
+can use where it is". It answers true when the item is in the living's
+pack, or inside a holder (ADR 0048) that is, at any depth, and every holder
+on the way is open (it has no `lock`, or its lock is open). An equipped
+item itself is never in reach. The contents of a worn holder are. With
+`opts.floor = true`, an item that lies on the floor of the living's room,
+not inside anything, is in reach too. Crafting inputs (ADR 0024) and
+consumables (ADR 0049) use it without `floor`, and salvage (ADR 0025) with
+it. Without ADR 0048 there are no holders, so it means "in the pack".
 
 ### Interaction hooks
 
@@ -239,26 +255,41 @@ fields in an `item { }` or
 - **Where they run.** The three `Living` methods (`take`, `drop`, and the
   new `give`) are the only path. A loot, a shop or a quest that moves an
   item and wants the hooks calls them, or calls `Hooks` on the same names.
-- **Order in `take`:** find the item, refuse a living one, then `fixed`, then
-  `can_take`, then the move (whose `accept` checks capacity), then `on_take`,
-  then a save of the destination if persistent. `drop` and `give` follow the
-  same order with their own hooks. Any refusal is one spoken sentence.
+- **The order in `take`, once.** The first refusal stops with one spoken
+  sentence and changes nothing:
+  1. find the item, and refuse a living one;
+  2. `fixed`, then the item's `can_take`;
+  3. the event `item_take` (below): `modify` holds game rules and may
+     cancel, and `apply` is the move, whose `accept` checks capacity;
+  4. the item's `on_take`, after `apply` and before the `after` stage;
+  5. a save of the destination, if persistent.
+
+  `give` follows the same steps with its own hooks, and adds the receiver's
+  checks of ADR 0055 (`can_receive` and consent, kept by the `item_give`
+  seal, ADR 0020). `drop` has no event (ADR 0020, "What earns a kind"):
+  after the item's `can_drop`, step 3 is the move itself, and the room's
+  `accept` decides, so a rule such as "nothing is dropped in the shrine" is
+  the room's. The item's `on_drop` follows. A drop step of a quest (ADR
+  0032) is checked from there: Lode's room calls `Quests.check` after a
+  drop it accepted, when quests are built. Each check runs in one step
+  only: the event's `base` stage has no shipped hook for `fixed` or the
+  `can_*` hooks.
 - **Two layers** (ADR 0020). These are per-object hooks: they answer "may
   this item do this, and what does it do?". A rule that is not tied to one
   object ("nothing is taken in a sanctuary") is a `modify` hook on the
-  pipeline kinds below.
-- **The pipeline kinds** `item_take`, `item_drop` and `item_give` wrap the
-  three methods. Data: `who`, `item`, `from` or `to`, `count`, `reasons`. The
-  `base` stage holds Lode's core hooks: `fixed`, then the item's `can_*`
-  hook. `modify` is for game rules and may cancel with a sentence. `apply`
-  is the move. The per-object `on_*` hook runs after `apply`, before the
-  `after` stage. A game with no hooks pays one event for each take.
+  pipeline kinds below. A drop lands in one room, so its rule is that
+  room's `accept`. ADR 0048 uses the same shape for equip.
+- **The pipeline kinds** `item_take` and `item_give` wrap step 3 of `take`
+  and `give`. Data: `who`, `item`, `from` or `to`, `count`,
+  `reasons`. A game with no hooks pays one event for each take.
 - `give <item> to <who>` is a command. It uses `Living:give`, which checks
   that the other living is in the same room. The receiver's capacity is
   checked by `accept`, with no force. **Amendment (ADR 0055):** the receiver
   is asked first (`can_receive`), an NPC takes only what its `wants` lists,
   and a give to a player is an offer that the player accepts. `item_give`
-  data gains `via` and `receiver`.
+  data gains `via`, `receiver` and `consent`. The consent is kept by the
+  `item_give` seal, and `receiver`, `item` and `consent` are fixed fields
+  (ADR 0020).
 
 ### Commands and what the player hears
 
@@ -292,8 +323,8 @@ Lode's defaults give no capacity, so a game with no file sees no change.
 ### Persistence
 
 - The item's `weight`, `fixed`, `holds` and `weight_mods` come from its file.
-  They are not saved. Modifiers set at run time are saved only for a
-  persistent object, under `_wmods`.
+  They are not saved. The `weight_pct` grant comes from the living's
+  sources, which ADR 0028 computes, so no modifier is saved.
 - Burden is not saved.
 - Nothing else is new. The moved items already persist (ADR 0010, 0023).
 
@@ -310,8 +341,7 @@ Lode's defaults give no capacity, so a game with no file sees no change.
 - a `bands` list that does not start at 0, is not ascending, or has a
   duplicate id;
 - a `weight.show = true` with no capacity anywhere (a warning);
-- a modifier id set with `Weight.mod` that no code removes (a warning, a
-  scan of the source, so it can miss some);
+- a `weight_pct` grant that is not a number;
 - a `holds` that is less than the weight of the item's own file contents
   (for example a chest that spawns a load it cannot hold).
 
@@ -325,13 +355,14 @@ No item or hook id is a label.
 ## Consequences
 
 - No driver change. The work is `lode/util/weight.lua` (pure: `of`, `load`,
-  `fits`, modifiers and bands), `Object:weight`, the interaction methods on
-  `Item` and `Living` (and `on_examine` on `Object`), `Living:give`, changes to
-  `Living:accept`, `take` and `drop`, the `fixed`, `holds` and `weight_mods`
-  fields and the new hook fields in the schema, the `item_take`, `item_drop`,
-  `item_give` and `living_burden` kinds, `give`, `inventory` and `examine` text,
-  `texts.carry`, the lint, a guide `doc/lib/weight.md`, and a builder help
-  topic.
+  `fits`, modifiers and bands), the `gear_change` burden subscriber,
+  `Object:weight`, the interaction methods on `Item` and `Living` (and
+  `on_examine` on `Object`), `Living:give`, `Living:reaches`, changes to
+  `Living:accept`, `take` and `drop`, the `fixed`, `holds` and
+  `weight_mods` fields and the new hook fields in the schema, the
+  `item_take` and `item_give` kinds, the `living_burden` notice, `give`,
+  `inventory` and `examine` text, `texts.carry`, the lint, a guide
+  `doc/lib/weight.md`, and a builder help topic.
 - **Contracts change first** (`AGENTS.md`). `doc/contracts/object-model.md`
   changes in L2 (`Object:move(dest, opts)`, `opts` passed to `accept` and
   `release`, `force`) and in L12 (the hook names and the fields `fixed`,
@@ -341,30 +372,32 @@ No item or hook id is a label.
 - **Other ADRs are amended.** ADR 0035: whole weights, and the carry rule now
   lives here. ADR 0023: "weight and capacity" points here. ADR 0027: the
   build order, the `carry{event}` name, the vocabulary and the list of
-  quantities that Lode holds. ADR 0046: a buy checks `Weight.fits` in a core
-  hook before any money moves, and a sale asks `can_drop`.
-- ADR 0020's kinds grow by two, `item_give` and `living_burden`. `item_take`
-  and `item_drop` are already named there. The law that keeps the list below
-  64 stays.
+  quantities that Lode holds. ADR 0046: a buy (a `wallet_pay` and an
+  `item_give` run together) checks `Weight.fits` before any money moves,
+  and a sale asks `can_drop`.
+- `item_take` and `item_give` are on the closed list of kinds (ADR 0027).
+  A drop is a method and a burden change is a notice, so they add no kind.
 - **Soft dependencies only.** The hooks, `fixed` and weight need nothing
-  else. The events need ADR 0020. Stack counts use ADR 0023 and money uses
-  ADR 0035 when they are built. A law runs with each absent.
+  else. The events and the notice need ADR 0020. Stack counts use ADR 0023
+  and money uses ADR 0035 when they are built. A law runs with each absent.
 - A game that writes its own `accept` and does not call `Weight.fits` has
   turned off capacity for that class. The guide says so, and the lint warns
   when a game `accept` does not mention it.
 - Needs a lexlegis law with a model of livings, items, containers and a room
   over: `Weight.of` for nesting, stacks, money and modifiers, with the
-  round-up; modifier multiply and clamp, set and unset; `fits` for a living,
+  round-up; `weight_mods` multiply and clamp, a `weight_pct` grant that
+  comes and goes with its source; `fits` for a living,
   a container and a container inside a carried bag, and the skip when `from`
   is inside the same living; a refused move that changes nothing; force and
   what it does not skip; a limit that falls while the character is over
   (nothing drops, nothing enters); a take of part of a stack; a give; the
-  walk cap; burden bands at each edge, and one event for each change; `fixed`
+  walk cap; burden bands at each edge, and one notice for each change; `fixed`
   through `take` and not through `move`; each hook's order in `take`, `drop`
   and `give`; an ask hook that raises; `on_get` as an alias; the pipeline
-  kinds, with a `modify` that cancels; and saved modifiers on a persistent
-  object. It runs with no kit, with the fantasy kit and with the cyber test
-  kit. It is checked with mutation tests through `scripts/capped`
+  kinds, with a `modify` that cancels; a drop that the room's `accept`
+  refuses; and a reboot that leaves no
+  modifier behind. It runs with no kit, with the fantasy kit and with the
+  cyber test kit. It is checked with mutation tests through `scripts/capped`
   (`AGENTS.md`). A timeout cannot be tested in a law.
 - Accessibility: weight is a whole number and a comparison in words, once
   ("12 of 40"). A refusal says both numbers. A band is a word and is spoken
@@ -376,7 +409,7 @@ No item or hook id is a label.
   `get from` and the contents list. `holds` and `accept` work for a script
   without it.
 - **Encumbrance penalties.** Speed, stamina, a fumble chance. They are game
-  hooks on `living_burden`. Lode ships none.
+  subscribers of the `living_burden` notice. Lode ships none.
 - **A strength formula.** The game overrides `Living:capacity`.
 - **Volume** (how much room an item takes) as a second limit. It would add a
   second number to each item and a second refusal. It can follow.
@@ -384,10 +417,8 @@ No item or hook id is a label.
   item line of ADR 0027 is left alone until players ask for it.
 - **A maximum that one hand can hold,** and carrying by slot. That is a game
   rule over the slots of ADR 0012.
-- **A modifier with a built-in timer.** Callers end it today. If many games
-  write the same timer we add `Weight.mod(obj, id, pct, ticks)` later.
 - **Dropping items when over the limit,** such as a collapsing bridge or a
-  pack that splits. A game hooks `living_burden`.
+  pack that splits. A game subscribes to `living_burden`.
 - **Whether a fixed item shows in the room's item list.** A scenery flag
   may follow.
 - **A `put` or a `throw` that moves an item between livings at range,** and

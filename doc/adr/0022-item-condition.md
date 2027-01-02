@@ -28,21 +28,24 @@ Facts we checked:
   mechanism: **durability** and **condition** are two of them. Lode stores
   them, saves them and shows their band. It never compares one to a stat. A
   wear rate, a repair amount and a stat are game quantities.
-- ADR 0020 (proposed, revised) gives an event pipeline with open kinds, the
-  stages `base`, `modify`, `cap`, `seal`, `apply` and `after`, core hooks and
-  seals that a game cannot remove. ADR 0027 gives kits, the word **band**, and
-  the one item line `[count ]name[ (band)]` built by `label(item)`. ADR 0028
-  says which items are gear sources.
+- ADR 0020 (proposed, revised) gives an event pipeline, and says a change earns
+  a kind only for an outside rule, stacked rules, a preview or an invariant
+  ("What earns a kind"). Otherwise it is a method, with kit rules as config
+  functions, or a notice (`Events.notify`). ADR 0027 gives kits, the word
+  **band**, and the one item line `[count ]name[ (band)]` built by
+  `label(item)`. ADR 0028 says which items are gear sources.
 - A saved item node is `{p, u, s, c, w}`. `s` is the item's `save_state()`
   data, which an item author may define in the item schema. There is a cap of
   4 KiB per item state (object-model rule 7).
 - Rule 8 of the object model: only items with `persist = true` that were not
-  spawned are saved. A spawned item, for example loot, is lost at logout.
+  spawned are saved. A spawned item (one that a room's spawn list made,
+  `lode/std/room.lua`) is not saved, and neither is any item without
+  `persist = true`.
 - The std wearing code (`wearer.lua`, "Refuse while a higher layer covers")
   refuses to remove an item while a higher layer covers any of its slots.
-- There are no skills yet. ADR 0015 (player stats) has none. ADR 0027 ("Not
-  decided here") says each ADR that needs a skill calls `who:skill_level(id)`
-  if the game defines that method, and treats a missing method as no skill.
+- ADR 0045 owns skills. Its daemon asks `who:knows_skill(id)` (whether a
+  character knows a skill) and `who:skill_level(id)` (how good they are). A
+  missing `skill_level` method is level 0 and does not block use.
 - The object-model contract and `doc/driver/persistence.md` must be changed
   before code, so this ADR lists the change and does not make it.
 
@@ -50,7 +53,7 @@ Facts we checked:
 
 ### What this ADR needs, and what it does not
 
-**Needs:** the event pipeline of ADR 0020 (kinds, a seal, a core hook) and
+**Needs:** the notices of ADR 0020 (`Events.notify`) and
 wave 0 of ADR 0027 (`label()`, tags). Nothing else must exist. Every other
 link below is a registration, or a check that is skipped when the other
 system is missing. Condition calls nothing in them by name, and a law runs
@@ -63,7 +66,7 @@ condition with each one absent.
 | Crafting (0024) | a game may wear a tool with `Condition.wear` | nothing. Crafting calls condition, never the reverse |
 | Grades (0021) | the grade word is in the same item line | the line has only the band |
 | Encounter report | a band change joins the round's event line | it goes straight to the holder |
-| Skills | repair asks `who:skill_level(id)` | a category with `skill = false` needs none |
+| Skills (0045) | a repair is a use of the `repair_<category>` skill | a category with `skill = false` needs none |
 | A kit | finer bands and categories | three neutral bands and no categories |
 
 An item may have **durability** (how much it can take) and a saved
@@ -86,40 +89,47 @@ supplies the numbers and the events.
   merge, and a stack has none, so the question of a merged stack's condition
   does not arise.
 
-### Condition changes by events only
+### Condition changes by two calls only
 
-There is no timer, no pulse and no drip with time. Only three calls change
-condition, and each one emits an event (ADR 0020). The kinds are `noun_verb`:
+There is no timer, no pulse and no drip with time. Only two calls change
+condition. Neither is an event kind (ADR 0020, "What earns a kind", and the
+list in ADR 0027). Both are plain methods of the module. The rules that
+change them are config functions, and the clamp lives in the one write:
 
-- `Condition.wear(item, amount, why)` emits kind `item_wear`.
-- `Condition.repair(item, amount, by, why)` emits kind `item_repair`.
-- When a wear brings condition to 0, the same call also emits `item_break`
-  as a follow-up (`ev:emit`), so a game can hook the moment it breaks.
+- `Condition.wear(item, amount, why)` takes condition away.
+- `Condition.repair(item, amount, by, why)` gives it back.
+- When a wear brings condition to 0, the call sends the notice
+  `Events.notify("item_break", { item = item, holder = who })`. A game
+  subscribes in `game/notices/item_break/<name>.lua` to hear the moment it
+  breaks.
 
-Lode emits none of them by itself. A game calls them: when a blow lands, when
-a fire burns, when a craftsperson works. The default stages apply: `base` for
-Lode's own rules, `modify` for the game and the world, `cap` for limits, `seal`
-for the invariant, `apply`, which is the one write, and `after` to observe.
-Examples a game may hook at `modify`: "a festival blessing halves wear", "a
-town workshop repairs half as much as a master".
+Lode calls neither by itself. A game calls them: when a blow lands, when a
+fire burns, when a craftsperson works.
 
-- `data` has `item`, `amount` (a whole number of 1 or more), `why`, and for a
-  repair `by` and `skill`.
-- **The clamp is a seal, not a hook.** Lode's `seal` on `item_wear` and
-  `item_repair` (ADR 0020) keeps the new condition between 0 and `durability`.
-  It only tightens, and a game cannot remove or replace it. No hook can push a
-  saved number out of range.
-- **"A broken item gives nothing" is a core hook.** It is a Lode default with
-  `core = true`. A game file cannot remove or replace it, and `check-game`
-  reports an attempt as an error. It is policy, not an invariant of the
-  numbers, so it is a hook and not a seal. See "Broken".
-- The result is always a whole number. Amounts are cut with `math.floor`.
-- A seal adds no reason, and the clamp is exempt from the rule that no change
-  is silent (ADR 0020: a seal that tightens a value adds no reason).
-- **After the write,** when ADR 0028 is built, the `after` stage of
-  `item_wear`, `item_repair` and `item_break` calls `Gear.changed(who)` for
-  the holder, because a break or a repair can change which items are
-  sources. With no `Gear`, the call is skipped.
+- **Rules are config functions.** `condition.wear_rules` and
+  `condition.repair_rules` in `game/config/condition.lua` are tables of
+  functions keyed by id, merged by layer with `Config.merge_by_id` (defaults,
+  kits, game; ADR 0027). Each is `function(item, amount, why)` (a repair rule
+  also gets `by` and the skill level) and returns the new amount and an
+  optional reason. They run in id order, so a kit's rule and the game's rule
+  both run. Examples: "a festival blessing halves wear", "a town workshop
+  repairs half as much as a master". `false` removes a kit's rule.
+- **One write keeps the clamp.** Both methods end in one private write,
+  `Condition.set(item, value)`, the only code that changes the saved
+  condition. It keeps the value between 0 and `durability`. A game that
+  overrides `wear` or `repair`, or a rule that returns any number, cannot
+  skip it, so no rule can push a saved number out of range. The clamp adds
+  no reason: the player did not ask about a limit.
+- The amount is a whole number of 1 or more, and the result is always a
+  whole number. Amounts are cut with `math.floor`. A rule that returns 0 or
+  less makes the call do nothing.
+- **"A broken item gives nothing" is a tunable default,** not a rule
+  function. Being a source is not a change of condition, so no call can
+  hold the rule. It is a `Gear.exclude` predicate (ADR 0028) that a game may
+  switch off. See "Broken".
+- **After the write,** when ADR 0028 is built, `Condition.set` calls
+  `Gear.changed(who)` for the holder, because a break or a repair can change
+  which items are sources. With no `Gear`, the call is skipped.
 
 ### Bands, and what a player reads
 
@@ -160,9 +170,10 @@ id, each with a `from` percent. The ids are internal. A player reads the
   `Text.of(12, 40)`, which reads "12 of 40" aloud): "Battered, 12 of 40."
   Reader mode says it without symbols.
 - **A band change is told once for each band, not each hit,** and it is told
-  through the event, not by a direct message. It is an `after` hook of
-  `item_wear` and `item_repair` that checks whether the band changed:
-  - When an encounter runs, the hook passes the sentence to the encounter's
+  by `Condition.set`, which checks whether the band changed and then calls
+  the config function `condition.tell_band(item, band)` (a game or a kit
+  replaces it by layer):
+  - When an encounter runs, it passes the sentence to the encounter's
     event line, so it counts in the round report's word budget and the round
     is not flooded (`doc/lib/report.md`).
   - With no encounter, it goes straight to the holder.
@@ -170,8 +181,9 @@ id, each with a `from` percent. The ids are internal. A player reads the
   - The sentence is short and active: "Your Keen sword is battered." "Your
     Keen sword is broken." "Your Keen sword is mended." Reasons are cut to the
     report budget and escaped like any game text.
-  - A blow inside a band is silent. A game may override the hooks by name.
-  - Seal clamps are silent by the ADR 0020 rule.
+  - A blow inside a band is silent. A game may replace `tell_band` to say
+    it another way.
+  - The clamp is silent.
 
 ### Broken
 
@@ -193,6 +205,12 @@ id, each with a `from` percent. The ids are internal. A player reads the
   grants no effect, runs no carried hook, and nothing fitted into it is
   active. The rule is this ADR's. ADR 0028 knows only the registry, and reads
   no `durability` field.
+- **It is a tunable default.** `condition.exclude_broken` (default `true`)
+  in `game/config/condition.lua` turns the registration off. A game that
+  wants a broken lamp to still shine, but broken armour to give nothing,
+  sets it to `false` and registers its own `Gear.exclude` predicate (for
+  example, broken and tagged `armour`). The builder command lists the
+  predicates in force.
 - A broken item **can be repaired**. Nothing is destroyed, and it does not
   leave the game. A repair that lifts it above 0 makes it a source again
   (`Gear.changed`, above).
@@ -212,21 +230,25 @@ Repair is done by a character with a skill. An item says which one repairs it:
   kit gives `armor`, `jewelry` and `weapons`, and only the fantasy kit does.
   A cyberpunk game might write `implants` and `firmware`, and a
   science-fiction game `hulls` and `sensors`.
-- A category may set `skill = false`. Then repair needs no skill, and the
-  hooks still decide who may repair, so a machine, a shop or any character can
-  mend that category. A game with no skills at all uses this.
+- A category may set `skill = false`. Then repair needs no skill: the
+  command calls `Condition.repair` at once, and the repair rules still decide
+  who may repair, so a machine, a shop or any character can mend that
+  category. A game with no skills at all uses this.
 - The skill for a category is `repair_<category>`, so the fantasy kit gives
   `repair_armor`, `repair_jewelry` and `repair_weapons`.
-- **How the skill is asked.** `Condition.repair` asks `by:skill_level(id)` if
-  the game defines that method on the character. No such method means **no
-  skill** (ADR 0027 "Not decided here"). A character with no skill gets one
-  plain sentence: "You do not know how to mend that." Lode has no skills of
-  its own, so a game with no skills system sets `skill = false`. A staff
-  character may repair anything, as for `Patron.ordain` in ADR 0019.
+- **A repair is a use of that skill** (ADR 0045). The repair command runs
+  it with `Skills.use`, so the skill's `skill_start` holds every rule that
+  may stop or slow a repair (a silence, a town law, a workshop that is
+  closed), and its probe can say whether a repair would work. The skill's
+  effect calls `Condition.repair` with the caster as `by` and `ctx.level`
+  as the level. A character who does not know the skill gets one plain
+  sentence: "You do not know how to mend that." A missing `skill_level`
+  method is level 0 and does not block. The default `knows_skill` is false
+  for a player, so a game with no skills system sets `skill = false`. A
+  staff character may repair anything, as for `Patron.ordain` in ADR 0019.
 - How much a repair restores, what it costs and how long it takes are game
-  rules. The skill level goes into `data.skill`, and a `modify` hook scales the
-  amount. Lode ships no formula. Timed work fits the timed-action design
-  of ADR 0016.
+  rules. The skill's cost and ticks give the cost and the time (ADR 0016),
+  and a repair rule scales the amount by the level. Lode ships no formula.
 - An item with `durability` but no `repair` category cannot be repaired. It is
   a warning in `just check-game`. An item whose `repair` names no configured
   category is an error, and so is any `repair` in a game that has no
@@ -291,11 +313,12 @@ logout).
 - No driver change. The work is `lode/util/condition.lua`,
   `lode/defaults/condition.lua`, `lode/kits/fantasy/config/condition.lua`,
   two fields in the item schema (`durability` and `repair`), the band in
-  `label()`, the reserved key in the item node, the three event kinds, the
-  seal and the core hook, a lint, a guide in `doc/lib/` and a builder help
-  topic.
+  `label()`, the reserved key in the item node, the `wear` and `repair`
+  methods with their rule tables, the clamping write, the `item_break`
+  notice, the `Gear.exclude` registration and its switch, a lint, a guide in
+  `doc/lib/` and a builder help topic.
 - The contract note (`s._cond`) and `doc/driver/persistence.md` come first.
-- Only ADR 0020 (the pipeline, seals and core hooks) and wave 0 of ADR 0027
+- Only ADR 0020 (notices) and wave 0 of ADR 0027
   (`label()`, tags) must be built first. The kit layer, stacks (0023) and gear
   (0028) are **not** needed. Condition is one of the smallest item systems, and
   a survival game may take it alone.
@@ -304,20 +327,20 @@ logout).
   part of the contract (`doc/contracts/`).
 - Needs a lexlegis law with a model: the band for every condition from 0 to
   `durability` at several durabilities, wear and repair with clamping, a band
-  change told once (through the encounter line, straight to a holder, and not
-  at all with no holder), a hook that changes the amount, a hook that raises,
-  an item with no `durability`, and the repair check for staff, a skilled
-  character and one with no skill method. **Decoupling:** the same law runs
-  with no `Gear`, with no stacks and with no kit, and it checks that the
-  exclusion is registered when `Gear` exists and absent when it does not.
-  **A law for the seal:** no hook
-  order or content can leave condition below 0 or above `durability`, and the
-  core hook cannot be removed by a game file. **Save and restore:** below
-  full, full, a bad value, `durability` raised after wear (the same wear is
-  kept), `durability` lowered (clamped to broken) and `durability` removed
-  (ignored); an author `save_state` that is not clobbered; and a spawned item
-  that does not persist. Checked with mutation tests like `EncounterLaw`, run
-  through `scripts/capped`.
+  change told once (through the encounter line, straight to a holder, and not at
+  all with no holder), a rule that changes the amount, a rule that raises, a kit
+  rule and a game rule that both run, the `item_break` notice, an item with no
+  `durability`, and a repair by staff, a skilled character, one who does not
+  know the skill, and one with no `skill_level` method (level 0).
+  **Decoupling:** the same law runs with no `Gear`, with no stacks and with no
+  kit, and it checks that the exclusion is registered when `Gear` exists, absent
+  when it does not, and absent when `exclude_broken` is `false`. **A law for the
+  clamp:** no rule, and no override of `wear` or `repair`, can leave condition
+  below 0 or above `durability`. **Save and restore:** below full, full, a bad
+  value, `durability` raised after wear (the same wear is kept), `durability`
+  lowered (clamped to broken) and `durability` removed (ignored); an author
+  `save_state` that is not clobbered; and a spawned item that does not persist.
+  Checked with mutation tests like `EncounterLaw`, run through `scripts/capped`.
 - Metrics: one name, `condition{event}` (ADR 0027), with a fixed `event` label
   of `wear`, `repair`, `break` and `band`. No item, player or category is a
   label.
@@ -328,12 +351,12 @@ logout).
 ## Not decided here
 
 - **Wear on a hit.** Armour and weapon wear from combat is a kit `after`
-  hook on `living_damage` that calls `Condition.wear` (ADR 0040). Lode ships
-  none by default.
+  hook on `living_damage` (still a kind) that calls `Condition.wear` (ADR
+  0040). Lode ships none by default.
 
 - **One number for the whole item.** An item has one condition. A suit with
   separate plates, or a cyber-limb with several systems, would need parts that
-  each have a condition. That is an extension, and the events and bands would
+  each have a condition. That is an extension, and the methods and bands would
   serve it.
 - **Things that are not items.** Ships, buildings and vehicles have a
   condition in some games. They could use the same module, and this ADR does
@@ -343,12 +366,11 @@ logout).
   later, and we have not decided that.
 - **Who is the repairer.** A craftsperson NPC, a player with the skill, or a
   shop that charges coin. Each is a game rule that calls `Condition.repair`.
-- **The skills system.** Repair calls `who:skill_level(id)` if the game
-  defines it. The shape of skills themselves is not decided (ADR 0027).
+- **The skills system** is ADR 0045. A repair is one use of a skill.
 - **Selling or trading a broken item,** and whether it loses value.
 - **A maximum that falls with repairs,** as some games do. Not in this design:
   repair always reaches the full `durability`.
 - **What a broken item does for things other than stats,** such as light from a
   lamp or armour that still covers a slot. A game decides with `broken`. Its
-  effects are off by the core hook, and a game that wants more must use its
-  own kind.
+  effects are off by default, and a game that wants more switches off
+  `exclude_broken` and registers its own predicate (see "Broken").

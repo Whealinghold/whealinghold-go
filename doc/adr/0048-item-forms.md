@@ -29,8 +29,9 @@ Facts we checked:
   goes in a `grip` slot, so there is no new mechanism for it. ADR 0041
   says a living with no slot for a held thing cannot hold it.
 - ADR 0028 makes an item a source of effects only when it is worn or held.
-  It adds `item_equip` and `item_unequip` events. ADR 0022, 0021 and 0026 add
-  condition, grade and sockets to "gear".
+  It adds the `item_equip` event. ADRs 0021, 0022 and 0026
+  add level and grade, condition and sockets to items. A fitted thing, a
+  tool, a station and a loot item use them too, not only worn gear.
 - There is no container class. ADR 0034 says any object can hold others, and
   that a chest is an item that uses the lock trait. ADR 0039 makes a corpse an
   optional container. ADR 0047 gives `holds` and the `accept` gate.
@@ -130,40 +131,70 @@ Every form inherits what ADR 0047 puts on `Object` and `Item`: `weight`,
 An equippable is an item that occupies one or more slots of a living while it
 is in use. It owns the part of ADR 0012 that is about the item.
 
-- Fields: `covers` (the grammar of `doc/lib/slots.md`, unchanged), `needs`
-  (below), and the optional ADR 0021, 0022, 0026 and 0028 fields (`grade`,
-  `durability`, `sockets`, `grants` and the hooks they define). Those ADRs
-  add their fields to **equippable and its children only**. The schema for a
-  plain item rejects them.
+- Fields: `covers` (the grammar of `doc/lib/slots.md`, unchanged) and
+  `needs` (below).
+- **Fields of other ADRs are on every item.** `level` and `grade` (ADR
+  0021), `durability` and `repair` (ADR 0022), `sockets` and `socket` (ADR
+  0026), and `grants` and `hooks` (ADR 0028) are item fields, not
+  equippable ones. A fitted thing is often a plain item with `socket` and
+  `grants`. A tool or a station may have `durability`. Any loot item may
+  have a `level`. What a form limits is where a field **takes effect**:
+  `grants` and `hooks` act only while the item is a source (ADR 0028:
+  equipped, or fitted into an equipped item). The lint warns about a field
+  that can have no effect, such as `grants` on an item that is neither
+  equippable nor has a `socket`. A stack still has no `durability` (ADR
+  0022).
 - **State.** `item.worn` (the slot list) stays as ADR 0012 has it. Every move
   clears it. The saved form `w` is unchanged.
-- **Item hooks.** Every equippable has:
+- **Hooks.** One set, the same names on the living and on the item, for
+  every form:
 
-  | Hook | Kind | Arguments | Runs | Default |
-  |------|------|-----------|------|---------|
-  | `can_equip` | ask | `who`, `slots` | before the item is set | `true` |
-  | `on_equip` | notify | `who`, `slots` | after | nothing |
-  | `can_unequip` | ask | `who` | before it is cleared | `true` |
-  | `on_unequip` | notify | `who` | after | nothing |
+  | Hook | Kind | On | Arguments | Default |
+  |------|------|----|-----------|---------|
+  | `can_equip` | ask | living | `item`, `slots` | `true` |
+  | `can_equip` | ask | item | `who`, `slots` | `true` |
+  | `can_unequip` | ask | living | `item` | the layer check of ADR 0012 |
+  | `can_unequip` | ask | item | `who` | `true` |
+  | `on_equip` | notify | both | as `can_equip` | nothing |
+  | `on_unequip` | notify | both | as `can_unequip` | nothing |
 
-  `slots` is a copy of the slot ids. An ask hook is pure and returns `true` or
-  a short sentence. A notify hook may write and cannot undo. These are the
-  item's own hooks. A cursed item is a `can_unequip` that refuses, with the
-  words the author chooses.
-- **Living hooks.** The hooks of ADR 0012 stay where they are, on the wearer:
-  `can_wear`, `can_remove`, `on_wear`, `on_remove`. They become the
-  wearable forms of four generic ones, `can_equip`, `can_unequip`, `on_equip`
-  and `on_unequip`, which every form calls. A wearable also calls the
-  `wear` ones, and a wieldable the `wield` ones (below), so no existing code
-  changes. The order is: the living's hook, then the item's hook. Any refusal
-  stops. Nothing is left half set.
-- **The events.** A successful equip emits `item_equip` and an unequip
-  emits `item_unequip` (ADR 0028), with `mode` set to `"wear"`, `"wield"` or
-  `"equip"`. Their `apply` is the write of `worn`. The seal keeps ADR 0012's
-  invariants (all slots or none, no slot twice).
-- **`needs`.** An optional requirement text (ADR 0029) that is checked at
-  `can_equip`, with its spoken refusal. If ADR 0029 is not built, `needs` is
-  an error in the lint, and the author writes a `can_equip` hook.
+  `slots` is a copy of the slot ids. An ask hook is pure and returns `true`
+  or a short sentence. A notify hook may write and cannot undo. A cursed
+  item is an item `can_unequip` that refuses, with the words the author
+  chooses.
+- **Old names are aliases.** ADR 0012's wearer hooks `can_wear`,
+  `can_remove`, `on_wear` and `on_remove` still work: on a living that does
+  not define the generic hook, the old name runs in its place, so no
+  existing code changes. A living with both runs the generic one, and the
+  lint warns. There are no separate `wield` hooks: a hook reads
+  `item:form()` if it cares.
+- **The order, once.** Equip runs these steps, and the first refusal stops
+  with one spoken sentence and changes nothing:
+  1. the living's `can_equip`;
+  2. the item's `needs`, if any, then its `can_equip`;
+  3. the event `item_equip` (ADR 0028), with `mode` set to `"wear"`,
+     `"wield"` or `"equip"`. `modify` holds game rules and may cancel. The
+     seal keeps ADR 0012's invariants (all slots or none, no slot twice).
+     `apply` is the write of `worn`;
+  4. the living's `on_equip`, then the item's, after `apply` and before the
+     `after` stage.
+
+  A rule tied to one object is a hook in step 1 or 2. A rule that is not
+  ("no armour in the temple") is a `modify` hook in step 3. Nothing else
+  may refuse.
+- **Unequip is a method, not an event** (ADR 0020, "What earns a kind").
+  `Living:unequip(item)` asks the living's `can_unequip`, then the item's.
+  Then it makes the one write, `Wearer:unwear`, which clears every slot of
+  the item at once, so all or none holds here too and an override that
+  skips a parent cannot leave half a worn item. Then the living's
+  `on_unequip` runs, then the item's. Last, the write sends the
+  `gear_change` notice with `removed` set (ADR 0028), always, even when no
+  effect changed, so a quest step (ADR 0032) or any other watcher hears
+  the removal. A rule that stops a removal belongs to the item (a curse) or
+  the living.
+- **`needs`.** An optional requirement text (ADR 0029), checked in step 2
+  with its spoken refusal. If ADR 0029 is not built, `needs` is an error in
+  the lint, and the author writes an item `can_equip` hook.
 - **Listing.** `Living:equipped()` lists every equippable in use, in slot
   order (the `wearing()` of ADR 0012, widened). `Living:wielded()` lists the
   ones in `grip` slots, and `Living:worn_items()` the ones in other slots.
@@ -180,8 +211,8 @@ A wearable is an equippable that is put on a body. It is the form of what ADR
   part means what it does today.
 - Verbs: `wear <item>` and `remove <item>`, as now. Their words are in
   `texts`. `equipment` lists what is in use, as now.
-- Hook names: the wearer's `can_wear`, `can_remove`, `on_wear` and
-  `on_remove` run for it.
+- Hook names: the generic four, with ADR 0012's `can_wear`, `can_remove`,
+  `on_wear` and `on_remove` as their aliases.
 - Messages: "You wear the breastplate." and "You remove the breastplate.".
   A refusal names the blocker, as now ("Your torso is already covered by your
   breastplate.").
@@ -204,8 +235,7 @@ layers, and can be swapped as a whole.
   from the form, and `unequip <item>` undoes any form. The words are in
   `texts`, so a game may say `draw` and `sheathe`. `remove` works on any
   equippable too.
-- Hook names: the wearer's `can_wield`, `on_wield`, `can_unwield` and
-  `on_unwield`, with the generic four.
+- Hook names: the generic four. There are no `wield` hooks.
 - Messages: "You wield the sword." and "You put the sword away."
 - **What it means in a fight is not here.** A wieldable gives combat a list
   (`Living:wielded()`), its `tags`, its `game` table and its grants. The
@@ -231,8 +261,14 @@ a hollow staff is `form = "wieldable"` with `holds`.
 - **Contents are ordinary objects.** A holder uses no new storage. The
   driver's containment holds them (ADR 0010). A persistent holder saves them
   like any carried item, counted inside the 200-item limit of the
-  object-model contract. `_lock` (ADR 0034) and `_wmods` (ADR 0047) are its
-  saved state keys.
+  object-model contract. `_lock` (ADR 0034) is its saved state key.
+- **Sockets are not contents.** An item may be a holder and have sockets
+  (ADR 0026). A fitted thing is a child of the item too, but the item's
+  `_sockets` list names it, and the holder skips every child so named:
+  `look in` does not list it, it does not count against `max_items`, and
+  `get from` cannot take it (only `Socket.remove` can). A plain `put` goes
+  into the contents, never into a socket. The weight of a fitted thing
+  counts, as for any child (ADR 0047).
 - **Gate.** Its `accept` refuses, in this order: a loop or too deep
   (`container.max_depth`, default 3, a setting); closed or locked ("It is
   closed.", only with a `lock`); `max_items`; `holds`. `opts.force`
@@ -257,19 +293,22 @@ a hollow staff is `form = "wieldable"` with `holds`.
   a counted stack, ADR 0023) through `accept`. `get from` is `Living:take`
   with a `from`. Both work with the quantity grammar of ADR 0023 when it is
   built.
-- **Events.** `item_put` (new, `noun_verb`, in ADR 0020's list) wraps `put`.
-  A take from a holder is `item_take` with `from`. `open`, `close`, `lock`
-  and `unlock` are ADR 0034's.
+- **Events.** `put` is not an event kind (ADR 0020, "What earns a kind"):
+  the holder decides for itself, through its `accept` gate and its
+  `can_insert` hook. A take from a holder is `item_take` with `from`.
+  `open`, `close`, `lock` and `unlock` are ADR 0034's.
 - **What the player hears.** `examine` says the state first and then the
   contents, in the order the objects are held:
 
       The chest is open. Inside: 3 arrows, a rope and a lamp.
 
   A closed one says "The chest is closed." and nothing else. A list past
-  `container.list_max` (default 20) says the count first and then the
-  first 20: "Inside are 31 things. The first 20: ..." so the listener hears
-  the size before the list. Each entry is the item line (ADR 0027). An empty
-  one says "It is empty."
+  `container.list_max` (default 20) says the count first, then the first
+  20, then how many are left: "Inside are 31 things. The first 20: ...
+  And 11 more." so the listener hears the size before the list.
+  `look in <container> all` says every entry, with no cap, for a player who
+  wants the rest. Each entry is the item line (ADR 0027). An empty one says
+  "It is empty."
 - **Fixed and the corpse.** A chest that cannot be taken is `fixed` (ADR
   0047). The corpse of ADR 0039 is a container, `fixed`, with a `fixed`
   sentence of its own and a `can_extract` that the looting rules use.
@@ -308,7 +347,7 @@ assumption in `std` fails a law. `std` itself never says `weapon` or `armour`.
 - `worn` and `w` are as in ADR 0012. A grip slot is a slot, so it is saved the
   same way. A wield of a slot that a species no longer has is undone on load,
   as a worn item is (ADR 0012).
-- `_lock` and `_wmods` are as in ADR 0034 and ADR 0047.
+- `_lock` is as in ADR 0034, and `_sockets` as in ADR 0026.
 
 ### Tooling and lint
 
@@ -322,6 +361,9 @@ assumption in `std` fails a law. `std` itself never says `weapon` or `armour`.
   and a species with one grip);
 - a wearable with no `covers`, or an equippable with a `fixed` (a warning:
   nobody can take it, so nobody can equip it);
+- `grants` or `hooks` on an item that is not equippable and has no `socket`
+  (a warning: it can never be a source);
+- a living with both a generic hook and its ADR 0012 alias (a warning);
 - a `needs` in a game where ADR 0029 is not built;
 - a holder whose `lock.key` names no item, a `holds` below 1, a `max_items`
   below 1, or a file that spawns more than `max_items` things;
@@ -334,31 +376,34 @@ assumption in `std` fails a law. `std` itself never says `weapon` or `armour`.
   `wieldable`, `container`) and the `holder` trait, `form` handling in the
   prelude and the schema (`forms = { ... }` with a base and extra fields for
   each, and the holder fields for all), the prelude's `traits.uses`, the equip
-  path widened from wearing, `Living:wield`, `put`, the verbs and their `texts`,
-  the events, the lint, a guide `doc/lib/items.md`, and a builder help topic for
-  each form.
+  path widened from wearing, `Living:wield`, `Living:unequip`, `put`, the
+  verbs and their `texts`, the `item_equip` event, the lint, a guide
+  `doc/lib/items.md`, and a builder help topic for each form.
 - **Contracts change first** (`AGENTS.md`). `doc/contracts/object-model.md`
   L12 names the hook fields the prelude accepts. It gains the form rule, the
   new hook fields, and the fields of each form. `doc/lib/slots.md` and ADR
-  0012 are amended: the item-side hooks and the wider equip path. ADR 0034
+  0012 are amended: the generic hook names, with `can_wear`, `can_remove`,
+  `on_wear` and `on_remove` kept as aliases, the item-side hooks and the
+  wider equip path. ADR 0034
   ("no container class") is amended.
-- ADR 0020's kinds grow by one, `item_put`. ADR 0028's `item_equip` and
-  `item_unequip` are used as it defines them. ADR 0027 gains a vocabulary row
+- ADR 0020 gains no kind here: `put` and unequip are methods. ADR 0028's
+  `item_equip` is used as it defines it. ADR 0027 gains a vocabulary row
   for `form` and a build-order row. ADR 0047 is amended: `force` also skips
   closed and `max_items`.
 - ADR 0039's loadout wears and wields "by the normal wearing rule" (`doc/lib/
-  npc.md`). It now means `equip`, so `can_wield` and `can_equip` run for an
-  NPC as for a player.
+  npc.md`). It now means `equip`, so the living's and the item's
+  `can_equip` run for an NPC as for a player.
 - **Soft dependencies.** The holder needs ADR 0047 for `holds`, and the lock
   trait of ADR 0034 for `lock`. Each is skipped when it is not built. Wearing
-  and wielding need ADR 0012. Their events need ADR 0028 and `item_put`
-  needs ADR 0020. Without them the verbs work and emit nothing.
+  and wielding need ADR 0012. The `item_equip` event needs ADR 0028.
+  Without it the verbs work and emit nothing.
 - Needs a lexlegis law with a model of items, forms, livings with a body and a
   room over: form resolution and the tree (each flag, `form()`); an item with
   `covers` and no form; a field that the form rejects; a wearable equipped and
   removed with the old hooks and with the new ones, in order; a wieldable with
   one hand and two over a body with two grips, one grip and none; the refusal
-  that changes nothing; the equip events and the mode; a holder with each gate
+  that changes nothing; the equip event and its mode; an unequip that clears
+  every slot; a holder with each gate
   in its order and with `force`; a closed one; a worn backpack whose contents
   count in the wearer's load and can be put in and taken out; a wieldable
   holder; nested holders and the depth limit; a listing past `list_max`; saved

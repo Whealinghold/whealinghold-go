@@ -22,9 +22,11 @@ Facts we checked:
   `game/skills/effects/`. `Skills.use(caster, id, args)` runs a registered
   skill. Its phase 3 asks `who:knows_skill(id)`, which is false for a player
   unless the game says otherwise, and `who:can_pay(cost)`. So a skill cannot
-  be run for an item as it stands. It emits `skill_start` and `skill_finish`.
+  be run for an item as it stands. It emits `skill_start` and sends the
+  notice `skill_finish`.
 - ADR 0028 has statuses that wear off, and lists "only one food effect" as a
-  rule left to a `modify` hook. ADR 0043 has `hot` (healing over time).
+  rule left to a `modify` hook on `status_apply`. ADR 0043 has `hot`
+  (healing over time).
 - ADR 0016: a timed action takes ticks and can be interrupted. In a fight a
   skill use is the fighter's one action for the round.
 - ADR 0023: stacks merge on equal class, material and property numbers,
@@ -134,7 +136,8 @@ write and cannot undo. `left` is the number of portions that remain.
 `Living:consume(item)` is the one path. The `consume` command calls it. An NPC
 pack or a quest calls it too. In order:
 
-1. **Find it.** The item is in the character's pack (or in a holder that is).
+1. **Find it.** The item is in the character's reach, without the floor
+   (ADR 0047, `Living:reaches`): in the pack, or in an open holder that is.
    A consumable on the floor is not reachable: "You are not carrying that."
    A game that wants eating from the floor writes a command that moves it
    first. A **word mismatch** is refused with the right word: "You cannot eat
@@ -151,7 +154,7 @@ pack or a quest calls it too. In order:
    rule for every skill still sees it. `ctx.source` tells a rule that the use
    came from an item.
 4. **Take the portion** in phase 4, when the timed action starts, as a cost
-   is paid (ADR 0045). The event `item_consume` (below) does the write. The
+   is paid (ADR 0045). `Consumable:take_portion` (below) does the write. The
    item is not destroyed yet, so `ctx.item` stays valid for the effects and
    for `on_consume`. If the use is then interrupted (ADR 0016), the portion
    stays taken and the interrupt sentence is said. A game may refund it in
@@ -164,21 +167,30 @@ pack or a quest calls it too. In order:
 In a fight the use is the fighter's one action for the round, as any skill use
 is (ADR 0016, ADR 0045).
 
-### The event `item_consume`
+### Taking the portion is a method
 
-A kind (ADR 0020, `noun_verb`). Data: `who`, `item`, `portions` (before),
-`left` (after), `targets`, `reasons`.
+Taking a portion is not an event kind (ADR 0020, "What earns a kind"). The
+use already runs through `skill_start` (step 3), so every rule from outside
+the item sees it there, and an item rule is its own `can_consume`.
 
-| Stage | What runs |
-|-------|-----------|
-| `base` | Core: the item is carried and `left` is at least 0. |
-| `modify` | Game hooks: "not while full", a feast that doubles it, an allergy. A hook may cancel with a sentence. |
-| `seal` | `left` is `portions - 1`. Nothing may lower it by more or raise it. |
-| `apply` | The one write: the portion. The leftover (below) waits until the use ends. |
-| `after` | Read-only: stats, reputation, a quest step. |
-
-A game rule such as "you are too full" is a `modify` hook that reads its own
-meter. Lode has no hunger to read.
+- **Rules go on `skill_start`.** A game rule such as "you are too full" is a
+  `skill_start` hook that matches the item's tag (`food`) and reads the
+  game's own meter. It may cancel with a sentence before anything is
+  spent. Lode has no hunger to read. An allergy is the same. A feast that
+  makes food stronger changes the effect through the game's verb or a
+  `function(ctx)` quantity.
+- **`Consumable:take_portion(who)`** is the method phase 4 calls. A game
+  may override it, for example to take two portions from a big eater.
+- **One write keeps the count.** Every path ends in `Consumable:set_left(n)`,
+  the only code that changes `portions_left`. It refuses if the item is no
+  longer in `who`'s reach (ADR 0047), and it keeps `n` between 0 and
+  `portions - 1`: a use always takes at least one portion and never leaves
+  fewer than none. An override that skips its parent cannot get past it,
+  because there is no other way to write the count. The leftover (below)
+  waits until the use ends.
+- **Observers** (stats, reputation, a quest step) subscribe to the
+  `skill_finish` notice or watch the `after` stage of `skill_start`, as for
+  any skill (ADR 0045).
 
 ### Stacks, partly used items and leftovers
 
@@ -272,16 +284,17 @@ count (`eat 3 bread`) is not read: one use is one action.
 
 ### Metrics
 
-No new name. `item_consume` is counted in `events{kind}` (ADR 0020), and the
-skill events are counted as ADR 0045 counts them.
+No new name. A use is counted as ADR 0045 counts skill uses, and its
+`skill_start` in `events{family}` (ADR 0020). Taking a portion is a method
+and adds no series.
 
 ## Consequences
 
-- No driver change. The work is `lode/std/consumable.lua`, `Living:consume`,
-  the `consume` command and its `texts`, the `item_consume` kind and its
-  core hook and seal, `Consumable:weight` and `worth_fraction`, the schema
-  entry for the form, the lint, a guide `doc/lib/consumables.md`, and a
-  builder help topic.
+- No driver change. The work is `lode/std/consumable.lua`, `Living:consume`, the
+  `consume` command and its `texts`, `take_portion` and the `set_left` write
+  that keeps the count, `Consumable:weight` and `worth_fraction`, the schema
+  entry for the form, the lint, a guide `doc/lib/consumables.md`, and a builder
+  help topic.
 - **ADR 0045 is amended:** `Skills.use_spec(caster, spec, args)` runs an
   inline spec. A spec with `source` skips `knows_skill` and `can_pay`, and
   `ctx.source` is set. Nothing else in the phases changes.
@@ -289,27 +302,27 @@ skill events are counted as ADR 0045 counts them.
   `item:worth_fraction()`.
 - **ADR 0023 is amended:** `portions_left` joins the merge key, so a started
   unit never merges with a full one.
-- ADR 0020's kinds grow by one, `item_consume`. ADR 0027 gains a build-order
-  row and the form's name in its vocabulary. ADR 0048's "Other forms" points
-  here.
+- ADR 0020 gains no kind: a use is a skill use, and the portion is a
+  method. ADR 0027 gains a build-order row and the form's name in its
+  vocabulary. ADR 0048's "Other forms" points here.
 - **Soft dependencies.** It needs ADR 0048 and ADR 0045. It uses ADR 0023
   (stacks), ADR 0047 (weight), ADR 0046 (worth), ADR 0029 (`needs`) and ADR
   0028 (statuses) when they are built, and works without them. A law runs it
   with each absent.
-- Needs a lexlegis law with a model of livings, items and a clock over: a use
-  of a single-portion item and a multi-portion one; a stack that splits one
-  unit off and a partial unit that never merges; the save and load of
-  `_portions`, and a bad value; an effect and `on_consume` that read
-  `ctx.item` on the last portion; weight of a stack and of a started unit;
-  a word mismatch and the right-word sentence;
-  `when`, `needs` and `can_consume` refusals that spend nothing; a `modify`
-  cancel; the seal on `left`; an interrupt after the portion is taken; `leaves`
-  with a full pack (forced) and with a loop; weight and worth scaling by
-  portions left; an effect that a shield mitigates; the skill events seen by a
-  rule with `ctx.source` set; an item tag that a "spells are silenced" rule
-  does not match; and an NPC that consumes. It runs with no kit, with the
-  fantasy kit and with the cyber test kit. It is checked with mutation tests
-  through `scripts/capped` (`AGENTS.md`).
+- Needs a lexlegis law with a model of livings, items and a clock over: a use of
+  a single-portion item and a multi-portion one; a stack that splits one unit
+  off and a partial unit that never merges; the save and load of `_portions`,
+  and a bad value; an effect and `on_consume` that read `ctx.item` on the last
+  portion; weight of a stack and of a started unit; a word mismatch and the
+  right-word sentence; `when`, `needs` and `can_consume` refusals that spend
+  nothing; a `skill_start` cancel by tag; an override of `take_portion` that
+  cannot push the count below 0 or leave it unchanged; an interrupt after the
+  portion is taken; `leaves` with a full pack (forced) and with a loop; weight
+  and worth scaling by portions left; an effect that a shield mitigates; the
+  skill events seen by a rule with `ctx.source` set; an item tag that a "spells
+  are silenced" rule does not match; and an NPC that consumes. It runs with no
+  kit, with the fantasy kit and with the cyber test kit. It is checked with
+  mutation tests through `scripts/capped` (`AGENTS.md`).
 - Accessibility: one sentence for each use, the portions said last and in
   words, the same item line everywhere, a refusal that names the right word,
   and no timer or colour.
@@ -323,8 +336,9 @@ skill events are counted as ADR 0045 counts them.
 - **Hunger, thirst and fatigue.** The game defines the meters (ADR 0040) and
   writes a verb such as `feed` in `game/skills/effects/`. A neutral `meter`
   verb may join Lode's five later. It is left to ADR 0045.
-- **Spoilage.** A consumable that goes bad is a condition (ADR 0022) moved by
-  a pulse (ADR 0017). The game's.
+- **Spoilage.** A single consumable that goes bad may use condition (ADR
+  0022) moved by a pulse (ADR 0017). A stack has no condition (ADR 0022),
+  so that route does not apply to food that stacks. The game's.
 - **Cooking.** A recipe (ADR 0024) can make a consumable. Scaling an effect by
   the quality of the inputs is a game hook on `effects`.
 - **Using one on someone else.** `target = "ally"` works for an effect, but

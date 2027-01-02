@@ -25,8 +25,8 @@ Facts we checked:
   `Living:take` (`living.lua`) then uses the moved object. A merge that
   destroys the object inside `move` would make that caller raise. So a merge
   cannot live inside `move`.
-- `take` and `drop` match one word only. There is no quantity grammar and no
-  `give` or `put` command.
+- `take` and `drop` match one word only. There is no quantity grammar.
+  ADR 0047 adds `give` and ADR 0048 adds `put`.
 - `World:rebuild` calls `move_object` directly, so it never merges.
 - `std` owns relationships and events. The game owns quantities
   (`doc/lib/conventions.md`). Which materials exist, and what a property
@@ -47,11 +47,14 @@ Facts we checked:
 
 - An item file may set `stack = { max = 99 }`. Such an item is a **stack**:
   one object with a `count` from 1 to `max`.
-- Two stacks **merge** when they have the same class, the same material and
-  **exactly equal property numbers** (see "Quality travels with the stack").
-  ADR 0049 adds one more part of the key, `portions_left`, for a started
-  consumable. ADR 0055 adds the `origin` of a stamped drop (its path and
-  sorted tags), so only stamped drops pay for it.
+- Two stacks **merge** when they have the same class, the same material,
+  **exactly equal property numbers** (see "Quality travels with the stack")
+  and **equal saved state**. Saved state is everything the stack saves in
+  `s` apart from its count and numbers: Lode's reserved keys and the
+  author's own `save_state()` data. If any of it differs, the merge is
+  refused. So `portions_left` of a started consumable (ADR 0049), `lit`
+  (ADR 0050) and the `origin` of a stamped drop (ADR 0055) keep stacks
+  apart by this one rule, and a later key needs no change here.
   Merging fills the first stack up to `max`. Any rest stays as a second stack.
   `Stack.split(item, n)` makes a new stack of `n` from one.
 - A stack is one line, built by `label(item)` (ADR 0027): "3 iron (fine)".
@@ -59,12 +62,18 @@ Facts we checked:
   listener hears the count first.
 - **A stack has no condition.** Condition is per object (ADR 0022). An item
   with both `stack` and `durability` is an error in `just check-game`.
-- **A stack is not a source** of effects (ADR 0028). Lode never wears a
-  stack. A game that wants ammunition uses `Stack.take(item, n)` to remove `n`
-  and its own rule to fire them.
+- **A stack is not a source** of effects (ADR 0028). When ADR 0028 is
+  built, this ADR registers `Gear.exclude("stack", Stack.is)` at load, so
+  `Gear` never reads a `stack` field. Lode never wears a stack. A game
+  that wants ammunition uses `Stack.take(item, n)` to remove `n` and its
+  own rule to fire them.
 - **Saving.** A stack is one node. The count, the material id and its numbers
   go in the node's `s`. The merge key is computed, not saved. A material has
   at most 8 properties, so `s` stays far below 4 KiB.
+- **Which stacks persist.** Object-model rule 8 holds: only a class with
+  `persist = true` is saved. `lode/std/material` sets `persist = true`, so a
+  unit of material in a pack survives a logout. A game's own stack file
+  chooses for itself, as any item does. A spawned stack is not saved.
 - **Loading.**
   - A saved count above `max` (the game lowered `max`) is **split into extra
     stacks** in the same holder. No unit is deleted. Extra stacks that do not
@@ -98,8 +107,7 @@ Facts we checked:
 - **Quantity grammar.** `get 3 iron` and `drop 3 iron` take `n` units: the
   command splits `n` off the stack first and moves the new stack. `get iron`
   takes the whole stack. A count above what is there gets one sentence: "There
-  are only 2." There is no `give` or `put` command in Lode today. A game that
-  adds one uses the same split.
+  are only 2." `give` (ADR 0047) and `put` (ADR 0048) use the same split.
 
 ### Materials
 
@@ -161,8 +169,9 @@ kit or a game fills it, merged by id:
 The numbers matter, so a stack keeps its own. Gathering, salvage and crafting
 may produce iron of different numbers.
 
-- A stack's **merge key** is its class, its material and **the exact number of
-  every property**. Two stacks merge only when all numbers are equal.
+- A stack's **merge key** is its class, its material, **the exact number of
+  every property** and its saved state (above). Two stacks merge only when
+  all numbers are equal.
 - **Lode never averages.** A merge joins equal things, so nothing drifts and
   no number is invented.
 - To keep stacks few, every craft, salvage and gather output is **rounded down
@@ -178,9 +187,16 @@ An item file may list `made_of`, whole units of each material:
     made_of = { iron = 3, leather = 1 }
 
 - This is the default for an item found in the world, at each material's
-  default numbers. A **crafted** item also records the actual numbers of the
-  materials used in its state (`made`, saved in `s`), so salvage (ADR 0025)
-  can return what it was made of.
+  default numbers. A **crafted** item also records what was used in its
+  state (`made`, saved in `s`), so salvage (ADR 0025) can return it.
+- **The shape of `made`.** One entry for each material input, in recipe
+  order: `{ material = "iron", count = 3, properties = { hardness = 55,
+  mass = 60 } }`. The properties are the numbers of the units used: the
+  mean over the units taken for that input, cut with `math.floor`, then
+  rounded down to `step`. This is a record of a craft, not a merge, so the
+  rule "Lode never averages" (below) is not broken. It is never one table
+  for the whole item. The crafted item's own quality is a separate saved
+  number, `quality` (ADR 0024), computed from `made`.
 - `made_of` ids must be known materials. An unknown id is an error in
   `just check-game` with a did-you-mean hint.
 - An item with no `made_of` has no composition and cannot be salvaged into
@@ -222,7 +238,8 @@ An unknown kit is reported by the kit layer (ADR 0027).
 
 - No driver change. The work is `lode/std/stack.lua`, `lode/std/material.lua`,
   `lode/util/materials.lua`, the `material { }` constructor, the `stack`,
-  `made_of` and `made` item fields, `Stack.place` in `Living:take` and
+  `made_of` and `made` item fields, the `Gear.exclude` registration,
+  `Stack.place` in `Living:take` and
   `World:rebuild`, the quantity grammar, a lint, a guide in `doc/lib/` and a
   builder help topic.
 - **The object-model contract and persistence doc need no change.** The count,
@@ -232,7 +249,8 @@ An unknown kit is reported by the kit layer (ADR 0027).
   inventory, examine and the messages.
 - A game with no `stack` and no `made_of` sees no change.
 - Needs a lexlegis law with a model: merge and split over many counts and
-  property numbers, merge only on exactly equal numbers, the rounding to
+  property numbers, merge only on exactly equal numbers and equal saved
+  state, the rounding to
   `step`, the cut at `max`, `Stack.place` returning the survivor, a count at
   0, a saved count over `max` that splits, an unknown material going to
   `lost`, the quantity grammar, and the band of every number from 0 to 100.
