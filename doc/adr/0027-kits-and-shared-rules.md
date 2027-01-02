@@ -250,7 +250,7 @@ the commands. So:
   others). ADRs 0034 to 0036 must name theirs in the same way. ADR 0040 adds
   `combat{event}` ADR 0041 adds `limb{event}` and ADR 0042 adds
   `defense{event}` ADR 0043 adds `dot{event}` and ADR 0044 adds
-  `damage{event}`.
+  `damage{event}`. ADR 0046 adds `shop{event}`.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
@@ -289,6 +289,7 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0028, 0040 | ADR 0043 (damage over time: `ticks`, `dot`, `hot`, the round tick) | with 0042 for types, and it needs no limbs |
 | with 0040 | ADR 0044 (one door for damage, `ev:write`, `ev:absorb`, `ev.result`, the trace, the mitigation helpers) | it completes 0040, so build it with 0040 |
 | after 0016, 0020, 0028, 0040; with 0044 | ADR 0045 (skills: the five phases, target modes, effect verbs, `skill_start` and `skill_finish`) | it completes the `use_skill` seam of 0038 and calls the one door of 0044 |
+| after 0020, 0035; soft 0022, 0023, 0038 | ADR 0046 (shops: vendors, the `shop_quote` event, economy files, `list`, `buy`, `sell`, `value`) | money moves through events, and the quote is a pipeline kind |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

@@ -163,6 +163,7 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Damage over time and healing over time | 0043 | lib |
 | Damage pipeline, mitigation hooks and helpers | 0044 | lib |
 | Skills and spells: phases, target modes, effect verbs | 0045 | lib |
+| Shops, vendors and economy modules | 0046 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |

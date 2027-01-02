@@ -285,10 +285,11 @@ currency. Each word is in `texts`. No other command is needed for money.
 ## Not decided here
 
 - **Banks** are ADR 0036. Lode has no interest on accounts.
-- **Shops.** A shop is a game rule that calls `Money.charge` and `Money.grant`.
-  A helper for buying and selling may follow.
+- **Shops.** ADR 0046 gives vendors, prices and economy modules. They call
+  `Money.pay`, `Money.grant` and `Money.charge` with `reason = "shop"`.
 - **Carry capacity.** A game rule that reads `Money.weight`.
 - **An NPC changer with a float,** so that it can run out of a currency.
+  ADR 0046 gives a vendor a purse (`float`). A changer is not built on it yet.
 - **Splitting loot in a party** (ADR 0033). A game rule that calls
   `Money.pay` for each member.
 - **Fines, tolls and upkeep.** Sinks that a game writes as hooks.
