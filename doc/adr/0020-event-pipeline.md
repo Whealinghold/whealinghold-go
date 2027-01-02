@@ -71,15 +71,15 @@ Nothing is saved: the registry is rebuilt from files at boot.
 
 ### Kinds are open
 
-A kind is a name, such as `item_wear` or `game_rainfall`. Lode does not hold
+A kind is a name, such as `item_take` or `game_rainfall`. Lode does not hold
 a closed list.
 
 - **Naming.** A Lode kind is one noun and one verb, joined by an underscore:
-  `living_damage`, `item_take`, `item_craft`, `socket_insert`. The metric and
-  the hook folder use the same string. The established one-word kinds of
+  `living_damage`, `item_take`, `item_craft`. The hook folder uses the same
+  string, and the metric uses the noun. The established one-word kinds of
   earlier ADRs take this form: `move` is `living_move`, `damage` is
-  `living_damage`, `act` is `living_act`, `pickup` is `item_take`, and `drop`
-  is `item_drop`.
+  `living_damage`, `act` is `living_act` and `pickup` is `item_take`. A drop
+  is not a kind: the room's `accept` decides it (see "What earns a kind").
 - **Game kinds start with `game_`.** A game that declares a kind without the
   prefix gets an error from `just check-game`. Lode promises never to ship a
   kind that starts with `game_`. The folder for hooks of the kind
@@ -92,6 +92,54 @@ a closed list.
   stages. `check-game` warns about it, because a typo in a kind name looks the
   same.
 - A game emits its own kinds from its own code. It needs no change in Lode.
+
+### What earns a kind
+
+A kind costs a stage list, a seal, a preview path, a guide entry and a line
+in the metric. Most state changes do not need one. Lode ships a kind only
+when at least one of these is true:
+
+1. **An outside rule changes the result.** A rule that lives in neither
+   the actor nor the target (the weather, a worn item, a status, an area's
+   law) must change the outcome. Inheritance cannot reach it, because it
+   is not in the class chain.
+2. **Rules from several layers stack.** Lode, a kit and the game each add
+   a rule to the same change, and all of them must run. A subclass chain
+   holds one override, so the kit and the game would compete.
+3. **A preview is needed.** A command must say what would happen before it
+   happens (a price, a salvage yield, "can this NPC use this skill").
+4. **An invariant must hold** that an override could skip by not calling
+   its parent (a balance, the no-profit rule, a consent).
+
+Everything else uses one of two lighter tools:
+
+- **A method or a per-object hook** when one object decides for itself:
+  a room or container accepting an item, a lock opening, an NPC reacting
+  to a suspect, a limb being lost. A game overrides it by inheritance or
+  by the `ask` and `notify` hooks of `lode/util/hooks.lua`. A rule that a
+  kit ships for such a method is a config function, merged by layer
+  (ADR 0027), which the method calls.
+- **A notice** when others only need to hear that it happened:
+  `Events.notify(name, data)`. A notice has no stages, no seal, no preview,
+  no `apply` and no reasons. Its subscribers are files in
+  `<layer>/notices/<name>/<sub>.lua`, in the same layers as hooks, called
+  in name order under `pcall`, each with the rights of an `after` hook. A
+  subscriber may set `scope = "carried"` and `every` (ADR 0028), so a worn
+  item subscribes only while it is a source, as a hook may. A
+  notice made inside an event is queued like a follow-up and runs before
+  the outermost `Events.run` returns. It is counted in one metric value,
+  `notice`. `Events.notify` returns nothing and takes no `done`: a notice
+  cannot be refused and reports nothing back. A subscriber that speaks
+  sends its own line. It is how the built calendar subscribers already
+  work.
+
+ADR 0027 keeps the closed list of Lode kinds. A new Lode kind must say
+which of the four reasons it meets. A game may declare any `game_` kind it
+likes, because games are not bound by the list.
+
+Adding a kind later does not break a game: a method or a notice can be
+promoted to a kind when a real rule needs it, and the old method stays as
+the kind's default hook.
 
 ### Emitting
 
@@ -112,6 +160,10 @@ Lode code and the law checks it: a change that a hook made is never silent
 (ticks are the one exception, see "Accessibility").
 
 `Events.run` returns after the whole chain has run, follow-ups included.
+This holds at every level: an event that runs at once (a top-level call, or
+one nested in `apply`) runs its own follow-ups before it returns. So when a
+nested call returns inside `apply`, everything it caused has happened, and
+`apply` may read the result and go on.
 
 **Preview.** `Events.preview(kind, data)` runs the stages up to and including
 `seal`, and stops. It does not call `apply`, runs no `after` hooks, queues no
@@ -129,7 +181,8 @@ A hook gets the event. It may:
 - call `ev:say("The rain halves fire damage.")` to add a reason;
 - call `ev:cancel("You cannot be hurt here.")` to stop the event, but **only
   at the `modify` stage** (Lode's own `base` hooks may cancel too);
-- call `ev:emit(kind, data, apply)` to queue a follow-up event;
+- call `ev:emit(kind, data, apply, done)` to queue a follow-up event
+  (`done` is optional, see "Results of a follow-up");
 - call `ev:chance(p)` for a random outcome that a preview can recognise.
 
 ADR 0044 adds to this API: `ev:write(meter, delta, why)` and
@@ -159,6 +212,34 @@ shared (a shortcut: copy deeper if a kind needs it).
   API, does not run at once: the daemon queues it as a follow-up, exactly as
   `ev:emit` does, and returns the event marked `queued = true`. An API that
   may be called from an `after` hook must not depend on that result at once.
+  It takes a `done` callback instead (below).
+
+**Results of a follow-up.** `Events.run(kind, data, apply, done)` and
+`ev:emit(kind, data, apply, done)` take an optional `done(ev)`. When the
+event runs at once, `done` is called just before `Events.run` returns. When
+it is queued, `done` is called when the follow-up has run, with its own
+follow-ups. `done` is called **exactly once**: a follow-up that is dropped
+(its parent was cancelled, or the depth limit) calls it with
+`ev.dropped = true` and `ev.cancelled` set to a log reason. `done` runs
+under `pcall` and has the rights of an `after` hook. It always runs before
+the outermost `Events.run` returns, so a caller that queued several
+follow-ups can count the answers and speak once, when the last arrives.
+A party leader hears "Bo and Cy could not follow" this way (ADR 0033).
+
+**When order matters, nest in `apply`.** A follow-up runs after the whole
+`after` stage of its parent. If a later step must see what an earlier event
+did (the limb pass before the life check of ADR 0040, a band before a
+title), the emitter runs those events from its own `apply`, where they run
+at once and in order. An `after` hook is for reactions whose order against
+each other does not matter.
+
+**An event about something not loaded.** An event about an away character
+(ADR 0027, `Chardoc.edit`) runs inside the edit, after the document has
+loaded: hooks read the loaded document, `apply` writes into it, and the
+edit then saves it. It never runs before the load with `apply` deferred,
+because then `modify` and `after` hooks would see a value that `apply` has
+not written. If the save fails, the helper keeps the document dirty and
+retries (ADR 0027), so the `after` hooks that already ran are not undone.
 
 A hook reads game state the way other game code does: by finding the game's
 own daemon or object (`find_object`). It has no other access.
@@ -232,11 +313,30 @@ maximum (ADR 0022). Such a rule must not be removable by a game file.
   **tighten** `ev.data` (lower a number, remove an entry, cancel). It never
   raises a value. A game has no way to replace or remove it. Every invariant
   that a kind promises lives in its seal.
+- **A seal checks the final data.** It runs after every hook, so it is the
+  only place where a check cannot be undone. It may read state (a balance,
+  an exit's rule, a consent) and cancel with one sentence, because a cancel
+  is a tightening. A seal is pure like a `cap` hook, so a preview runs it.
+  A check that a `modify` hook could defeat by changing a field afterwards
+  (raising an amount, swapping the target) is never a `base` hook: it is a
+  seal. Examples: the balance of ADR 0035, the fee of ADR 0036, the exit
+  rule of ADR 0029 and the door of ADR 0034, and the receiver's consent of
+  ADR 0055.
+- **Fixed fields.** A kind may declare `fixed = { "who", "to" }` in its
+  `event_kind { }` call (Lode kinds in Lode code). After `base` the daemon
+  keeps a copy of those fields. Before the seal it compares them. If a hook
+  changed one, the daemon puts the old value back, logs the hook once and
+  gives it a strike, as for an error. So a hook may change how much, but
+  never who, where or which item. Identity fields (the actor, the target,
+  the receiver, the item, the destination) are fixed in every Lode kind
+  unless its ADR says otherwise.
 - **A core hook** is a Lode default with `core = true`. A game file with the
   same path, or `hook { off = true }`, does nothing for a core hook. The
   daemon logs once and keeps the core hook. `check-game` reports it as an
   error. A core hook is for a rule that is policy but must always run, such
-  as "a broken item gives nothing".
+  as ADR 0049's check that a consumed item is in reach. It **always runs,
+  but a later hook may change what it set.** So a core hook never holds a
+  guarantee on the final data. That belongs in the seal.
 - **Everything else in `lode/hooks/` is a tunable default** and may be
   replaced or removed, as before.
 - Each kind's guide lists which of its rules are seals, core hooks and
@@ -296,21 +396,29 @@ emit first. Adding an emit in Lode is a small change and does not break games.
   after. If the next event of that kind finds a name still in flight, that
   hook timed out. After **3 strikes** (errors or timeouts, counted together)
   the hook is **disabled** until it is reloaded, and the daemon logs why. A
-  game can read the list of disabled hooks in the builder command.
+  game can read the list of disabled hooks in the builder command. The
+  strikes and the in-flight record live in one shared helper,
+  `lode/util/strikes.lua`, which the pulse daemon (ADR 0017) reuses.
 - **Budget.** At most 64 hooks for a kind and at most 32 reasons in one event,
   both settings in `game/config/events.lua`. The extra reasons are counted and
   dropped. A count limit does not bound time, so the strike rule above is the
   guard against a slow hook.
 - **Follow-ups are queued.** `ev:emit`, and an `Events.run` made inside an
-  `after` hook, queue a follow-up. It runs after the parent's `after` stage.
-  If the parent was cancelled, its follow-ups are dropped. Each follow-up has
-  its own hook and reason limits.
+  `after` hook, queue a follow-up. It runs after the parent's `after` stage,
+  in the order queued, before the parent's own `Events.run` returns.
+  If the parent was cancelled, its follow-ups are dropped (and each `done`
+  is told). Each follow-up has its own hook and reason limits.
 - **Depth.** A nested event in `apply` and a follow-up each add one level.
-  The limit is 8 levels, a setting in `game/config/events.lua`. A real chain
-  is already 6 deep: `living_act`, `reputation_change`, an echo,
-  `patron_wrath`, a game's `status_apply`, then `gear_change`. An event past
-  the limit is dropped and counted, and the daemon logs once for the chain,
-  with every kind in it, so a lost `gear_change` is never silent in the log.
+  Notices count as a level too. The limit is 16 levels, a setting in
+  `game/config/events.lua`. Real chains are long: `living_act`,
+  `reputation_change`, the `patron_wrath` notice, a game's `status_apply`,
+  then the `gear_change` notice is 5; a hit outside a fight (attack,
+  damage, a `through` share, the vital limb's damage, down, die, the
+  `npc_die` notice, a status end, the `gear_change` notice) is about 9.
+  Each ADR that adds a chain recounts it against the limit. An event or
+  notice past the limit is dropped and counted, and the daemon logs once
+  for the chain, with every name in it, so a lost `gear_change` is never
+  silent in the log.
 - **`apply` errors.** If `apply` raises, the daemon logs it, sets `ev.failed`
   and runs the `after` stage. Emitters write once, so there is no half state
   to repair.
@@ -396,20 +504,25 @@ Two rules keep the player's ear free:
 - Needs a lexlegis law with a model: stages in order, ties by order and name,
   cancel only at `modify`, `always`, follow-ups at each depth and when the
   parent is cancelled, a hook that raises (state restored), an `Events.run`
-  in a `modify` hook (raises), in `apply` (runs nested) and in an `after`
-  hook (queued), the depth limit and its log line, replace and remove by
-  path for a tunable default,
-  the same for a core hook (ignored), a seal that tightens, an undeclared
-  kind, the copy of `data`, preview with `ev:chance`, and the limits. A
+  in a `modify` hook (raises), in `apply` (runs nested, its follow-ups done
+  before it returns) and in an `after` hook (queued), `done` called exactly
+  once for a run, a queued, a dropped and a cancelled follow-up, the depth
+  limit and its log line, replace and remove by path for a tunable default,
+  the same for a core hook (ignored), a seal that tightens or cancels, a
+  hook that changes a fixed field (restored and struck), an undeclared
+  kind, the copy of `data`, preview with `ev:chance`, a notice (no stages,
+  subscribers in name order, queued inside an event), and the limits. A
   timeout cannot be tested in a law. It needs a driver-level test that a hook
   which loops is counted as a strike and then disabled. Checked with mutation
   tests as for `EncounterLaw`, run through `scripts/capped`.
 - Metrics use fixed labels only, and two names (`metric_count` takes one
   label):
-  - `events{kind}` counts each event emitted. The label is the Lode kind, or
-    `game` for every game kind, so an author cannot grow the label set. It is
-    the one name allowed more than 8 values (ADR 0027), because the list of
-    Lode kinds is fixed by Lode.
+  - `events{family}` counts each event emitted. The label is the kind's
+    noun (`living`, `item`, `wallet`, `bank`, `shop`, `skill`, `comm`,
+    `reputation`, `status`, `lockable`), plus `game` for every game kind
+    and `notice` for every notice, so at most 12 values. An author cannot
+    grow the label set, and a new Lode kind of a known noun adds no series.
+    The kind itself goes to the log and the trace.
   - `events_outcome{event}` counts what went wrong, with no kind:
     `cancelled`, `failed`, `hook_error`, `hook_disabled` and `dropped`. The
     kind goes to the log.
@@ -418,12 +531,11 @@ Two rules keep the player's ear free:
 
 ## Not decided here
 
-- **Which events ship first.** The first kinds are probably `living_move`,
-  `item_take` and `item_drop`, because they exist today. ADR 0040 adds the
-  combat kinds: `living_attack`, `living_damage`, `living_heal`,
-  `living_down`, `living_die`, `living_revive` and `living_flee`.
-- **Whether every state change goes through it.** We lean towards a chosen set
-  of key behaviours, so the cost stays low and the list is short.
+- **Which events ship first.** The first kinds are probably `living_move`
+  and `item_take`, because they exist today. ADR 0040 adds the combat kinds
+  `living_attack`, `living_damage`, `living_heal`, `living_down` and
+  `living_die`. Whether every state change goes through the pipeline is
+  decided: it does not ("What earns a kind", and the list in ADR 0027).
 - **Replay and logging.** Events are data, so they could be logged and
   replayed in tests. We have not decided to keep them.
 - **Hook order across several contributors** to one game.

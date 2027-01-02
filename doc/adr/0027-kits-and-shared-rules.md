@@ -77,7 +77,8 @@ required.
 `TestStdIsGenreNeutral` grows. It scans `std`, `util`, `species`,
 `calendars`, `defaults`, `hooks` and `daemons` (not `kits`). Its word list
 adds `gem`, `rune`, `iron`, `leather`, `forge`, `anvil`, `smith`, `priest`,
-`temple`, `mana`, `spell`, `sword` and `armor`. A hit needs a comment that says
+`temple`, `mana`, `spell`, `sword` and `armor`, and, for ADR 0019, `god`,
+`pray`, `holy`, `divine` and `worship`. A hit needs a comment that says
 why, or a move into a kit.
 
 ### Words come from `texts`
@@ -86,7 +87,10 @@ Every command word and message that a system adds is data. Each system has a
 `texts` table in its config (the pattern of ADR 0019 `terms`), with neutral
 defaults such as `craft`, `recipes`, `salvage`, `fit`, `unfit` and `sets`. A
 kit or a game renames them: a cyberpunk game says `install` or `scrap`. The
-text rules of `doc/lib/conventions.md` apply to the defaults.
+text rules of `doc/lib/conventions.md` apply to the defaults. Command words
+are `texts.verbs.<name>`, and `false` ships no verb, so a game can free a
+shipped verb and take it (ADRs 0050, 0051 and 0053 amend
+`doc/lib/commands.md` for this).
 
 ### Vocabulary
 
@@ -114,6 +118,7 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **meter** | a named bounded number on a living, such as life (ADR 0040) | a stat, a band or a counter (ADR 0015) |
 | **channel** | a named chat line with members who turn it on or off, as data (ADR 0053) | a room, a party or a command |
 | **voice** | how a species or a status makes a speaker sound: a spoken verb and an optional respelling (ADR 0053) | a language, a skill or a stat |
+| **sense** | which sense a room line needs, `sight` or `sound` (ADR 0052) | a grant, a stat or a status |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -195,12 +200,18 @@ write their own. It does the following:
 - **Shutdown.** `Master:shutdown` and `Master:save_failed` read their list
   from the helper's registry, not from a fixed list. A new family needs no
   master change. It needs one `register` call.
-- **Protected keys.** Each family's prefix is added to `PROTECTED` in
-  `lib/lode/master.lua`, and a builder file cannot save it.
+- **Protected keys.** Each family's prefix is a `PROTECTED` entry in
+  `lib/lode/master.lua` with a list of owner files, written there and never
+  changed at run time: the family's daemon, `lode/util/chardoc.lua` and
+  `lode/daemons/characters.lua`. A builder file cannot save it.
+  `doc/contracts/master-object.md` changes first (today an entry has one
+  owner). `Characters.register` adds nothing to `PROTECTED`. Open point:
+  `chardoc` must refuse a family it did not get from trusted code.
 - **Several keys for one character.** A family may split a character's data
   over keys of the form `<prefix><name>/<part>`, such as one key for each day
-  (ADR 0036). The keys must be computable, so no scan is needed. `forget`
-  deletes each key the family can name, and the family says its own window.
+  (ADR 0036, phase 2 only). The keys must be computable, so no scan is
+  needed. `forget` deletes each key the family can name, and the family says
+  its own window.
 - **Editing an away character.** `Chardoc.edit(name, fn, done)` changes a
   character's document whether or not the character is online. It is the
   one path for this: reputation (ADR 0018) and banks (ADR 0036) use it, and
@@ -222,11 +233,16 @@ deleted character's documents are **deleted**, not overwritten:
 
 - `lode/daemons/characters.lua` keeps the registry of families. Each system
   calls `Characters.register("stats/")` when it loads.
+- The accounts contract first gains a character-delete flow. There is none
+  today (`accounts.lua` writes only an `unlinked` marker).
 - When an account deletes a character, the accounts daemon calls
   `Characters.forget(name)`. It first drops the name from every dirty set and
   makes each `chardoc` refuse to save it, so a later flush cannot make the
   key again. Then it calls `delete_object` for each family and waits for the
-  callbacks. If one fails, it logs and retries.
+  callbacks. If one fails, it logs and retries. `forget` also deletes
+  `player/<name>` and `state/lode/util/prefstore/<name>` (`characters.lua`
+  is on those owner lists), and the accounts daemon deletes `name/<name>`.
+  The name is free only after every delete has answered.
 - A new character with the same name finds no document and starts blank. No
   marker is needed.
 - Docs and help say the data is **deleted from the game**. Backups and
@@ -244,51 +260,73 @@ the commands. So:
 - **One name for each system,** with one label `event` whose values are a
   fixed list of at most 8 words. No game id, item, material, recipe, set or
   measure is ever a label. A game's own ids fold into one value, `game`.
-- **One exception:** `events{kind}` (ADR 0020) has one value for each Lode
-  event kind, plus `game`. Lode fixes that list, so no game can grow it.
-  About 54 kinds are proposed (ADRs 0040 to 0043 add nine: seven `living_`
-  kinds, `limb_down` and `status_tick`). ADRs 0045 to 0049 add about eleven
-  more (`skill_start`, `skill_finish`, `shop_quote`, `shop_buy`, `shop_sell`,
-  `item_take`, `item_drop`, `item_give`, `living_burden`, `item_put`,
-  `item_consume`). ADR 0050 adds two (`sense_change`, `vis_find`) and ADR
-  0051 adds two (`attention_gain`, `stealth_change`). ADR 0052 adds none: it
-  puts hearing in `sense_change`. ADR 0053 adds one (`comm_send`). That is
-  about 70, **over the 63 that the law of ADR 0020 allows.**
-  **Open decision (Andy):** the 64 is a guard on the shared 512 series, and
-  the test that counts every name and series the lib can make (below) is
-  the real gate. Either raise the kind law to match that test (for example
-  80, if the test passes), or group kinds that are close (the `living_`
-  combat kinds are the biggest family). Until one is chosen, recount before
-  building.
+- **One exception:** `events{family}` (ADR 0020) has one value for each
+  noun of a Lode kind, plus `game` and `notice`: at most 12 values. A new
+  kind of a known noun adds no series, so the count of kinds no longer
+  touches the budget.
+- **The closed list of Lode kinds.** ADR 0020, "What earns a kind", sets
+  the test. These 22 kinds pass it, and Lode ships no other:
+
+  | Kind | Owner | Why it is a kind |
+  |---|---|---|
+  | `living_move` | 0029 | exit rules, doors, area laws, following, maps |
+  | `living_attack`, `living_damage`, `living_heal`, `living_down`, `living_die` | 0040 | weather, worn gear, statuses and death rules from other systems |
+  | `living_act`, `reputation_change` | 0018 | tenets and acts from many systems, the clamp |
+  | `status_apply` | 0028 | immunity and resistance from other sources |
+  | `wallet_pay`, `wallet_exchange`, `wallet_steal` | 0035 | taxes and fees, the balance invariant |
+  | `bank_action` | 0036 | fees and limits, the balance invariant (one kind, `data.action` says which) |
+  | `shop_quote` | 0046 | preview, economy modules, the no-profit seal |
+  | `item_take`, `item_give` | 0047, 0055 | area rules, consent, the receiver's seal |
+  | `item_equip` | 0048 | gear rules from other systems, all slots or none |
+  | `item_craft`, `item_salvage` | 0024, 0025 | preview, the no-profit-loop seal |
+  | `skill_start` | 0045 | rules such as silence that reach every skill, the probe |
+  | `lockable_use` | 0034 | pick and bash chances that weather or a class change (one kind, `data.action` says which) |
+  | `comm_send` | 0053 | ignore, deafness, languages, hiding |
+
+  Demoted, with what replaces each: notices (`Events.notify`) for
+  `stats_award`, `patron_wrath`, `gear_change`, `gear_tick`, `status_end`,
+  `status_tick`, `item_break`, `living_burden`, `npc_die`, `skill_finish`,
+  `sense_change`, `quest_step`, `quest_finish`, the `patron_` events of
+  ADR 0019 (`follow`, `leave`, `rite`, `ordain`, `revoke`, `manifest`) and
+  the `party_` events of ADR 0033 (`join`, `leave`, `lead`, `end`); methods
+  or per-object
+  hooks for `item_drop`, `item_put`, `item_unequip`, `item_consume`,
+  `item_wear`, `item_repair`, `socket_insert`, `socket_remove`,
+  `limb_down`, `living_flee`, `living_revive` (a `living_heal` with its
+  own method), `vis_find`, `attention_gain` and `stealth_change`;
+  `shop_buy` and `shop_sell` are a `wallet_pay` and an `item_give` run
+  together. A rule a kit shipped as a hook on a demoted kind is now a
+  config function that the method calls (ADR 0020).
 - **Hook order conventions** (ADR 0044): 20 to 49 the game's conversion, 50
   the world, 60 to 66 the shipped defenses, 68 absorbing layers, 70 and above
   see the final number. They are not enforced.
 - Proposed names (each ADR's Consequences says which it uses):
-  `events{kind}` and `events_outcome{event}` (ADR 0020), `timed_action{event}`
+  `events{family}` and `events_outcome{event}` (ADR 0020), `timed_action{event}`
   (ADR 0016), `pulse{event}`, `stats{event}`, `reputation{event}`,
   `faith{event}`, `condition{event}`, `stack{event}`, `craft{event}`,
   `salvage{event}`, `socket{event}`, `gear{event}` and `status{event}`
   (ADR 0028), `map_events{event}` (ADR 0031), `quest{event}` (ADR 0032) and
   `party{event}` (ADR 0033) and `npc{event}` (ADRs 0038 and 0039). That is 18
-  names and at most about 200 series (64 for `events`, 8 for each of the
-  others). ADRs 0034 to 0036 must name theirs in the same way. ADR 0040 adds
+  names and at most about 150 series (12 for `events`, 8 for each of the
+  others). ADRs 0034 to 0036 add no name (their events count in
+  `events{family}`). ADR 0040 adds
   `combat{event}` ADR 0041 adds `limb{event}` and ADR 0042 adds
   `defense{event}` ADR 0043 adds `dot{event}` and ADR 0044 adds
   `damage{event}`. ADR 0046 adds `shop{event}` and ADR 0047 adds
   `carry{event}`. ADR 0050 adds `vis{event}`, ADR 0051 adds
   `stealth{event}` and ADR 0053 adds `comm{event}`. ADR 0054 adds a plain
-  counter, `command_unknown`, with no label. ADR 0055 adds no name: it adds
-  two values to `carry{event}`.
+  counter, `command_unknown`, with no label. ADR 0045 adds `skill_use{event}`.
+  ADR 0055 adds no name: it adds two values to `carry{event}`.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
-  about 38 of the 64 names, before the names of ADRs 0034 to 0036. ADRs 0040 to
+  about 38 of the 64 names (ADRs 0034 to 0036 add none). ADRs 0040 to
   0044 add five more (`combat`, `limb`, `defense`, `dot`, `damage`), and ADRs
   0046 and 0047 add `shop` and `carry`, ADRs 0050, 0051 and 0053 add `vis`,
-  `stealth` and `comm`, and ADR 0054 adds `command_unknown`, about 49 in
-  all. Past 64 names or 512 series `metric_count` raises, and the lib's
-  `pcall` wrappers would then drop metrics without a word, so the budget is
-  checked, not hoped for.
+  `stealth` and `comm`, ADR 0045 adds `skill_use`, and ADR 0054 adds
+  `command_unknown`, about 50 in all. Past 64 names or 512 series
+  `metric_count` raises, and the lib's `pcall` wrappers would then drop
+  metrics without a word, so the budget is checked, not hoped for.
 - Each ADR that adds a name lists the values of its `event` label. A lint in
   `check-game` cannot count lib names, so the law test for each system does,
   and one test counts every name and series the lib can make.
@@ -307,12 +345,12 @@ The ADRs were not written in the order they must be built. The order is:
 | 5 | ADR 0025 (salvage) | uses 0022, 0023, 0024 and 0026 |
 | 0 | ADR 0030 (`delete_object` efun, a driver change) | `Characters.forget` needs it |
 | - | ADR 0029 (gated exits), ADR 0018 (reputation), ADR 0019 (religion) | a separate track on top of 0020 and 0016 |
-| any | ADR 0031 parts 1 to 3 (directions, room ids, layout), ADR 0033 (parties, without following), ADR 0037 (time zones, a driver change) | they need no other proposed ADR |
+| any | ADR 0031 parts 1 to 3 (directions, room ids, layout), ADR 0033 (parties, without following; invites use `Requests` of ADR 0055 when built), ADR 0037 (time zones, a driver change) | they need no other proposed ADR |
 | after 0029 | ADR 0031 part 4 (map daemon), ADR 0033 following, ADR 0034 (doors; `pick` also needs 0016) | they hook `living_move` or change `Living:go` |
 | after 0029, 0031 | ADR 0032 (quests), then its reputation link after 0018 | it reads room ids, `Map.route` and the needs grammar |
 | after 0020 | ADR 0035 (wallets) | money moves through events and `chardoc` |
 | after 0035, 0037 | ADR 0036 (banks) | the wallet document, `Chardoc.edit`, and dates in the player's zone |
-| after 0020, 0021, 0023, 0035 | ADR 0038 and ADR 0039 (`lib/npc.md`), with 0016 for skills in packs | spawn, loadout, drops and corpses use the pipeline, item levels, stacks and wallets |
+| after 0017, 0020, 0021, 0023, 0035 | ADR 0038 and ADR 0039 (`lib/npc.md`), with 0016 for skills in packs | spawn, loadout, drops and corpses use the pipeline, item levels, stacks and wallets |
 | after 0020, with 0016, 0028 | ADR 0040 (combat, damage, death: vitals, the seven `living_` kinds, the combat fight) | it wires 0038 and 0039 to a real fight, and needs no battle map |
 | after 0040, 0012, 0028 | ADR 0041 (limb meters, disabled limbs, severing for monsters) | optional, and a game that leaves `limbs.kinds` unset pays nothing |
 | after 0040, 0028 | ADR 0042 (damage types as data, defenses as grants, the order of the hooks) | works with or without limbs, and a game with no types sees `hit` only |
@@ -328,7 +366,8 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0028, 0050; soft 0040, 0045 | ADR 0052 (blind and deaf grants, `Senses`, a sense on `tell_room`, the `hearing` value of `sense_change`, `sees` and `seen` on `living_attack`) | it reads grants (0028) and the gate (0050); the combat fields need 0040 |
 | after 0012; soft 0020, 0033, 0050, 0051, 0052 | ADR 0053 (communication: `say`, `whisper`, `tell`, channels, the party channel, voices, ignore, `/history`, `comm_send`) | it needs `chardoc` for opt-outs; the pipeline, parties, the gate and the senses are used only when built |
 | with 0053 | ADR 0054 (unknown-input reply, `unknown_say`, `command_unknown`) | it needs nothing, and ADR 0053 removes the bare line as chat |
-| after 0047; soft 0032, 0038, 0039, 0023, 0033, 0053 | ADR 0055 (giving and receiving: `can_receive`, NPC `wants` and `match`, origin, offers, `accept`, `decline`, `Transfer.batch`) | the receiver gate needs only `Living:give`; `wants` needs the NPC and quest files; origin needs the drops and stacks |
+| after 0047; soft 0032, 0038, 0039, 0023, 0033, 0053 | ADR 0055 (giving and receiving: `can_receive`, NPC `wants` and `match`, origin, `Requests` for offers and party invites, `accept`, `decline`, `Transfer.batch`) | the receiver gate needs only `Living:give`; `wants` needs the NPC and quest files; origin needs the drops and stacks |
+| after 0031 parts 1 to 4; soft 0038, 0050, 0052 | ADR 0056 (virtual room servers: rooms built from a path, a grid and symbols, `World:path_of`, region fog bitmaps, the "around you" sentence) | ids, cells and the fog bitmap live in 0031's rules and map document; spawns, ambient senses and the sight gate are used only when built |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees
@@ -367,11 +406,10 @@ needs neither 0023 nor 0028. ADR 0024 needs 0022 only for tool wear.
   and reads older ones. A runner is not built.
 - **Kit versioning.** A kit changes when Lode does. We have not decided how a
   game pins it.
-- **Who owns skills.** ADR 0045 now does: its daemon asks `knows_skill`,
-  `skill_level` and `can_pay`. The rest of this entry is the older state. ADRs 0019, 0022, 0024, 0025 and 0034 lean on a skill
-  level. No ADR defines skills. Each calls one method, `who:skill_level(id)`,
-  if the game defines it, treats a missing method as no skill, and puts the
-  answer in `data.skill` of its event, where a `modify` hook reads it. No
-  system reads a skill level any other way. ADR 0038 adds `use_skill`,
-  `can_use_skill` and `intents` for NPC packs. They pick and run a skill and
-  read no level, so they are a second seam, and the game defines them.
+- **Who owns skills** is now decided, in ADR 0045. Its daemon asks
+  `knows_skill`, `skill_level` and `can_pay`. Knowing a skill is the only
+  gate. A missing `skill_level` is level 0, and a system puts the level in
+  `data.skill` of its event, where a `modify` hook reads it (ADRs 0019,
+  0022, 0024, 0025 and 0034). ADR 0045 also owns `use_skill`,
+  `can_use_skill`, a skill's tags and power, and any cooldown. ADR 0038 owns
+  `intents` and a pack's list of skills.
