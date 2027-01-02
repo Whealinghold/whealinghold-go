@@ -39,6 +39,10 @@ world a room is in, and other features will want the same.
   as for other classes.
 - ADR 0038 adds a `reset` field (seconds, or `"never"`). It is the one
   field that `std` reads, and it is a number of seconds, not a game quantity.
+- **Amendment (ADR 0051): `cover`.** An area may set `cover`, a default list
+  of hiding spots for its rooms. `std` reads it only to merge it under a
+  room's own list. It is a list of names and whole numbers for one feature,
+  not a game rule.
 
 ## Not decided here
 

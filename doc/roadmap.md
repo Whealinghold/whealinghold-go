@@ -61,7 +61,7 @@ protocol beyond the MTTS screen-reader flag, so most of it is lib work and testi
 | **Reader-friendly defaults when reader mode is on** | Lib policy: one-sentence room summaries and exits, spelled-out numbers ("20 of 30"), no blank-line padding | S. **Built:** one `Room:describe`, with a spoken exits sentence and no padding; `Text.pair`, `Text.of` and `Text.list` for numbers and lists |
 | **Brief mode for travel** | Moving from room to room should not read every description. `/brief on` shows only the room title when you move; `look` is always full | S. **Built:** `/brief on\|off`, saved per character, off by default; offered once to readers at login |
 | **GMCP plain-text fallbacks, and the `{reader}` question** | In `doc/contracts/gmcp.md`: for each package, what text the lib sends when the client did not subscribe. Decide whether GMCP replaces `{reader}` text for clients that support it | S. **Built:** decided: GMCP never replaces text or `{reader}`; per-package table in `doc/contracts/gmcp.md` |
-| **Channel and tell history** (`/last`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S. **Not started: needs channels** |
+| **Channel and tell history** (`/history`) | Speech cannot be glanced at again, so a missed line is gone. A replay buffer fixes that | S. **Not started:** designed in ADR 0053 (`/last` is taken by fight reports) |
 | **Test with real screen-reader players** | A short beta with a few blind players. Code review cannot judge how the output sounds | S |
 
 ### Objects and lifecycle
@@ -136,7 +136,7 @@ survives a restart.
 These live in `lib/`, built on the efuns above.
 
 - **Bug reports, not done.** LLM or System One triage of reports, a retention sweep, and a `/bugs mine` command.
-- **Communications.** Channels, tell, who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
+- **Communications.** Channels, tell, say, whisper and party chat are designed in ADR 0053 (proposed). Still open: who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
 - **Moderation and support.** Reports on players, an audit trail, and session transcripts (snoop) for wizards if we decide privacy allows it. Needs a policy first.
 - **LLM-backed content.** NPC dialogue, help search, moderation assistance. The efun and `lode/daemons/llm.lua` exist (see `lib/llm.md`); no feature uses them yet.
 - Standard rooms, items and NPCs now that the object model is built.
@@ -167,6 +167,11 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Weight, capacity, fixed items, interaction hooks | 0047 | lib |
 | Item forms: equippable, wearable, wieldable, and the container trait | 0048 | lib |
 | Consumables: food, drink, one-use items | 0049 | lib |
+| Light, sight ranges, hidden exits and items | 0050 | lib |
+| Stealth: cover, attention states, casing | 0051 | lib |
+| Blinding and deafening: grants, senses, combat exposure | 0052 | lib |
+| Communication: say, whisper, tell, channels, voices, ignore, history | 0053 | lib |
+| Unknown-input reply and the slash-verb rule | 0054 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |

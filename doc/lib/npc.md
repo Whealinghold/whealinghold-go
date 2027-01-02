@@ -1,7 +1,8 @@
 # NPCs: the contract
 
 Status: proposed. Nothing in this file is built. Decisions: ADR 0038 (spawn,
-reset and behaviour) and ADR 0039 (loadout, loot points, drops and corpses).
+reset and behaviour), ADR 0039 (loadout, loot points, drops and corpses) and
+ADR 0051 (attention, for stealth).
 This file holds the rules and the field lists. The ADRs hold the reasons.
 When they differ, change this file first, then the code.
 
@@ -49,7 +50,7 @@ means the rooms fill when they first load and are not reset after that.
 
 ### 1.3 An NPC's fields
 
-Added by ADRs 0038 and 0039. The fields that exist today (`name`, `ids`,
+Added by ADRs 0038, 0039 and 0051. The fields that exist today (`name`, `ids`,
 `desc`, `level`, `talk`, `species`, `on_greet`) do not change.
 
 | Field | Shape | Rule |
@@ -58,6 +59,8 @@ Added by ADRs 0038 and 0039. The fields that exist today (`name`, `ids`,
 | `idle` | list of lines | N11 |
 | `battle` | list of lines | N12 |
 | `behaviours` | list of pack ids | N13 |
+| `on_attention` | band id to list of steps | N19 |
+| `casing` | `false`, or a sentence | N19 |
 | `abilities` | list of ability ids | N31 |
 | `loadout` | list, or `false` | N20 |
 | `money` | `{ coin = 500 }` or `{ coin = { 20, 80 } }` | N23 |
@@ -159,7 +162,59 @@ battle = { chance = 30, "snarls.", "lunges at you." },
   first. A battle line is flavour. It never holds a fact a listener needs
   (no damage, no target, no result). Those come from the game's own events.
 
-### 3.4 Behaviour packs
+### 3.4 Attention and stealth
+
+ADR 0051. An NPC may watch a hidden character. The rules of stealth are in
+ADR 0051. This section holds only where they meet NPC behaviour.
+
+- **N18. Attention changes a routine, and nothing else about it.**
+  - An NPC holds a number from 0 to 100 for each subject it watches (a
+    character, or a cover spot in its room), at most `stealth.track_cap`
+    (default 8). The band of the highest number is its **state**:
+    `unaware`, `curious`, `searching` or `spotted`. The number is computed
+    from the second of its last change and `stealth.decay`. No pulse lowers
+    it.
+  - From `curious`, idle lines (N11) are silent.
+  - At `searching` or above, the routine (N10) **pauses**: no step runs and
+    no `wait` counts. When the state falls below `searching` it resumes at
+    the step where it paused.
+  - An NPC in an encounter gains no new attention and its routine does not
+    run, as before.
+  - An NPC with no number above 0 does not subscribe to the `npc` pulse
+    for this. One with a number subscribes until the last reaches 0. If the
+    group cap leaves it unticked, `Pulse.catchup` says the "relaxes" sentence
+    when a player enters its room.
+  - Attention is in memory. A reset clears it (no reset runs with a player
+    inside, N5), and a dead NPC's is gone with it.
+  - A `deaf` NPC ignores noise, and a `blind` one gets no `seen` or `near`
+    cause (ADR 0052).
+  - Lode ships no aggression. What an NPC does is N19.
+- **N19. The reaction is a list of commands.**
+  ```lua
+  on_attention = {
+    curious   = { "emote looks around." },
+    searching = { "say Who's there?" },
+    spotted   = { "say Guards!", "north" },
+  },
+  casing = "The guard walks the hall and waits by the door.",
+  ```
+  - A key is a band id (`curious`, `searching`, `spotted`). A step is a
+    command string under N10: same parser, same `npc_commands` allow-list.
+    **No verb is added for an NPC.** A game that wants a fight adds a verb to
+    its list, or calls `Combat.start` from a hook.
+  - The steps run once per change of state, on the `npc` pulse, one to a
+    beat. A new change of state abandons the rest. A step that fails is
+    skipped and counted (N10).
+  - Every step that speaks shares the floor and the room budget of N11. A
+    step inside the gap is skipped and counted.
+  - A behaviour pack (N13) may set `on_attention`. The NPC's own key wins.
+  - `casing` is read only by the player's `case` command. `false` hides the
+    NPC's routine from `case`. A string replaces the sentence `case` builds
+    from `routine` (its directions and `wait` values, rounded to a word). It
+    is one sentence. Without it `case` reads `routine` as data and runs
+    nothing.
+
+### 3.5 Behaviour packs
 
 A pack is a file. The mud owner owns the folder. Lode ships none. The kit
 may ship a sample.
@@ -412,6 +467,7 @@ return behaviour {
   entry or drop over the cap or unleveled), `wear_failed`, `pool_empty`, `die`
   and `note` (each `Bugs.note` call of N38). The reason, the `chance` outcome
   and whether a corpse was made go to the log. A path is never a label.
+  Attention has its own name, `stealth{event}` (ADR 0051), not `npc`.
 - **Saved data:** none. NPCs, corpses, pools, packs and the score are rebuilt
   from files and config. No key joins `PROTECTED`.
 - **`check-game` checks:** `chance` outside 0 to 100; a range whose first
@@ -419,7 +475,10 @@ return behaviour {
   steps or a verb outside `npc_commands`; an unknown pack, pool, ability or
   material; a pool entry whose `level` or `slot` does not match its item; an
   item over the cap or without a level; a pack with skills when the game
-  defines no `use_skill`; `max` in a spawn list.
+  defines no `use_skill`; `max` in a spawn list; an `on_attention` key that
+  is not a band id, or a step whose verb is not in `npc_commands`; a `casing`
+  that is not `false` or one sentence; a routine with `casing = false` and no
+  `on_attention` (a warning).
 
 ## 8. Accessibility
 
@@ -428,4 +487,6 @@ return behaviour {
 - No NPC speech, routine or idle, is faster than `idle_min_gap`, and a room
   has a line budget. Battle lines are cut early and never carry a fact.
 - The command and the corpse sentence use words, not tables or colour.
+- A guard's change of state is told once, and a listener can ask for it
+  (`stealth`, ADR 0051). Its steps obey the same floor and budget.
 - Chance is never announced. A listener hears what happened.

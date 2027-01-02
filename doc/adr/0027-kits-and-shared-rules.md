@@ -104,7 +104,15 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **status** | a source that a living has for a while, with an end time (ADR 0028) | a grant, or a condition |
 | **type** | a damage type id such as `fire` or `electric` (ADR 0042) | a slot kind, an item kind or an event kind |
 | **form** | which `std` item class an item file builds: consumable, equippable, wearable, wieldable, and container as a plain form (ADR 0048, ADR 0049) | kind, type or a character class |
+| **light** | a room's number from -100 to 100, shown as a band (ADR 0050) | a grant, a status or a colour |
+| **sight** | the range of light a species sees, `from` and `to` (ADR 0050) | a stat or a skill |
+| **cover** | a spot in a room where a character can hide (ADR 0051) | a room, an item or a status |
+| **attention** | how alert an NPC is to one subject, 0 to 100, shown as a band (ADR 0051) | a stat, a mood or a skill |
+| **conceal** | how hard a thing is to notice, 0 to 100 (ADR 0050) | a lock, a trap or a status |
+| **notice** | how much a living notices, 0 to 100 (ADR 0050) | a skill or a stat |
 | **meter** | a named bounded number on a living, such as life (ADR 0040) | a stat, a band or a counter (ADR 0015) |
+| **channel** | a named chat line with members who turn it on or off, as data (ADR 0053) | a room, a party or a command |
+| **voice** | how a species or a status makes a speaker sound: a spoken verb and an optional respelling (ADR 0053) | a language, a skill or a stat |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -123,9 +131,11 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 `doc/lib/conventions.md` says std holds no quantities. A few numbers are
 mechanism, not game rules, and they are allowed: an item's **level**, its
 **durability** and **condition**, a stack's **count**, an item's
-**weight** (ADR 0047), a material's **properties**, a living's **vitals**
-(ADR 0040) and a wallet's **balance** (ADR 0035, which Lode changes only
-when a game rule calls it). Lode stores
+**weight** (ADR 0047), a room's **light** and a species' **sight**
+range, a thing's **conceal** and a living's **notice** (ADR 0050), an
+NPC's **attention** (ADR 0051), a material's **properties**, a living's
+**vitals** (ADR 0040) and a wallet's **balance** (ADR 0035, which Lode
+changes only when a game rule calls it). Lode stores
 them, saves them and shows their band. It never compares one to a stat,
 never spends one on its own, and never decides what it does.
 What it does is a hook that a game writes. The conventions list is updated
@@ -236,11 +246,19 @@ the commands. So:
 - **One exception:** `events{kind}` (ADR 0020) has one value for each Lode
   event kind, plus `game`. Lode fixes that list, so no game can grow it.
   About 54 kinds are proposed (ADRs 0040 to 0043 add nine: seven `living_`
-  kinds, `limb_down` and `status_tick`). ADRs 0045 to 0049 add about nine
+  kinds, `limb_down` and `status_tick`). ADRs 0045 to 0049 add about eleven
   more (`skill_start`, `skill_finish`, `shop_quote`, `shop_buy`, `shop_sell`,
-  `item_give`, `living_burden`, `item_put`, `item_consume`), so recount
-  before building. The list must stay below 64, and the law test of ADR 0020
-  checks it.
+  `item_take`, `item_drop`, `item_give`, `living_burden`, `item_put`,
+  `item_consume`). ADR 0050 adds two (`sense_change`, `vis_find`) and ADR
+  0051 adds two (`attention_gain`, `stealth_change`). ADR 0052 adds none: it
+  puts hearing in `sense_change`. ADR 0053 adds one (`comm_send`). That is
+  about 70, **over the 63 that the law of ADR 0020 allows.**
+  **Open decision (Andy):** the 64 is a guard on the shared 512 series, and
+  the test that counts every name and series the lib can make (below) is
+  the real gate. Either raise the kind law to match that test (for example
+  80, if the test passes), or group kinds that are close (the `living_`
+  combat kinds are the biggest family). Until one is chosen, recount before
+  building.
 - **Hook order conventions** (ADR 0044): 20 to 49 the game's conversion, 50
   the world, 60 to 66 the shipped defenses, 68 absorbing layers, 70 and above
   see the final number. They are not enforced.
@@ -255,16 +273,20 @@ the commands. So:
   others). ADRs 0034 to 0036 must name theirs in the same way. ADR 0040 adds
   `combat{event}` ADR 0041 adds `limb{event}` and ADR 0042 adds
   `defense{event}` ADR 0043 adds `dot{event}` and ADR 0044 adds
-  `damage{event}`. ADR 0046 adds `shop{event}` and ADR 0047 adds `carry{event}`.
+  `damage{event}`. ADR 0046 adds `shop{event}` and ADR 0047 adds
+  `carry{event}`. ADR 0050 adds `vis{event}`, ADR 0051 adds
+  `stealth{event}` and ADR 0053 adds `comm{event}`. ADR 0054 adds a plain
+  counter, `command_unknown`, with no label.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
   about 38 of the 64 names, before the names of ADRs 0034 to 0036. ADRs 0040 to
   0044 add five more (`combat`, `limb`, `defense`, `dot`, `damage`), and ADRs
-  0046 and 0047 add `shop` and `carry`, about 45 in all. Past 64
-  names or 512 series `metric_count` raises, and the lib's `pcall` wrappers
-  would then drop metrics without a word, so the budget is checked, not
-  hoped for.
+  0046 and 0047 add `shop` and `carry`, ADRs 0050, 0051 and 0053 add `vis`,
+  `stealth` and `comm`, and ADR 0054 adds `command_unknown`, about 49 in
+  all. Past 64 names or 512 series `metric_count` raises, and the lib's
+  `pcall` wrappers would then drop metrics without a word, so the budget is
+  checked, not hoped for.
 - Each ADR that adds a name lists the values of its `event` label. A lint in
   `check-game` cannot count lib names, so the law test for each system does,
   and one test counts every name and series the lib can make.
@@ -299,6 +321,11 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0020; soft 0023, 0035 | ADR 0047 (weight, capacity, `fixed`, interaction hooks, `item_take`, `item_drop`, `item_give`, `living_burden`) | the hooks and `fixed` need nothing; the events need the pipeline; 0046 uses its gate |
 | after 0012; soft 0020, 0028, 0034, 0047 | ADR 0048 (item forms: the `form` field, equippable, wearable, wieldable, container, `put`, `wield`) | it widens the wearing of ADR 0012, and containers use the lock trait and `holds` when built |
 | after 0045, 0048; soft 0023, 0028, 0046, 0047 | ADR 0049 (consumables: the `consumable` form, `consume`, `item_consume`, `Skills.use_spec`) | an item use is an inline skill, so it needs the skill phases and the form tree |
+| after 0012; soft 0013, 0020, 0028, 0029, 0034, 0048 | ADR 0050 (light, sight ranges, `Vis.sees`, hidden exits and items, `search`, `sense_change`, `vis_find`) | the gate and the numbers need nothing; the events need the pipeline; a found exit needs `chardoc` |
+| after 0050; soft 0017, 0020, 0038, 0045 | ADR 0051 (stealth: cover, `hide`, attention bands, `on_attention`, `case`, `attention_gain`, `stealth_change`) | it reuses the gate and `conceal` of 0050; reactions need the routines of 0038; the events need the pipeline |
+| after 0028, 0050; soft 0040, 0045 | ADR 0052 (blind and deaf grants, `Senses`, a sense on `tell_room`, the `hearing` value of `sense_change`, `sees` and `seen` on `living_attack`) | it reads grants (0028) and the gate (0050); the combat fields need 0040 |
+| after 0012; soft 0020, 0033, 0050, 0051, 0052 | ADR 0053 (communication: `say`, `whisper`, `tell`, channels, the party channel, voices, ignore, `/history`, `comm_send`) | it needs `chardoc` for opt-outs; the pipeline, parties, the gate and the senses are used only when built |
+| with 0053 | ADR 0054 (unknown-input reply, `unknown_say`, `command_unknown`) | it needs nothing, and ADR 0053 removes the bare line as chat |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

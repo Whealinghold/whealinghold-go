@@ -288,7 +288,8 @@ field `party` on the player object (never saved).
   leader, party ended. The same words are sent to every member. The words
   come from `texts` (ADR 0027).
 - Nothing is timed. No invite expires under a listener.
-- `party say <text>` is **not** in this ADR (see "Not decided").
+- `party say <text>` is decided in ADR 0053: the party channel. A held
+  member is skipped, and a party line holds no room name.
 
 ### 9. Metrics
 
@@ -396,8 +397,7 @@ player or party is a label (ADR 0027, metrics budget).
 - **A free-text recruiting note,** and a role the searcher sets for
   themselves to filter on. Free text needs the moderation rules of chat.
 - **Passing the lead** to a chosen member (`party lead <name>`).
-- **Party chat** (`party say`), and any channel. It needs the same text
-  rules as other chat.
+- **Party chat** (`party say`) is decided in ADR 0053.
 - **Persisting a party** over a reboot, or across a logout. Parties are
   in-memory by decision.
 - **Invite from the same room only,** and a block list. The preference and

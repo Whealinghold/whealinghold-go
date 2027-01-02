@@ -89,7 +89,8 @@ three fields. All three are data. Lode reads no others.
 
 - **`grants`: passive effects.** A table of effect id to `true` or a number.
   An effect id is an opaque word that matches `^[a-z][a-z0-9_]{0,31}$`.
-  Lode ships none.
+  Lode ships none. **Amendment (ADR 0052):** Lode reads two, `blind` and
+  `deaf`.
   - `Effects.has(who, "flying")` is true if any source grants it.
   - `Effects.value(who, "haste")` sums the numbers of every source that
     grants it, and is 0 if none does. A `true` counts as 1.
@@ -291,7 +292,10 @@ the band change of ADR 0022 does. A status with no text is silent, and
 statuses, one line each, in the order above: "Overheated, about 2 minutes
 left." The time is in coarse words, it is given on request only and never in
 the prompt, and nothing counts down. A `hidden` status is never listed or
-spoken, and staff see it. A cure item calls `Status.dispel`.
+spoken, and staff see it. A cure item calls `Status.dispel`. **Amendment (ADR
+0052):** a `start` text may hold `{duration}`, filled once from the time left
+after the application, in the same coarse words ("3 rounds", "about a
+minute"). It is said only at the start and never counted down.
 
 **Lint.** `Status.lint()` is registered with `Lint.register("status", fn)`.
 It reports: a `duration` that is not a whole number from 1 to the maximum; an

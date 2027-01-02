@@ -203,8 +203,8 @@ An exit is a path, or a table:
 
 - **`or` and `not`.** A text is a list of `and` terms today. A door that needs
   "flying or a key" is a `modify` hook until we see how often it is asked.
-- **A hidden exit.** A gated exit still shows. Hiding one is a rule about
-  what a player may see, and needs its own design.
+- **A hidden exit.** A gated exit still shows. **Amendment (ADR 0050):** an
+  exit may set `conceal`, and it is hidden until a character notices it.
 - **Gating other things:** a room that refuses entry. A later ADR may add
   `needs` to it with this grammar. **Amendment (ADR 0034):** doors, locks and
   containers are in ADR 0034. An exit gains a `door` field, and `needs` stays

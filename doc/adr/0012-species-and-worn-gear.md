@@ -1,5 +1,9 @@
 # ADR 0012: Species, tags and worn gear in `std`
 
+Amended by ADR 0050 (proposed): `sight` and `notice`, below. Amended by ADR
+0053 (proposed): a species may set an optional `voice`, an opaque id composed
+like `tags` and never read by `std`.
+
 Status: built. Guides: `doc/lib/species.md` and
 `doc/lib/slots.md`. Contract: `doc/contracts/object-model.md` (L18).
 
@@ -41,6 +45,10 @@ rules of play.
   packs, never in `std` code. A test scans `std` and `util` for a banned-word
   list, and a non-fantasy fixture runs through the same tests as the fantasy
   one.
+- **Amendment (ADR 0050): sight and notice.** A species may set `sight`
+  (`{ from, to }`, whole numbers in -100..100) and `notice` (0 to 100). They
+  are read by `Living:sight()` and `Living:notice()`, and `std` compares no
+  quantity with a stat.
 - **Player species is saved by name only.** The record `player/<name>` gains
   `species`. The resolved body is rebuilt from it at login.
 

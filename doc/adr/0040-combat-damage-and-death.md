@@ -199,8 +199,9 @@ can be hit, and the answer says which: "You will hit Goblin 1 this round."
 
 **`Combat.attack(attacker, target, opts)`** emits `living_attack` with
 `data = { attacker, target, source, chance }` (ADR 0041 adds `zone`,
-`aimed` and `skill`). It declares
-`subjects = { "attacker", "target" }`.
+`aimed` and `skill`, and ADR 0052 adds `sees` and `seen`, two booleans
+from `Senses.sees`, set in `base` so a `modify` hook can read them). It
+declares `subjects = { "attacker", "target" }`.
 
 | Stage | What runs |
 |---|---|

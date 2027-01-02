@@ -213,7 +213,8 @@ for each target. A step with `per = "once"` runs once for the whole use.
   `run(ctx, target, step)` and an optional `check(step)` that
   `check-game` calls to report a bad field.
 - **Lode ships five:** `damage`, `heal`, `status`, `dispel` and `say`. They
-  are thin. Each one calls a `ctx` helper.
+  are thin. Each one calls a `ctx` helper. **Amendment (ADR 0052):** a
+  sixth, `cure`, removes a blinding or a deafening by the grant it gives.
 - **A game adds a verb** in `game/skills/effects/<verb>.lua`, for example
   `teleport` or `summon`. Any skill may then use it from data.
 - **A number or a function.** A field that is a quantity (`amount`,

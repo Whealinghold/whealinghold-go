@@ -97,6 +97,15 @@ Facts we checked:
 13. **Lode defines no skill.** A pack names skill ids. The game's
     `use_skill(id, target)` does the work. If it is missing, `check-game`
     says so.
+14. **Amendment (ADR 0050): an NPC uses the sight gate.** A routine or a
+    fight asks `Vis.sees(npc, who)`, so an NPC whose sight range does not
+    cover the room does not notice who is there. What it does about that is
+    this ADR's.
+15. **Amendment (ADR 0051): attention and routines.** An NPC may hold an
+    attention state about a hidden character. At `searching` its routine
+    pauses and resumes at the same step, and idle lines are silent from
+    `curious`. `on_attention` is a list of commands under N10 and the same
+    allow-list. Its speech shares `idle_min_gap` and `idle_room_max`.
 
 ## Consequences
 

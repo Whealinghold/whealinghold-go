@@ -257,7 +257,8 @@ With the preference off, or without the key, the refusal is one sentence:
 
 - **Re-keying,** a player house's own lock, and key copying as a recipe
   (ADR 0024 can do the recipe once `key` can be set on a crafted item).
-- **Hidden and secret doors.** ADR 0029 leaves hidden exits open.
+- **Hidden and secret doors.** ADR 0050: a secret door is an exit with both
+  `door` and `conceal`.
 - **NPCs.** Whether a walking NPC auto-opens a door, and whether it needs the
   key in its inventory.
 - **`Map.route` and the helper** (ADR 0032): whether a locked door counts as

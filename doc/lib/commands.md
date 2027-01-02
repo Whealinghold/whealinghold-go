@@ -71,7 +71,7 @@ letters, digits and `_`, at most 32 long. Fields a command may set:
 | Field | Meaning |
 |---|---|
 | `aliases` | More verbs for the same command. |
-| `slash` | `true`: typed `/wave`, never `wave`. For commands that are not words a player might chat. |
+| `slash` | `true`: typed `/wave`, never `wave`. For commands that are not words a player might chat. (ADR 0054, proposed: for controls outside the story, and plain verbs for what a character does.) |
 | `perm` | A permission (`defaults/accounts.lua`). A role that has it may run the command even from below the folder. |
 | `needs_room` | `false`: also runs before the player has a room (`/quit`, the staff commands). Default `true`. |
 | `always` | `true`: runs even while a question is open (`/quit`). |
@@ -132,7 +132,8 @@ anything else that all commands need in `invoke`, not in each file.
 
 ## Rules
 
-- A plain word above your role is chat, as for an unknown word. A slash verb
+- A plain word above your role is chat, as for an unknown word. (ADR 0054,
+  proposed, replaces this with a typo reply.) A slash verb
   above your role is refused ("You may not do that."), never said aloud.
 - A folder whose role the game does not have (no `moderator`, say) is still
   read. Its commands go to the next shipped role above that the game has.

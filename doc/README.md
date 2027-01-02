@@ -47,7 +47,9 @@ doc/
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
     encounter.md         the encounter clock: the saved pace, /pace, /last, /report and link dead (built)
     report.md            round reports: the word budget, order, cuts, wrapping, the reader kit and the reader test (built)
-    npc.md               NPC contract: spawn, reset, routines, packs, loadout, loot points, corpses (proposed)
+    npc.md               NPC contract: spawn, reset, routines, packs, loadout, loot points, corpses, attention (proposed)
+    vis.md               light, sight, hidden things, stealth and blind/deaf senses: the contract (proposed)
+    comm.md              say, whisper, tell, channels, voices: the contract (proposed)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)
@@ -92,6 +94,21 @@ doc/
     0037-time-zones.md          UTC storage, a player time zone, and the Dt stdlib (proposed)
     0038-npc-lifecycle-and-behaviour.md  NPC spawn, lazy area reset, routines, packs, skills by tag (proposed)
     0039-npc-loadout-loot-and-corpses.md  loadout, pools, loot points and cap, drops, corpses (proposed)
+    0040-combat-damage-and-death.md  meters, combat events, death, credit (proposed)
+    0041-limb-damage-and-severing.md  optional limbs, aimed hits, severing (proposed)
+    0042-damage-types-and-defenses.md  damage types as data, defenses as grants (proposed)
+    0043-damage-over-time.md    poison, burn and bleed as statuses (proposed)
+    0044-damage-pipeline-and-mitigation.md  hookable damage, shields, traces (proposed)
+    0045-skills.md              skills and spells as data with phases (proposed)
+    0046-shops-vendors-and-economies.md  shops, prices, economies (proposed)
+    0047-weight-capacity-and-interaction-hooks.md  weight, capacity, item hooks (proposed)
+    0048-item-forms.md          equippable, wearable, wieldable, container forms (proposed)
+    0049-consumables.md         food, drink and one-use items (proposed)
+    0050-visibility-light-and-hidden-things.md  light, sight ranges, hidden exits and items (proposed)
+    0051-stealth-cover-and-attention.md  cover, attention states, casing (proposed)
+    0052-blinding-and-deafening.md  blind and deaf grants, senses, combat exposure (proposed)
+    0053-communication.md       say, whisper, tell, channels, voices, ignore (proposed)
+    0054-unknown-input.md       a typo reply for a line no command takes (proposed)
 ```
 
 ## Rules

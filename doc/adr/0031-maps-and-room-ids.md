@@ -220,8 +220,8 @@ no efun that does not exist. Its jobs:
   goes in `stubs` (below), not in `exits`. This includes a path, because a
   path would name a hidden place. A law checks it over random walks.
 - **What a character can see.** A gated exit (ADR 0029) shows as an exit,
-  as it does in text. A hidden exit, when one exists, is in neither `exits`
-  nor `stubs`.
+  as it does in text. A hidden exit (ADR 0050, `conceal`) is in neither `exits`
+  nor `stubs` until the character has found it, and then it is a known exit.
 - **Amendment (ADR 0032): `Map.route(who, from_id, to_id, opts)`.** It
   answers `steps | nil, reason`, where `steps` is a list of `{ command,
   to_id }`. It is a lib call, not a message, so the fog rule does not bar it
@@ -413,8 +413,8 @@ Step 5 is a driver change, and the rest is lib.
   keyed by the old id would need a message such as `Lode.Map.Renamed`. It
   waits until a game needs it.
 - **Multi-word link commands** ("pull rope"), as Mudlet allows.
-- **Hidden exits** (ADR 0029 leaves them open). The rule here is only that a
-  hidden exit is never sent.
+- **Hidden exits.** ADR 0050 defines them. The rule here is that a hidden
+  exit is never sent before it is found.
 - **Doors and locks** on the map (the doors themselves are ADR 0034, which
   puts their state in the exits line), and room colours or symbols by terrain.
 - **Clients that are not Mudlet or the web client** (MUSHclient, Blightmud).
