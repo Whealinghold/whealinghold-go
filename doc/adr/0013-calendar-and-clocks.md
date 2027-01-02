@@ -63,7 +63,9 @@ and `call_out`. Nothing here needs a driver change.
 
 ## Not decided here
 
-- Real time zones (a clock `offset` is one fixed shift).
+- Real time zones (a clock `offset` is one fixed shift). ADR 0037 adds a
+  player time zone and a `Dt` library. Whether a clock follows the player's
+  zone is still not decided.
 - Time in the prompt, weather, tides and NPC schedules. They are users of
   time, built later from the game lib through the events.
 - A player's own home clock.

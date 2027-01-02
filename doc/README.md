@@ -86,6 +86,9 @@ doc/
     0032-quests-and-the-helper.md  quests, and an optional helper that says the next command (proposed)
     0033-parties.md             parties: invite, kick, leader succession, memory only (proposed)
     0034-doors-locks-and-keys.md  doors on exits, locks, keys and ways through (proposed)
+    0035-currencies-and-wallets.md  currencies with units, wallets, exchange, weight, theft (proposed)
+    0036-banks.md               banks, accounts, ATMs, transfers, fees, a 60-day ledger, statements (proposed)
+    0037-time-zones.md          UTC storage, a player time zone, and the Dt stdlib (proposed)
 ```
 
 ## Rules

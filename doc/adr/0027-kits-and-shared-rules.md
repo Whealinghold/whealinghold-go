@@ -119,9 +119,11 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 
 `doc/lib/conventions.md` says std holds no quantities. A few numbers are
 mechanism, not game rules, and they are allowed: an item's **level**, its
-**durability** and **condition**, a stack's **count**, and a material's
-**properties**. Lode stores them, saves them and shows their band. It never
-compares one to a stat, never spends one, and never decides what it does.
+**durability** and **condition**, a stack's **count**, a material's
+**properties**, and a wallet's **balance** (ADR 0035, which Lode changes only
+when a game rule calls it). Lode stores them, saves them and shows their
+band. It never compares one to a stat, never spends one on its own, and
+never decides what it does.
 What it does is a hook that a game writes. The conventions list is updated
 when the first of these is built.
 
@@ -180,6 +182,18 @@ write their own. It does the following:
   master change. It needs one `register` call.
 - **Protected keys.** Each family's prefix is added to `PROTECTED` in
   `lib/lode/master.lua`, and a builder file cannot save it.
+- **Several keys for one character.** A family may split a character's data
+  over keys of the form `<prefix><name>/<part>`, such as one key for each day
+  (ADR 0036). The keys must be computable, so no scan is needed. `forget`
+  deletes each key the family can name, and the family says its own window.
+- **Editing an away character.** `Chardoc.edit(name, fn, done)` changes a
+  character's document whether or not the character is online (ADR 0036).
+  Online, it applies to the document in memory at once. Away, the edits for
+  one name run one at a time: read, apply the pure `fn`, save, then `done`.
+  `fn` may return an error, and then nothing is saved. A login of that name
+  waits behind the queue, so an edit and a login never overwrite each other.
+  A queue holds at most 50 edits for a name, and a caller that cannot join it
+  is refused before it changes anything else.
 - **Read does not write.** Decay and other derived values are computed when
   read and do not mark the document dirty.
 - **A newer version.** A document with a version above the code's is read as
