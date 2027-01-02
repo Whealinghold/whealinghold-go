@@ -135,4 +135,4 @@ Facts we checked:
 - **Groups of NPCs** that follow a leader or share a target.
 - **Dialogue,** including model-backed dialogue (`lib/llm.md`).
 - **Where the skill list comes from** in a game that has a skills system.
-  A later ADR can make packs read it.
+  ADR 0045 defines skills, so packs can read it. A later change can do so.

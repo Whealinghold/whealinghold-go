@@ -288,6 +288,7 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0040, 0028 | ADR 0042 (damage types as data, defenses as grants, the order of the hooks) | works with or without limbs, and a game with no types sees `hit` only |
 | after 0028, 0040 | ADR 0043 (damage over time: `ticks`, `dot`, `hot`, the round tick) | with 0042 for types, and it needs no limbs |
 | with 0040 | ADR 0044 (one door for damage, `ev:write`, `ev:absorb`, `ev.result`, the trace, the mitigation helpers) | it completes 0040, so build it with 0040 |
+| after 0016, 0020, 0028, 0040; with 0044 | ADR 0045 (skills: the five phases, target modes, effect verbs, `skill_start` and `skill_finish`) | it completes the `use_skill` seam of 0038 and calls the one door of 0044 |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees
@@ -326,7 +327,8 @@ needs neither 0023 nor 0028. ADR 0024 needs 0022 only for tool wear.
   and reads older ones. A runner is not built.
 - **Kit versioning.** A kit changes when Lode does. We have not decided how a
   game pins it.
-- **Who owns skills.** ADRs 0019, 0022, 0024, 0025 and 0034 lean on a skill
+- **Who owns skills.** ADR 0045 now does: its daemon asks `knows_skill`,
+  `skill_level` and `can_pay`. The rest of this entry is the older state. ADRs 0019, 0022, 0024, 0025 and 0034 lean on a skill
   level. No ADR defines skills. Each calls one method, `who:skill_level(id)`,
   if the game defines it, treats a missing method as no skill, and puts the
   answer in `data.skill` of its event, where a `modify` hook reads it. No

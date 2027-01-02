@@ -93,8 +93,8 @@ Facts from the code:
 - **Effects with a duration are statuses** (ADR 0028). A buff that wears off
   is data with an end time on the living, not a closure in an event daemon and
   not an object of its own. A timed action may apply one on completion.
-- **Spells and skills as objects is the next decision.** This ADR is only the
-  timed action under them.
+- **Spells and skills as objects are ADR 0045.** This ADR is only the timed
+  action under them.
 
 ## Consequences
 
