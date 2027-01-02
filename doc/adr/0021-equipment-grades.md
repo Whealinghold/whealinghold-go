@@ -176,11 +176,11 @@ grade reads "a Sound axe", and one of Fine grade reads "a Fine axe".
 
 - It carries no stats, no price, no weight, no requirement. A game reads
   `Grades.of(item)` and decides. A game that wants "Mythic gear needs level 90"
-  does it in `can_wear`, or in a hook on the wearing event of ADR 0020 (its
-  kind is chosen when wearing adopts the pipeline. `item_wear` is taken: it
-  means wear and tear in ADR 0022).
+  does it in `can_wear`, or in a `modify` hook on `item_equip`, the wearing
+  event of ADR 0028 (`item_wear` is taken: it means wear and tear in
+  ADR 0022).
 - It does not decide drops. A game's loot table picks a level and the grade
-  follows.
+  follows. ADR 0039 caps that level by an NPC's loot points.
 - It is not saved. `level` and `grade` come from the item file, as `covers`
   does. A persistent item keeps its class fields.
 - **Crafted quality does not change it.** The grade is class data, from the

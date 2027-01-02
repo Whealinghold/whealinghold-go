@@ -47,6 +47,7 @@ doc/
     calendar.md          calendars, clocks, accuracy, `/time`, saved clocks, events, metrics (built)
     encounter.md         the encounter clock: the saved pace, /pace, /last, /report and link dead (built)
     report.md            round reports: the word budget, order, cuts, wrapping, the reader kit and the reader test (built)
+    npc.md               NPC contract: spawn, reset, routines, packs, loadout, loot points, corpses (proposed)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)
@@ -89,6 +90,8 @@ doc/
     0035-currencies-and-wallets.md  currencies with units, wallets, exchange, weight, theft (proposed)
     0036-banks.md               banks, accounts, ATMs, transfers, fees, a 60-day ledger, statements (proposed)
     0037-time-zones.md          UTC storage, a player time zone, and the Dt stdlib (proposed)
+    0038-npc-lifecycle-and-behaviour.md  NPC spawn, lazy area reset, routines, packs, skills by tag (proposed)
+    0039-npc-loadout-loot-and-corpses.md  loadout, pools, loot points and cap, drops, corpses (proposed)
 ```
 
 ## Rules

@@ -15,9 +15,10 @@ shape without editing Lode.
 
 Facts we checked:
 
-- `exits` takes a path or `{ to, needs, deny }` (ADR 0029), plus `label` for
-  a link (ADR 0031). Any other field is a load error today. A `door` field is
-  a schema change.
+- `exits` takes a path or `{ to, needs, deny }` (ADR 0029), plus `label` on
+  a direction exit (ADR 0031). `links` take the same fields as an exit
+  (ADR 0031). Any other field is a load error today. A `door` field is a
+  schema change.
 - Two rooms share one door. State kept in both rooms would drift apart. A door
   that is only an object placed in one room is invisible to the exits line, to
   the map and to `Map.route` (ADRs 0031, 0032).
@@ -66,9 +67,12 @@ Facts we checked:
   on more than two exits; two exits that are not opposite directions (a
   warning, and none for a link); a `state` of `locked` with no `lock`.
   A door with one exit is allowed (a trapdoor you cannot come back up).
-- **Amendment to ADR 0029:** the exit field list gains `door`. The exit still
-  resolves to a plain path in `self.exits`, and a door adds a third table,
-  `self.exit_doors`: direction to door id. A room with no door has none.
+- **Amendment to ADR 0029:** the exit field list gains `door`, and so does a
+  link's (ADR 0031). The exit still resolves to a plain path in `self.exits`
+  (a link in `self.links`), and a door adds a third table, `self.exit_doors`:
+  direction or link key to door id. A room with no door has none. A door on
+  a link has its other face on the return exit or link, and the check for
+  opposite directions is skipped for it.
 - **Needs stays on the exit.** A door holds physical state. The question "may
   this walker pass at all" is `needs` (ADR 0029). Both can apply to one exit.
 
@@ -105,10 +109,10 @@ neutral words, renamed through `texts` (ADR 0027).
 
 Five event kinds (ADR 0020): `lockable_open`, `lockable_close`,
 `lockable_lock`, `lockable_unlock`, `lockable_force`. Data:
-`{ who, thing, method, dir, key, tool, chance }`. `thing` is the door or the
-container. `method` is the word of the way through, `"key"`, `"pick"`,
-`"bash"`, `"magic"`, `"remote"` or any a game registers. `apply` writes the
-state once.
+`{ who, thing, method, dir, key, tool, skill, chance }`. `thing` is the door
+or the container. `method` is the word of the way through, `"key"`,
+`"pick"`, `"bash"`, `"magic"`, `"remote"` or any a game registers. `apply`
+writes the state once.
 
 - **Core hooks,** which a game cannot remove: `lockable_open.state` cancels
   when the thing is locked ("The gate is locked.") or broken-shut;
@@ -143,6 +147,7 @@ kit ships `pick` and `bash` as samples that work out of the box.
     lock_method {
       verb  = "pick",
       tool  = "lockpick",      -- a tag that is carried (ADR 0027)
+      skill = "lockpicking",   -- optional: fills data.skill
       ticks = 3,               -- a timed action; omit for instant
       noise = 1,
       chance = function(who, thing, spec) ... end,
@@ -159,8 +164,11 @@ kit ships `pick` and `bash` as samples that work out of the box.
   a `from`), the ticks for a pick, the damage a bash does, and a base chance.
   A lock says `pick = "hard"` (a band) or `pick = 55` (a number). `false` says
   "this way is impossible here". A method not listed is impossible.
-- **Skill is not ours.** `chance` starts from the kit's base chance. A game
-  with a skill system adds a `modify` hook on the event that reads it.
+- **Skill is not ours.** `chance` starts from the kit's base chance. A method
+  may name a `skill` id. Then the event's `data.skill` is
+  `who:skill_level(id)` if the game defines that method, and `nil` if not
+  (the one skill seam, ADR 0027). A game adds a `modify` hook that turns
+  `data.skill` into a change of `chance`. Lode ships no formula.
 
 ### Walking into a door (auto-open)
 

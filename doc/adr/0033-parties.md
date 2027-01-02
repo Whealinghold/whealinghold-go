@@ -291,8 +291,11 @@ field `party` on the player object (never saved).
 
 ### 9. Metrics
 
-One name, `party{event}`, at most 11 values: `invite`, `join`, `leave`,
-`kick`, `lead`, `end`, `refused`, `follow`, `recruit`, `search`, `request`. No
+One name, `party{event}`, with 8 values, the most ADR 0027 allows: `invite`,
+`join`, `leave`, `kick`, `lead`, `end`, `refused` and `follow`. A request to
+join counts as an `invite`. `party recruit` and `party search` have no value
+of their own: the command metric (`command`) counts every `party` command as
+one series, and that is enough until a measure asks for more. No
 player or party is a label (ADR 0027, metrics budget).
 
 ## Builder and player documentation

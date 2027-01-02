@@ -72,6 +72,9 @@ socket:
     kind, a missing tool) and may add a cost (a fee, the loss of the
     inserted thing). A refusal is one sentence.
   - `apply` writes once.
+  - The `after` stage calls `Gear.changed(who)` for the wearer, because a
+    fit or an unfit can change the sources (ADR 0028). ADR 0020 queues the
+    `gear_change` it emits as a follow-up.
 - **Removing** is free by default: the thing comes back whole. A game may
   make it costly or destructive in a `modify` hook. That is its choice. The
   default is the friendly one, because a player who cannot undo a mistake

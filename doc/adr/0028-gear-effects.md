@@ -158,8 +158,13 @@ A tick hook is a carried hook on the kind `gear_tick`:
       end,
     }
 
-- **`every`** is a number of pulses (ADR 0017). Default 1. A hook runs when
-  its `every` is due.
+- **`every`** is a number of beats of the pulse named `gear` (ADR 0017).
+  Default 1. A hook runs when its `every` is due. `lode/defaults/pulse.lua`
+  declares `gear = { every = 1, spread = 1 }`, so `every = 3` is three
+  heartbeats. A game may retune it in `game/config/pulse.lua`, and may not
+  remove it while any tick hook exists (a `check-game` error). It costs
+  nothing while nothing subscribes to it. Status tick hooks use the same
+  pulse.
 - **The event.** The pulse daemon emits `gear_tick` once for each living with
   a due tick hook, with `data = { who = <living>, pulses = <n>, changes = {} }`.
   The kind is declared `subjects = { "who" }` and `quiet = true`.
@@ -297,9 +302,23 @@ information only.
 ### When the set of active sources changes
 
 A wear, a remove, a break, a repair, a fit, an unfit, or a status gained or
-ended can change the sources. The emitters of those events (ADRs 0022 and
-0026, and the status kinds above) call `Gear.changed(who)` in their `after`
-stage, if `Gear` is built. It emits `gear_change`, with
+ended can change the sources.
+
+**Wearing and removing are events.** The std wearing code (ADR 0012,
+`wearer.lua`) emits `item_equip` when a living puts an item on or holds it,
+and `item_unequip` when it takes one off, with
+`data = { who, item, slots }` and `subjects = { "who" }`. `apply` is the
+existing wear or remove write. The hooks `can_wear` and `on_wear` of ADR 0012
+stay and run as now. A `modify` hook on `item_equip` is the place for a game
+rule such as "this grade needs level 90" (ADR 0021). The name `item_wear`
+is taken: it means wear and tear (ADR 0022).
+
+The emitters of those events (this section, ADRs 0022 and 0026, and the
+status kinds above) call `Gear.changed(who)` in their `after` stage, if
+`Gear` is built. ADR 0020 queues the event it emits as a follow-up. A worn
+item that is destroyed or moved without a remove (`destruct`, a species
+change) emits nothing: `Gear.sources` is still right, because it is computed,
+but no `gear_change` is spoken. `Gear.changed` emits `gear_change`, with
 `data = { who, gained = {...}, lost = {...} }`. The two lists are the effect
 ids that became true and that stopped. It is an `after` event: a hook may
 speak once, in one sentence, ("You rise into the air.") and may
@@ -338,10 +357,11 @@ effects they grant and the hooks they carry, in order. It is the answer to
   `Gear.exclude`, `Effects`), `lode/util/status.lua` and
   `lode/daemons/status.lua`, the `status { }` constructor, the `scope`, `as`
   and `every` hook fields, `subjects` and `quiet` on `event_kind`, the
-  `grants` and `hooks` item fields, the `gear_tick`, `gear_change`,
-  `status_apply` and `status_end` kinds, the pulse hookup, one reserved field
-  of the player document, two lints, a guide in `doc/lib/` and a builder help
-  topic.
+  `grants` and `hooks` item fields, the `item_equip`, `item_unequip`,
+  `gear_tick`, `gear_change`, `status_apply` and `status_end` kinds, the
+  `gear` pulse in `lode/defaults/pulse.lua`, the pulse hookup, one reserved
+  field of the player document, two lints, a guide in `doc/lib/` and a
+  builder help topic.
 - **ADR 0017** drops its own `contributions` and `gives` pull. Gear acts
   through this ADR. The pulse keeps its caps, lateness and strikes.
 - **ADR 0022** registers "is broken" with `Gear.exclude`, and **ADR 0023**

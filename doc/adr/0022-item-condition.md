@@ -222,7 +222,7 @@ Repair is done by a character with a skill. An item says which one repairs it:
   skill** (ADR 0027 "Not decided here"). A character with no skill gets one
   plain sentence: "You do not know how to mend that." Lode has no skills of
   its own, so a game with no skills system sets `skill = false`. A staff
-  character may repair anything, as for `Faith.ordain` in ADR 0019.
+  character may repair anything, as for `Patron.ordain` in ADR 0019.
 - How much a repair restores, what it costs and how long it takes are game
   rules. The skill level goes into `data.skill`, and a `modify` hook scales the
   amount. Lode ships no formula. Timed work fits the timed-action design

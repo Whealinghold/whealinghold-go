@@ -132,11 +132,29 @@ A hook gets the event. It may:
 - call `ev:emit(kind, data, apply)` to queue a follow-up event;
 - call `ev:chance(p)` for a random outcome that a preview can recognise.
 
-A hook cannot write state directly. Only `apply` does. A hook may read any
-state. Because `data` is copied once, a hook that changes a field does not
-change the emitter's own table. A table inside `data` is shared (a shortcut:
-copy deeper if a kind needs it). A hook **must not call `Events.run`**. The
-call raises a clear error that names the hook. Use `ev:emit`.
+A hook may read any state. Because `data` is copied once, a hook that changes
+a field does not change the emitter's own table. A table inside `data` is
+shared (a shortcut: copy deeper if a kind needs it).
+
+**Who may write, by stage.** This rule is the one every other ADR follows:
+
+- **`base`, `modify` and `cap` hooks are pure.** They change `ev.data` and
+  nothing else, because a preview runs them. A call to `Events.run` at these
+  stages raises a clear error that names the hook. A call to any other API
+  that writes is against the rule, and `check-game` warns when its scan finds
+  one.
+- **The event's own write is `apply`.** `apply` may call `Events.run` for an
+  event that is part of the same change. That nested event runs at once, to
+  the end, and counts one level of depth (see "Safety and limits"). Its
+  spoken line comes back to the outer emitter, which joins it into the
+  outer event's one line (ADR 0018 joins band changes this way).
+- **`after` hooks may call another system's API**, such as `Stats.add`,
+  `Rep.act`, `Map.learn`, `Gear.changed` or `Quests.check`, and that system
+  writes its own state. They never change this event's `data` or result. An
+  `Events.run` made while an `after` hook runs, directly or inside such an
+  API, does not run at once: the daemon queues it as a follow-up, exactly as
+  `ev:emit` does, and returns the event marked `queued = true`. An API that
+  may be called from an `after` hook must not depend on that result at once.
 
 A hook reads game state the way other game code does: by finding the game's
 own daemon or object (`find_object`). It has no other access.
@@ -156,8 +174,9 @@ The default stages, in order:
 
 - **Hooks may use `base`, `modify`, `cap` and `after`.** A hook that names
   `apply` or `seal` is an error in `check-game` and is ignored at boot.
-- **`after` hooks are observers.** They see the final `ev.data` and
-  `ev.failed`, and they cannot change either. They may `emit` a follow-up. An
+- **`after` hooks are observers of this event.** They see the final
+  `ev.data` and `ev.failed`, and they cannot change either. They may `emit`
+  a follow-up and call other systems (see "Who may write, by stage"). An
   error in an `after` hook is logged and does not touch the result. This is
   where "the value crossed a band" or "a counter went up" belong. It replaces
   the `on_change` of ADR 0018.
@@ -278,10 +297,16 @@ emit first. Adding an emit in Lode is a small change and does not break games.
   both settings in `game/config/events.lua`. The extra reasons are counted and
   dropped. A count limit does not bound time, so the strike rule above is the
   guard against a slow hook.
-- **Follow-ups are queued.** `ev:emit` queues a follow-up. It runs after the
-  parent's `after` stage, at most 4 deep, as in ADR 0018. If the parent was
-  cancelled, its follow-ups are dropped. Each follow-up has its own hook and
-  reason limits. Deeper calls are dropped and counted.
+- **Follow-ups are queued.** `ev:emit`, and an `Events.run` made inside an
+  `after` hook, queue a follow-up. It runs after the parent's `after` stage.
+  If the parent was cancelled, its follow-ups are dropped. Each follow-up has
+  its own hook and reason limits.
+- **Depth.** A nested event in `apply` and a follow-up each add one level.
+  The limit is 8 levels, a setting in `game/config/events.lua`. A real chain
+  is already 6 deep: `living_act`, `reputation_change`, an echo,
+  `patron_wrath`, a game's `status_apply`, then `gear_change`. An event past
+  the limit is dropped and counted, and the daemon logs once for the chain,
+  with every kind in it, so a lost `gear_change` is never silent in the log.
 - **`apply` errors.** If `apply` raises, the daemon logs it, sets `ev.failed`
   and runs the `after` stage. Emitters write once, so there is no half state
   to repair.
@@ -361,17 +386,26 @@ Two rules keep the player's ear free:
   They do not remove it.
 - Needs a lexlegis law with a model: stages in order, ties by order and name,
   cancel only at `modify`, `always`, follow-ups at each depth and when the
-  parent is cancelled, a hook that raises (state restored), a direct
-  `Events.run` in a hook, replace and remove by path for a tunable default,
+  parent is cancelled, a hook that raises (state restored), an `Events.run`
+  in a `modify` hook (raises), in `apply` (runs nested) and in an `after`
+  hook (queued), the depth limit and its log line, replace and remove by
+  path for a tunable default,
   the same for a core hook (ignored), a seal that tightens, an undeclared
   kind, the copy of `data`, preview with `ev:chance`, and the limits. A
   timeout cannot be tested in a law. It needs a driver-level test that a hook
   which loops is counted as a strike and then disabled. Checked with mutation
   tests as for `EncounterLaw`, run through `scripts/capped`.
-- Metrics use fixed labels only: `events_emitted`, `events_cancelled`,
-  `events_hook_errors` and `events_dropped`, with label `kind` for a Lode kind
-  and `game` for every game kind, so an author cannot grow the label set.
-  That is 4 names of the 64 the lib may have. ADR 0027 keeps the budget.
+- Metrics use fixed labels only, and two names (`metric_count` takes one
+  label):
+  - `events{kind}` counts each event emitted. The label is the Lode kind, or
+    `game` for every game kind, so an author cannot grow the label set. It is
+    the one name allowed more than 8 values (ADR 0027), because the list of
+    Lode kinds is fixed by Lode.
+  - `events_outcome{event}` counts what went wrong, with no kind:
+    `cancelled`, `failed`, `hook_error`, `hook_disabled` and `dropped`. The
+    kind goes to the log.
+
+  That is 2 names of the 64 the lib may have. ADR 0027 keeps the budget.
 
 ## Not decided here
 

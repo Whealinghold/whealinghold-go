@@ -187,7 +187,9 @@ write their own. It does the following:
   (ADR 0036). The keys must be computable, so no scan is needed. `forget`
   deletes each key the family can name, and the family says its own window.
 - **Editing an away character.** `Chardoc.edit(name, fn, done)` changes a
-  character's document whether or not the character is online (ADR 0036).
+  character's document whether or not the character is online. It is the
+  one path for this: reputation (ADR 0018) and banks (ADR 0036) use it, and
+  no system writes its own.
   Online, it applies to the document in memory at once. Away, the edits for
   one name run one at a time: read, apply the pure `fn`, save, then `done`.
   `fn` may return an error, and then nothing is saved. A login of that name
@@ -227,14 +229,28 @@ the commands. So:
 - **One name for each system,** with one label `event` whose values are a
   fixed list of at most 8 words. No game id, item, material, recipe, set or
   measure is ever a label. A game's own ids fold into one value, `game`.
+- **One exception:** `events{kind}` (ADR 0020) has one value for each Lode
+  event kind, plus `game`. Lode fixes that list, so no game can grow it.
+  About 45 kinds are proposed. The list must stay below 64, and the law test
+  of ADR 0020 checks it.
 - Proposed names (each ADR's Consequences says which it uses):
-  `events{kind}` (ADR 0020, Lode kinds and `game`), `pulse{event}`,
-  `stats{event}`, `reputation{event}`, `faith{event}`, `condition{event}`,
-  `stack{event}`, `craft{event}`, `salvage{event}`, `socket{event}`,
-  `gear{event}` and `status{event}` (ADR 0028). That is 12 names and no more
-  than 96 series.
+  `events{kind}` and `events_outcome{event}` (ADR 0020), `timed_action{event}`
+  (ADR 0016), `pulse{event}`, `stats{event}`, `reputation{event}`,
+  `faith{event}`, `condition{event}`, `stack{event}`, `craft{event}`,
+  `salvage{event}`, `socket{event}`, `gear{event}` and `status{event}`
+  (ADR 0028), `map_events{event}` (ADR 0031), `quest{event}` (ADR 0032) and
+  `party{event}` (ADR 0033) and `npc{event}` (ADRs 0038 and 0039). That is 18
+  names and at most about 200 series (64 for `events`, 8 for each of the
+  others). ADRs 0034 to 0036 must name theirs in the same way.
+- **What is already used.** The lib uses about 20 names today (`time_`,
+  `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
+  `command` has one series for each command name. With the 18 above that is
+  about 38 of the 64 names, before the names of ADRs 0034 to 0036. Past 64 names or 512 series `metric_count`
+  raises, and the lib's `pcall` wrappers would then drop metrics without a
+  word, so the budget is checked, not hoped for.
 - Each ADR that adds a name lists the values of its `event` label. A lint in
-  `check-game` cannot count lib names, so the law test for each system does.
+  `check-game` cannot count lib names, so the law test for each system does,
+  and one test counts every name and series the lib can make.
 
 ### Build order
 
@@ -250,6 +266,13 @@ The ADRs were not written in the order they must be built. The order is:
 | 5 | ADR 0025 (salvage) | uses 0022, 0023, 0024 and 0026 |
 | 0 | ADR 0030 (`delete_object` efun, a driver change) | `Characters.forget` needs it |
 | - | ADR 0029 (gated exits), ADR 0018 (reputation), ADR 0019 (religion) | a separate track on top of 0020 and 0016 |
+| any | ADR 0031 parts 1 to 3 (directions, room ids, layout), ADR 0033 (parties, without following), ADR 0037 (time zones, a driver change) | they need no other proposed ADR |
+| after 0029 | ADR 0031 part 4 (map daemon), ADR 0033 following, ADR 0034 (doors; `pick` also needs 0016) | they hook `living_move` or change `Living:go` |
+| after 0029, 0031 | ADR 0032 (quests), then its reputation link after 0018 | it reads room ids, `Map.route` and the needs grammar |
+| after 0020 | ADR 0035 (wallets) | money moves through events and `chardoc` |
+| after 0035, 0037 | ADR 0036 (banks) | the wallet document, `Chardoc.edit`, and dates in the player's zone |
+| after 0020, 0021, 0023, 0035 | ADR 0038 and ADR 0039 (`lib/npc.md`), with 0016 for skills in packs | spawn, loadout, drops and corpses use the pipeline, item levels, stacks and wallets |
+| last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees
 no change.
@@ -287,6 +310,10 @@ needs neither 0023 nor 0028. ADR 0024 needs 0022 only for tool wear.
   and reads older ones. A runner is not built.
 - **Kit versioning.** A kit changes when Lode does. We have not decided how a
   game pins it.
-- **Who owns skills.** ADRs 0019, 0022, 0024 and 0025 lean on a skill level.
-  No ADR defines skills. Each calls a method, `who:skill_level(id)`, if the
-  game defines one, and treats a missing method as no skill.
+- **Who owns skills.** ADRs 0019, 0022, 0024, 0025 and 0034 lean on a skill
+  level. No ADR defines skills. Each calls one method, `who:skill_level(id)`,
+  if the game defines it, treats a missing method as no skill, and puts the
+  answer in `data.skill` of its event, where a `modify` hook reads it. No
+  system reads a skill level any other way. ADR 0038 adds `use_skill`,
+  `can_use_skill` and `intents` for NPC packs. They pick and run a skill and
+  read no level, so they are a second seam, and the game defines them.

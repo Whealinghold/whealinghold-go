@@ -248,7 +248,8 @@ An unknown kit is reported by the kit layer (ADR 0027).
   gets close. A flag to force it is not decided.
 - **Weight and capacity.** A pack that fills up is a rule Lode does not have
   yet. Stacks make it matter, and it needs its own ADR.
-- **Gathering.** Mining, harvesting and drops are the game's.
+- **Gathering.** Mining and harvesting are the game's. NPC drops are ADR
+  0039, and a material file may carry an optional `level` there.
 - **A material that is itself made of others,** such as an alloy. A recipe
   (ADR 0024) can make one, so this is not needed in the data.
 - **Refusable merge and split events.**

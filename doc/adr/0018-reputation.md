@@ -126,9 +126,13 @@ Every change goes through ADR 0020. There is no hook system here.
   `living_act` collects the band changes of all its effects, and the emitter
   joins them into one line within the report's word budget, in measure order.
   The rest go to the log. One act never speaks several lines.
-- **A hook may change standing** only through `ev:emit`. The pipeline queues it
-  and limits the depth (ADR 0020). This ADR has no queue of its own, and no
-  `pcall` wrapper and no error metric of its own.
+- **A hook may change standing** only from an `after` hook, by calling `Rep`
+  or with `ev:emit`. The pipeline queues either one as a follow-up and limits
+  the depth (ADR 0020, "Who may write, by stage"). The `apply` of
+  `living_act` runs each `reputation_change` nested, so it can collect the
+  band changes. An `after` hook that awards a title writes through this
+  daemon's own API, which ADR 0020 allows. This ADR has no queue of its own,
+  and no `pcall` wrapper and no error metric of its own.
 
 ### Rate limit and abuse
 
@@ -194,8 +198,11 @@ something useful, never a bare `nil`:
   list). Each problem has a did-you-mean hint. A data file's field check calls
   it at load. `Rep.lint()` is unchanged.
 - **`who`** is a player or a character name. A name reaches an offline
-  character: the document loads first, the call answers `held = true`, and the
-  change lands in order. `Rep.ready(who, fn)` runs `fn` when it is there.
+  character through `Chardoc.edit` (ADR 0027), the one path for editing an
+  away character: the call answers `held = true`, and the change lands in
+  order, one edit at a time, with a login waiting behind the queue. The
+  event runs as usual. Its `apply` is the edit's pure function.
+  `Rep.ready(who, fn)` runs `fn` when it is there.
 - **A wrong id fails at the call** with a did-you-mean hint. **`Rep.act` in
   the default area** (outside `game/domains/`) for a `place` measure is a hard
   error in a command path. So `Rep.act` does not raise for it. It returns
@@ -244,9 +251,10 @@ the prefix to `PROTECTED`, and the deletion of a character deletes it (see
   merged, because clamping does not commute.
 - **Staff tools.** A staff command, in the folder of the role that may use it,
   shows a character's measures (hidden too), sets a measure and resets a
-  character. It works on an offline character: the document loads, the change
-  applies and flushes at once, and it stays in memory for 60 seconds in case
-  that player logs in. The audit line of the command framework records who ran
+  character. It works on an offline character through `Chardoc.edit`
+  (ADR 0027): the document is read, the change applies and is saved at once,
+  and a login of that name waits until it is done. The audit line of the
+  command framework records who ran
   it. `Events.preview` gives the staff command a "what would this do" answer.
 
 ### Output
@@ -286,7 +294,8 @@ the prefix to `PROTECTED`, and the deletion of a character deletes it (see
   zero, clamping at each level, a broken or changed `parent`), factions, `set`,
   `reset`, `spend`, rate windows, hidden measures, acts, `modify` and `after`
   hooks on both kinds, coalesced band sentences, quarantine, eviction, a
-  newer version, a staff edit of an offline character, a failed save and
+  newer version, a staff edit of an offline character through
+  `Chardoc.edit` and a login that races it, a failed save and
   shutdown, and titles. The law runs with no kit, the fantasy kit and the
   chip-and-module fixture. Mutation tests as for `EncounterLaw`, through
   `scripts/capped`.

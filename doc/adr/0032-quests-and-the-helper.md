@@ -268,8 +268,9 @@ changing Lode:
 - A game may `modify` or cancel a step ("not while the shop is closed") in
   the usual way.
 - **When `done` is read.** The daemon registers `after` hooks on a fixed list
-  of kinds (`watch`, default `living_move` and the pickup, drop and wear
-  kinds). On each one it checks the **active steps of that character** and no
+  of kinds (`watch`, default `living_move`, `item_take`, `item_drop`,
+  `item_equip` and `item_unequip`, ADR 0028). On each one it checks the
+  **active steps of that character** and no
   others. It also checks when the player types `quest`, when `Quests.ran`
   records a command, and when `Prefs.set` succeeds (part 1). The check needs
   no event kind for these: the two calls go straight to `Quests.check(who)`.
@@ -477,9 +478,10 @@ touch any number of measures and factions, and an effect may be negative.
 ### 8. Metrics
 
 Reputation adds no metric here: its own counters (ADR 0018) count the change.
-One name, `quest{event}`, at most 9 values: `offer`, `accept`, `step`,
-`finish`, `abandon`, `guide`, `rescue`, `share`, `error`. A repeat counts as a
-`finish`, and a credit to a member as a `share`. No quest, step or room id is
+One name, `quest{event}`, with 8 values, the most ADR 0027 allows: `offer`,
+`accept`, `step`, `finish`, `abandon`, `guide`, `rescue` and `share`. A repeat
+counts as a `finish`, and a credit to a member as a `share`. A quest error
+goes to the log and is not a value here. No quest, step or room id is
 a label (ADR 0027, metrics budget). With `map_events` this is two more names
 in the lib's budget of 64.
 

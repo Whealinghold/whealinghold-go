@@ -72,7 +72,9 @@ item times the count):
 
 `item_salvage` goes through the pipeline of ADR 0020. The `data` holds the
 item, the salvager, the `rate`, the `yield` (a list of material, count and
-numbers) and `chance`. Stages:
+numbers), `skill` and `chance`. `skill` is `who:skill_level(id)` for the
+optional config `salvage.skill`, when the game defines that method, and
+`nil` otherwise (the one skill seam, ADR 0027). Stages:
 
 - `base`: Lode sets the rate and the yield from the default rule.
 - `modify`: the game and the world. Typical hooks: the salvager's skill adds
@@ -197,7 +199,8 @@ writes its own (a scrapper's terminal in a science-fiction game) ignores it.
 - **Tool and station rules,** such as "only at a scrapper's bench". The tool
   tag is the mechanism. Which tags exist is the game's.
 - **Salvaging other people's items,** looting a corpse for parts. A game
-  emits its own `game_` event.
+  emits its own `game_` event. A corpse keeps its source in `origin()`
+  (ADR 0039).
 - **Rare and random drops** from salvage, such as a chance of a component.
   A `modify` hook can do it. Lode ships no table.
 - **Selling salvage to a merchant,** and a lint that compares prices with

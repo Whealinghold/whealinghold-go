@@ -37,6 +37,8 @@ world a room is in, and other features will want the same.
   does not break a room.
 - A game that wants real functions on an area subclasses it from `game/std/`,
   as for other classes.
+- ADR 0038 adds a `reset` field (seconds, or `"never"`). It is the one
+  field that `std` reads, and it is a number of seconds, not a game quantity.
 
 ## Not decided here
 

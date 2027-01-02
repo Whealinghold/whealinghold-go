@@ -141,6 +141,30 @@ These live in `lib/`, built on the efuns above.
 - **LLM-backed content.** NPC dialogue, help search, moderation assistance. The efun and `lode/daemons/llm.lua` exist (see `lib/llm.md`); no feature uses them yet.
 - Standard rooms, items and NPCs now that the object model is built.
 
+### Proposed systems with an ADR (not built)
+
+Each has a proposed ADR. The order to build them is the table in ADR 0027,
+"Build order". All are lib work except the three driver changes named.
+
+| Item | ADR | Side |
+|---|---|---|
+| Kit layer, `chardoc`, `Characters`, `label()`, tags | 0027 | lib |
+| `delete_object` efun | 0030 | driver |
+| Event pipeline | 0020 | lib |
+| Equipment grades, item condition | 0021, 0022 | lib |
+| Timed actions, pulses, gear effects and statuses | 0016, 0017, 0028 | lib |
+| Player stats | 0015 | lib |
+| Stacks and materials, crafting, sockets and sets, salvage | 0023 to 0026 | lib |
+| Gated exits, reputation, patrons | 0029, 0018, 0019 | lib |
+| NPC spawn and reset, behaviour, loadout, loot points, drops, corpses | 0038, 0039 | lib |
+| Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
+| WebSocket transport and browser client | 0031 part 5 | driver and lib |
+| Quests and the quest helper | 0032 | lib |
+| Parties | 0033 | lib |
+| Doors, locks and keys | 0034 | lib |
+| Currencies and wallets, banks | 0035, 0036 | lib |
+| Time zones (`time_parts` and two more efuns), `Dt` | 0037 | driver and lib |
+
 ## Tooling and project
 
 - `git init`, the remote, and CI (`just test-postgres` in CI).

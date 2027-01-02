@@ -45,8 +45,13 @@ Facts from the code and docs:
 
   `every` is a whole number of heartbeats, 1 or more, with an upper cap.
   `spread` is a whole number from 1 to `every`, and defaults to `every`.
-  The default config has no pulses, so a game that does nothing is
-  unchanged. A bad value logs a clear error and the pulse is left off.
+  The default config has two pulses: `gear = { every = 1, spread = 1 }` for
+  gear and status tick hooks (ADR 0028), and `npc = { every = 2, spread = 2 }`
+  for NPC routines and idle lines (ADR 0038). Nothing subscribes until a worn
+  item, a status or an NPC needs one, so a game that does nothing is
+  unchanged. The `npc` pulse is not the `npc` group below: the group caps how
+  many NPCs subscribe to any pulse. A bad value logs a clear error and the
+  pulse is left off.
 - **Spread over any interval.** The daemon keeps one bucket for each of
   `spread` phases of the cycle. Evenly spaced phases mean `every = 3` spreads
   over 3 beats and `every = 1` has one bucket. `spread = 1` is the shared

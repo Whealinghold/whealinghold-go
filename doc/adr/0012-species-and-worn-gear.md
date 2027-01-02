@@ -66,5 +66,5 @@ rules of play.
   Until then a player has the configured default species, which is empty.
 - Tags that change at run time (a curse). A game can override `has_tag`.
 - Per-slot layer narrowing in a species.
-- NPC equipment loadouts, and auto-removing a worn item on drop (it is
-  refused instead).
+- NPC equipment loadouts (now ADR 0039), and auto-removing a worn item on
+  drop (it is refused instead).

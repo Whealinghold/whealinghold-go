@@ -103,9 +103,11 @@ An exit is a path, or a table:
   without a word.
 - **Schema change.** The `exits` type in `lode/std/prelude.lua` keeps its
   result as it is (direction to resolved path), so nothing that reads
-  `self.exits` changes. It adds a second result, `self.exit_rules`: direction
-  to `{ needs = <compiled>, deny = <text> }`, filled only for an exit that has
-  a rule. `Needs.compile` runs when the room loads. A typo in a measure, band
+  `self.exits` changes. It adds a second result, `self.exit_rules`: direction,
+  or link key (ADR 0031), to `{ needs = <compiled>, deny = <text> }`, filled
+  only for an exit or link that has a rule. Direction keys and link keys
+  never clash, because a link key that equals a direction is refused.
+  `Needs.compile` runs when the room loads. A typo in a measure, band
   or effect fails the room load with the room, the exit and the hint.
 - A room with no rule has no `exit_rules` table, and nothing changes for it.
   This is an amendment to ADR 0007 and `doc/lib/objects.md`, made first.
@@ -192,7 +194,8 @@ An exit is a path, or a table:
   like `EncounterLaw`, through `scripts/capped` (`AGENTS.md`). The same law
   runs with no kit and with the fantasy kit (ADR 0027).
 - Metrics: none new. The pipeline counts in `events{kind}` (ADR 0020). A
-  refusal is a cancelled `living_move`.
+  refusal is a cancelled `living_move`, counted as `cancelled` in
+  `events_outcome` and logged with its kind.
 - Accessibility: one short refusal sentence, the same words everywhere, the
   gate told before the walk, no colour or timer, and the missing thing named.
 

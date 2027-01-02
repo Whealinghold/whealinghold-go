@@ -119,9 +119,13 @@ portal, a door spoken of by name.
 
 - A link key matches `^[a-z][a-z0-9_]{0,31}$`. The player types it as a
   command, and `Living:go` tries links after directions and before the
-  command lookup fails. A link key that equals a command or a direction is a
-  lint error.
-- A link takes the same fields as an exit (`to`, `needs`, `deny`, ADR 0029).
+  command lookup fails. A link key that equals a direction is a load error,
+  and one that equals a command is a lint error.
+- A link takes the same fields as an exit (`to`, `needs`, `deny`, ADR 0029,
+  and `door`, ADR 0034). `self.links` maps a link key to its resolved path,
+  as `self.exits` does for a direction. A link's rule and door go in the same
+  tables as an exit's, keyed by the link key: `self.exit_rules` (ADR 0029)
+  and `self.exit_doors` (ADR 0034). The two kinds of key never clash.
 - **`label`** on a direction exit is a spoken name, at most 32 characters
   from the same pattern. It is shown with the direction, and the player may
   type it instead of the direction when it is unambiguous in that room.

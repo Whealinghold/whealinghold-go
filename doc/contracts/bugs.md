@@ -85,7 +85,7 @@ because every field is capped.
 
 | Field | Values |
 |---|---|
-| `kind` | `bug`, `typo`, `idea`, `error` (automatic only) |
+| `kind` | `bug`, `typo`, `idea`, `error` and `note` (automatic only) |
 | `status` | `open`, `claimed`, `closed` |
 | `resolution` | `fixed`, `wontfix`, `duplicate`, `invalid`, `done` |
 | `forward.state` | `pending`, `sent`, `failed`, `skipped` |
@@ -272,6 +272,27 @@ connection id. `char` is not copied.
 - Auto reports are dropped above `max_open`. No notification is sent for them (no reporter).
 - `withheld` fingerprints never file an auto report (no text to act on). They show in
   nowhere except the ring count.
+
+## Notes from lib code (proposed, ADR 0039)
+
+Status: proposed, not built. A system in the lib may tell wizards about a
+fault in a game file that is not a Lua error, such as an NPC that was refused
+an item. It calls `Bugs.note(file, message)`.
+
+- `file` is the game file the note is about, for example an NPC path. `message`
+  is one short sentence with no player text. Both go through the scrub and
+  the cut of `on_error`. The fingerprint is `digest(file .. ":0:" ..
+  normalised)`, so a repeat adds 1 to `count` and files nothing new.
+- The note enters the ring and files an automatic report like an error, with
+  `kind = "note"` (automatic only, like `error`), reporter `{name = "system"}`
+  and text `Note about FILE.` The one entry carries the message.
+- Notes have their own limits so that they never starve real errors:
+  `note_rate` per `auto_window` and at most `note_max_open` open note reports
+  (defaults 10 and 50). They do not count against `auto_rate` or
+  `auto_max_open`. Past a limit only the ring counts.
+- `Bugs.note` never raises. It is a function on the daemon, not an apply, and
+  it refuses nothing by caller: it carries no player text, so there is nothing
+  to forge. `/bugs` lists a note as kind `Note`.
 
 ## Reporter notification
 

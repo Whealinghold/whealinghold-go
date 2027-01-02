@@ -221,8 +221,16 @@ that the kit and the game can change.
   ledger count `n` to the same document. The prefix is added to `PROTECTED`.
   A newer version is read as far as it can be and never overwritten (ADR
   0027).
-- **NPCs and chests:** the balance is in the object's saved state under the
-  reserved key `_wallet` (the pattern of ADR 0022 and ADR 0034).
+- **NPCs** are rebuilt from their files at boot and are not saved (ADRs 0019
+  and 0028), and so is their money. An NPC file may set `money = { coin =
+  500 }`, and the NPC starts with it at every boot. What an NPC gained or
+  spent since is lost at a restart. We accept this, as for an NPC's statuses.
+  ADR 0039 adds a range (`{ 20, 80 }`), one owner scale for every NPC, and
+  drops with reason `loot`.
+- **Persistent objects** (a chest with `persist = true`, object-model rule 8)
+  keep their balance in the saved state under the reserved key `_wallet`
+  (the pattern of ADR 0022 and ADR 0034). An object that is not saved starts
+  from its file, as an NPC does.
 - A money item saves its currency and amount like any saved item.
 - Deleting a character deletes `wallet/<name>` through `Characters.forget`
   (ADR 0027, ADR 0030).
@@ -251,7 +259,8 @@ currency. Each word is in `texts`. No other command is needed for money.
 
 - No driver change. The work is `lode/util/money.lua` (pure: parse, format,
   breakdown, exchange maths), `lode/daemons/money.lua` (the events and the
-  registry), `lode/std/wallet` (a trait), `lode/std/money_item`, the
+  registry), `lode/std/wallet` (a trait) with a `money` field in the
+  schema, `lode/std/money_item`, the
   `wallet/` chardoc family and the `PROTECTED` prefix, the commands, the lint,
   the fantasy kit's coinage and `theftmethods/pickpocket`, a guide in
   `doc/lib/`, and a builder help topic. `money.lua` is pure and can move to
@@ -264,7 +273,8 @@ currency. Each word is in `texts`. No other command is needed for money.
   round trip that never profits; a currency with `exchange = false`; weight
   through the fewest-coin breakdown and the same weight for a money item;
   a theft that the cap cuts, a theft across two rooms, a theft of an offline
-  wallet, a hook that cancels and a kit method that is removed; a merge of two
+  wallet, a hook that cancels and a kit method that is removed; an NPC's
+  money reset to its file at a reboot and a chest's kept; a merge of two
   money items; a chardoc read that fails, and a newer version. It runs with no
   kit, with the fantasy kit and with the cyber test kit. It is checked with
   mutation tests through `scripts/capped` (`AGENTS.md`).
