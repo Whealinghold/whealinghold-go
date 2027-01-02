@@ -82,6 +82,7 @@ doc/
     0028-gear-effects.md        gear grants, carried hooks and tick hooks (proposed)
     0029-gated-exits.md         exits that need a band, an effect or a tag (proposed)
     0030-delete-object.md       a real delete efun for saved keys (proposed)
+    0031-maps-and-room-ids.md   maps, room ids, fog of war, Mudlet and web (proposed)
 ```
 
 ## Rules
