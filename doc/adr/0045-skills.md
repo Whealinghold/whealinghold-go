@@ -15,9 +15,10 @@ none of them (ADR 0027, vocabulary).
 - ADR 0016 is the timed action under a skill. Its completion is a call to an
   object and a method, `obj:method(actor, target, data)`. A skill is a shared
   program and holds no per-cast state.
-- ADR 0027 says no ADR defines skills. Systems call `who:skill_level(id)` if
-  the game defines it. ADR 0038 adds `use_skill(id, target)`,
-  `can_use_skill` and `intents` for NPC packs, and leaves them to the game.
+- Before this ADR no ADR defined skills. Systems call `who:skill_level(id)`
+  if the game defines it (ADR 0027). ADR 0038 named `use_skill(id, target)`,
+  `can_use_skill` and `intents` for NPC packs. This ADR now owns
+  `use_skill` and `can_use_skill`, and ADR 0038 keeps `intents`.
 - ADR 0020 gives one way to hook a rule. ADR 0044 is the one door for damage.
   ADR 0028 holds timed statuses. A skill should use all three, not add a
   fourth way to hook in.
@@ -82,6 +83,8 @@ skill {
   when    = "fight",                 -- fight | world | any (default any)
   ticks   = 3,                       -- rounds in a fight, heartbeats outside
   cost    = { mana = 12 },           -- opaque meter names and amounts
+  power   = 8,                       -- optional: loot points and NPC ties
+  needs_slot = { "arm" },            -- optional: slot kinds (ADR 0041)
   effects = {
     { "damage", type = "fire",
       amount = function(ctx) return 6 + ctx.level end },
@@ -94,7 +97,8 @@ skill {
 **Casting time.** `ticks` is the number of rounds a cast takes in a fight and
 the number of heartbeats outside one (ADR 0016: a tick is a round inside a
 fight and a heartbeat outside it). `ticks = 3` started in round 4 means the
-caster is busy in rounds 5 to 7 and the effect lands at the end of round 7.
+caster is busy in rounds 5 to 7 and the effect lands in round 7, at the
+caster's turn, so it is summed before the settle (ADR 0040, "The round").
 A slow pace changes how long a round lasts, never how many rounds a cast
 needs. A `modify` hook on `skill_start` may change `ticks` (haste, a slowing
 curse), and `ticks` may be a `function(ctx)`.
@@ -104,8 +108,10 @@ fight), `world` (only outside one) or `any`, the default. Lode enforces it,
 so it is a field and not a tag. In phase 3 the default `can_use` refuses a
 wrong use in one sentence ("Not while fighting." or "Only in a fight."), and
 `can_use_skill` gives an NPC pack the same answer. A `world` skill that is
-cast when a fight starts is interrupted with the reason `fight` (ADR 0016
-keeps a timed action across the switch, so this is a new built-in reason).
+cast when a fight starts is interrupted with the reason `fight`: phase 4
+starts the timed action with `when = "world"` in its spec, and ADR 0016
+raises `fight` only for such an action (it keeps other timed actions
+across the switch).
 A game may still hook `skill_start` to allow a case. Lode reads the fight
 registry of ADR 0016 to know which side it is on, and reads nothing else.
 `combat` is then not a tag, so an author does not have to add it.
@@ -120,22 +126,30 @@ that is not a label, such as a number or a table. `std` saves and reads
 neither (`doc/lib/conventions.md`). A tag is a word, so it has no value. Use
 `game` when you need one.
 
+**One owner.** A skill's `tags` and `power` live only in its file. An NPC
+pack (ADR 0038) lists which skills an NPC has and how it prefers them, and
+holds no tags, power or cooldown of its own. `power` is a whole number,
+default 0, that Lode reads for two things only: loot points (ADR 0039) and
+the tie between two matching pack skills (ADR 0038). `needs_slot` lists
+slot kinds the skill needs (ADR 0041). The default `can_use` refuses when
+one of them is gone or disabled. Without limbs it is never checked.
+
 `id`, `name` and `target` are required. Everything else has a default.
 `check-game` reports an unknown field, so a typo does not pass silently.
 
 ### The phases
 
 `Skills.use` runs five phases in order. A phase that refuses returns
-`false, "one short sentence"`. Nothing has been spent or changed before
+`false, "one short sentence"`. Nothing of the caster's is spent before
 phase 4, so a refusal costs nothing.
 
 | # | Phase | Job | Default |
 |---|---|---|---|
 | 1 | `parse(ctx)` | Turn the typed words into `ctx.args`. | Read `syntax`. On failure say "Use: cast Fireball [at <target>]." |
 | 2 | `targets(ctx)` | Find the targets and put them in `ctx.targets`. | Ask the target mode. |
-| 3 | `can_use(ctx)` | Does the caster know it, and may it be used now? | Check `when`, ask `who:knows_skill(id)` and `who:can_pay(cost)`, then emit `skill_start`. |
-| 4 | `start(ctx)` | Pay the cost, then start a timed action (ADR 0016). | Call `who:pay_cost(cost)`. With `ticks = 0`, run phase 5 at once. |
-| 5 | `effect(ctx)` | Do the work when the ticks run out. | Re-check the caster and targets, emit `skill_finish`, run `effects`. |
+| 3 | `can_use(ctx)` | Does the caster know it, and may it be used now? | Check `when` and `needs_slot`, ask `who:knows_skill(id)`, emit `skill_start`, then ask `who:can_pay(cost)` with the cost as the event left it (`ev.data.cost`, after its seal). |
+| 4 | `start(ctx)` | Pay the cost, then start a timed action (ADR 0016). | Call `who:pay_cost(cost)`. If it fails, the use is refused with its sentence, no action starts and `refused` is counted. With `ticks = 0`, run phase 5 at once. |
+| 5 | `effect(ctx)` | Do the work when the ticks run out. | Re-check the caster and targets, run `effects`, then send the notice `skill_finish`. |
 
 Rules:
 
@@ -143,10 +157,17 @@ Rules:
   same phases for an inline spec that is not in the registry (ADR 0049's
   consumables). A spec with `source` (the item) skips `knows_skill` and
   `can_pay` in phase 3, and `ctx.source` is set so a rule can tell an item use
-  from a learned skill. The events are the same.
-- **An NPC skips phase 1.** `use_skill(id, target)` of ADR 0038 calls
-  `Skills.use(who, id, { target = target })` with `ctx.args` already set.
-  `can_use_skill(id, target)` runs phases 2 and 3 and stops. It pays nothing.
+  from a learned skill. The event and the notice are the same.
+- **Repair is a skill use** (ADR 0022): a `repair_<category>` skill run
+  through `Skills.use`, so its outside rules are `skill_start` hooks.
+- **An NPC skips phase 1.** `use_skill(id, target)` is the NPC entry. This
+  ADR defines it on the living, with this default, and a game may override
+  it: it calls `Skills.use(who, id, { target = target })` with `ctx.args`
+  already set. `can_use_skill(id, target)` runs phases 2 and 3 as a probe
+  and stops. In the probe `skill_start` runs as `Events.preview` (ADR
+  0020), so no `apply` or `after` hook runs, and `can_pay` reads the
+  previewed cost. It pays nothing and changes nothing. A player's `/choose`
+  of a skill (ADR 0040) uses the same probe after phase 1.
 - **The completion is a call, not a closure** (ADR 0016). Phase 4 starts the
   timed action with the daemon as the object, `finish` as the method and
   `ctx` as `data`. The `ctx` table lives only for that use. It is not saved,
@@ -155,11 +176,14 @@ Rules:
   wait. A target that is gone is dropped. If none is left, the skill is
   cancelled with one sentence. Nothing more is spent, and the cost that was
   paid stays paid (see "Cost" below).
-- **An interrupt** (ADR 0016) calls the skill's `on_interrupt(ctx, reason)`.
-  The default says one sentence and does nothing else.
+- **An interrupt** (ADR 0016) first calls the action's own
+  `obj:on_interrupt(data, reason)`. The object is the skills daemon and
+  `data` is `ctx`, so the daemon forwards it as the skill's
+  `on_interrupt(ctx, reason)`. The default says one sentence and does
+  nothing else. The living's `on_interrupt` (a `notify` hook of ADR 0016,
+  through `hooks.lua`) runs after it.
 - **In a fight** a skill use is the fighter's one action for the round, as
-  ADR 0016 says. Ticks are counted by ADR 0016's rules. This ADR changes none
-  of them.
+  ADR 0016 says. Ticks are counted by ADR 0016's rules.
 
 ### `ctx`
 
@@ -171,8 +195,9 @@ Rules:
 - Helpers for effect code. Each one goes through the pipeline, so shields,
   resistances and thorns still work:
   - `ctx:damage(target, amount, type)` and `ctx:heal(target, amount)` go
-    through the one door of ADR 0044. The cause is the skill id and the
-    source is the caster.
+    through the one door of ADR 0044. As in ADRs 0040 and 0044, the
+    attacker (or healer) is the caster, who did it, and the source is the
+    skill id, the cause.
   - `ctx:status(target, id)` applies a status (ADR 0028).
   - `ctx:say(text)` sends one short sentence to the caster and, for a fight,
     goes through the round report (`doc/lib/report.md`).
@@ -185,7 +210,9 @@ Rules:
 A **target mode** is a file, `lode/skills/targets/<mode>.lua`. It has one
 function, `resolve(ctx)`, that returns a list of targets, or `nil, "reason"`.
 Lode ships a small set: `self`, `none`, `enemy`, `ally`, `room_enemies`,
-`room_allies`, `party` and `item`. A game adds a mode in
+`room_allies`, `party` and `item`. `room_enemies` and `room_allies` take
+the room's fighters by side, so they need no battle map (ADR 0040). A
+target by range or area by position waits for the map. A game adds a mode in
 `game/skills/targets/<mode>.lua` and any skill may then name it.
 
 `enemy` takes the target the player named, else the fighter's current target
@@ -220,19 +247,25 @@ for each target. A step with `per = "once"` runs once for the whole use.
 - **A number or a function.** A field that is a quantity (`amount`,
   `duration`) is a number or `function(ctx)`. Lode adds no string formula.
 
-### Events: one rule for many skills
+### One kind and one notice: one rule for many skills
 
-ADR 0020 gets two kinds:
+Skills use one kind, `skill_start`, on the closed list of ADR 0027. It
+meets two of the reasons of ADR 0020, "What earns a kind": a rule from
+outside the skill (silence, a status, an area) changes the result, and the
+probe needs a preview.
 
-| Kind | When | What a `modify` hook may do |
-|---|---|---|
-| `skill_start` | Phase 3, before anything is paid | Cancel with a reason, or change `ticks`, `cost` or `targets`. |
-| `skill_finish` | Start of phase 5, before the effects | Cancel with a reason, or change `targets`. |
+| Name | What it is | When | What it allows |
+|---|---|---|---|
+| `skill_start` | a kind | Phase 3, before anything is paid | A `modify` hook may cancel with a reason, or change `ticks`, `cost` or `targets`. |
+| `skill_finish` | a notice (`Events.notify`) | End of phase 5, after the effects | Observers only, for example a stat counter (ADR 0015). |
 
-`data` holds the skill id, its tags, the caster, the targets, the ticks and the
-cost. A rule such as "silence stops every skill tagged `spell`" is one hook on
-`skill_start`. It needs no edit to any skill. The `after` stage is for
-observers, for example a stat counter (ADR 0015).
+`data` holds the skill id, its tags, the caster, the targets, the ticks and
+the cost. A rule such as "silence stops every skill tagged `spell`" is one
+hook on `skill_start`. It needs no edit to any skill. A rule that must stop
+a skill already under way (silence put on mid-cast) interrupts its timed
+action (ADR 0016), and the re-check of phase 5 refuses a caster or target
+that is gone. A skill that needs more at the end says so in its own
+`effect` function.
 
 ### Who knows a skill
 
@@ -284,7 +317,8 @@ who lose the cost on a stun are a rule most games already want to tune.
 
 One name: `skill_use{event}`. The `event` values are `start`, `done`,
 `refused`, `interrupted` and `cancelled`. No skill id, tag or verb is a label
-(ADR 0027). The two new event kinds add two to the kind count in ADR 0027.
+(ADR 0027). `skill_start` counts in `events{family}` under the noun
+`skill` (ADR 0020). The `skill_finish` notice counts as `notice`.
 
 ### Lint
 
@@ -299,11 +333,15 @@ not a lowercase word; a line over the word budget; and a pack skill id
 
 - The simple skill is data. The skill with a twist is one function. A new kind
   of effect or target is one file, written once.
-- ADR 0038 gets what it needed. `use_skill`, `can_use_skill` and the pack's
-  skill ids now have a defined meaning, and `check-game` can check the ids.
-  ADR 0038 still defines `intents`.
-- ADR 0016 is unchanged. A skill uses its timed action as any other system
-  does.
+- ADR 0038 gets what it needed. This ADR owns `use_skill`, `can_use_skill`,
+  a skill's tags and power, and cooldowns if Lode ever ships them. ADR 0038
+  owns `intents` and the pack's list of skill ids and choice preferences,
+  and `check-game` can check the ids.
+- ADR 0016 gives this ADR what it needs: a per-action
+  `obj:on_interrupt(data, reason)`, `when = "world"` on the start spec with
+  the reason `fight`, and a timed action that spends nothing, so the caller
+  pays first (phase 4). Otherwise a skill uses its timed action as any
+  other system does.
 - Every effect goes through the pipeline. A game that wraps damage (ADR 0044)
   wraps skill damage with no extra work.
 - The cost of a use is a few table reads and one timed action. No driver
@@ -327,6 +365,9 @@ not a lowercase word; a line over the word budget; and a pack skill id
 
 - **Cooldowns and charges.** A hook in `can_use` can do it. Whether Lode
   ships a saved cooldown is open. Do not build it until a game needs one.
+  If it ships, it is a field of the skill file, here, not of a pack. A
+  pack's `retry` (ADR 0038) is not a cooldown: it is how often one NPC
+  tries a skill, and it never stops the skill for anyone else.
 - **Learning, training and levels.** The game's. The kit ships a saved list
   of known ids and no progression.
 - **Queued skills**, so a second use waits instead of interrupting (open in

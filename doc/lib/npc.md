@@ -3,6 +3,8 @@
 Status: proposed. Nothing in this file is built. Decisions: ADR 0038 (spawn,
 reset and behaviour), ADR 0039 (loadout, loot points, drops and corpses),
 ADR 0051 (attention, for stealth) and ADR 0055 (`wants`, for hand-in).
+ADR 0045 owns skills (a pack only names them), and ADR 0040 the NPC's turn
+in a fight.
 This file holds the rules and the field lists. The ADRs hold the reasons.
 When they differ, change this file first, then the code.
 
@@ -67,8 +69,16 @@ Added by ADRs 0038, 0039 and 0051. The fields that exist today (`name`, `ids`,
 | `drops` | list of drop entries | N34 |
 | `wants` | list of hand-in entries | N39 |
 | `corpse` | `false`, or `{ name, desc }` | N36 |
+| `vitals` | meter id to max, `{ life = 30 }` | ADR 0040 |
+| `limbs` | `false` to opt out of limbs | ADR 0041 |
+| `sever_drops` | slot kind to item path | ADR 0041 |
+| `defense`, `offense` | type to `{ resist, soak, ... }` | ADR 0042 |
+| `grants` | effect id to number | ADRs 0028, 0042 |
 
 An unknown field is an error with a did-you-mean hint, as for `room { }`.
+The last five rows are read by the ADRs named, and only when they are built.
+`vitals` is keyed by the configured life id (`life` by default, `hp` with
+the fantasy kit).
 
 ## 2. Spawn and reset
 
@@ -151,6 +161,9 @@ idle = { every = { 20, 60 },
     `idle_room_max` lines (default 2) in any `idle_min_gap` seconds. The rest
     are skipped. A listener cannot follow five NPCs at once.
   - Player names never go into a line. The text is escaped.
+  - A `say`, in an idle line or a routine step, goes through `Comm.say`
+    (ADR 0053), so the species voice and a listener's deafness apply. The
+    floor and the room budget above still decide whether it may speak.
 
 ### 3.3 Battle lines
 
@@ -209,6 +222,11 @@ ADR 0051. This section holds only where they meet NPC behaviour.
   - Every step that speaks shares the floor and the room budget of N11. A
     step inside the gap is skipped and counted.
   - A behaviour pack (N13) may set `on_attention`. The NPC's own key wins.
+  - `on_attention` may be a function `(npc, subject, from, to)` in place of
+    the table. It is then the NPC's own method for the reaction, called with
+    `Hooks.notify`. The default method runs the table's steps. How much a
+    cause raises the number is the NPC's method `attention_amount` (ADR
+    0051, "Methods, not events"). Attention has no event kind.
   - `casing` is read only by the player's `case` command. `false` hides the
     NPC's routine from `case`. A string replaces the sentence `case` builds
     from `routine` (its directions and `wait` values, rounded to a word). It
@@ -225,10 +243,10 @@ may ship a sample.
 return behaviour {
   name   = "Caster",
   points = 12,                              -- N31
-  skills = {
-    firebolt  = { tags = { "damage", "ranged" }, power = 8 },
-    mend      = { tags = { "heal" },            power = 6, cooldown = 3 },
-    blink     = { tags = { "flee" },            power = 4, cooldown = 5 },
+  skills = {                                -- skill ids (ADR 0045)
+    firebolt = {},
+    mend     = { retry = 3 },               -- N14
+    blink    = { retry = 5 },
   },
   idle   = { "murmurs a few words." },      -- optional, joins the NPC's
   battle = { "chants." },                   -- optional
@@ -239,26 +257,33 @@ return behaviour {
   id across Lode, the kit and the game (`Config.merge_by_id`), and a file that
   returns `false` removes one. An unknown id is an error in `check-game`.
 - A pack's `idle` and `battle` lines are added to the NPC's own.
-- **N14. Skills and tags.** A skill id and its tags live in the pack. The tags
-  are opaque strings, as in ADR 0012. `game/config/skilltags.lua` may list
-  the allowed ones to catch typos. `power` is a whole number for loot points
-  (N31) and for ties (N16). `cooldown` is in encounter rounds, default 0.
+- **N14. Skills, and who owns what.** A pack lists skill ids and the NPC's
+  choice preferences, nothing else. A skill's `tags`, `power` and any
+  cooldown live in its skill file (ADR 0045). A pack entry may set `retry`,
+  a whole number of rounds (default 0): after this NPC picks the skill, it
+  does not pick it again for that many rounds. `retry` is a choice rule of
+  the pack for one NPC. It is not a cooldown, and it stops nobody else from
+  using the skill.
 - **N15. Intent.** Each round, for an NPC with a pack, Lode asks
   `npc:intents(f)`, where `f` is the fighter. The answer is a list of tag
   strings, most wanted first, for example `{ "heal", "flee", "damage" }`. The
   default answers `{ "damage" }`. The fantasy kit replaces it with a rule
-  that reads `npc:hp_fraction()` (a game hook) and the foes in the fight.
-  Lode reads no hit points itself (ADR 0040's vitals are a number it stores).
-- **N16. Choosing.** For each intent in order, Lode looks for skills in the
-  NPC's packs whose tags include it, that are off cooldown and for which
-  `npc:can_use_skill(id, target)` answers true (default true). The first
-  intent with a match wins. Among matches the highest `power` wins, then a
-  roll. The NPC calls `Enc:choose(f, action)` (`encounter.md`) with the
-  skill. When nothing matches, it takes the default action.
-- **N17. Using it.** Lode calls `npc:use_skill(id, target)`. The game
-  defines it, because skills are not defined in Lode (ADR 0027). If the game
-  has not defined it, `check-game` says a pack names skills that nothing can
-  use, and the NPC takes the default action.
+  that reads `Vitals.band` of the life meter (ADR 0040) and the foes in the
+  fight. The rule is the kit's: Lode's matching reads no meter.
+- **N16. Choosing.** It runs from the combat class's `default_action(f)`
+  (ADR 0040, "An NPC's turn"), at the NPC's turn. For each intent in order,
+  Lode looks for skills in the NPC's packs whose tags (in the skill file)
+  include it, that are not waiting on `retry`, and for which
+  `npc:can_use_skill(id, target)` answers true (ADR 0045: phases 2 and 3 as
+  a probe). The target is `target(f)` of ADR 0040. The first intent with a
+  match wins. Among matches the highest `power` wins, then a roll. An
+  intent `attack` or `flee` with no matching skill takes the built-in
+  action of that name. When no intent matches, the NPC attacks `target(f)`.
+  An NPC with no pack attacks `target(f)` too.
+- **N17. Using it.** The chosen skill's action calls
+  `npc:use_skill(id, target)`. ADR 0045 defines it (it calls `Skills.use`),
+  and a game may override it. A pack id that names no skill is an error in
+  `check-game`.
 
 ### 3.6 Receiving items
 
@@ -268,7 +293,7 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
   ```lua
   wants = {
     { match = { item = "game/items/bear_pelt" }, count = 2,
-      needs = "quest:pelts", quest = "pelts", step = "deliver" },
+      needs = "quest_active:pelts/deliver", quest = "pelts", step = "deliver" },
     { match = { tag = "tail", from_tag = "animal" }, count = 3,
       quest = "tails", step = "deliver" },
   },
@@ -306,8 +331,11 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
      of N32.
   2. Give the money (N23).
   3. Wear each cloned item that has `covers`, in loadout order, through the
-     normal wearing rule (`slots.md`), so `can_wear` and `on_wear` run. A
-     weapon is worn in a `grip` slot. There is no separate "wield".
+     normal wearing rule (`slots.md`), so `can_wear` and `on_wear` run. With
+     ADR 0048 built this is `equip`, so the living's and the item's
+     `can_equip` run as for a player and a weapon is wielded into a `grip`
+     slot. Without it a
+     weapon is worn in a `grip` slot.
   4. Call `npc:on_loaded()` (default does nothing).
   An item that will not fit stays in the NPC's pack. Lode counts it
   (`npc{wear_failed}`). It does not raise.
@@ -356,11 +384,13 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
   points = level * weights.level
          + floor(max_hp / weights.hp_per_point)
          + sum over packs: pack.points + sum(skill.power) * weights.skill
+           (skill.power from each skill file, ADR 0045)
          + sum over abilities: abilities[id]
   ```
 
   - `level` and `max_hp` come from `Stats(def)`. The default reads the
-    file's `level` and its life meter (`vitals = { life = n }`, ADR 0040, or
+    file's `level` and its life meter (the `vitals` entry of the configured
+    life id, ADR 0040, so `vitals = { hp = n }` with the fantasy kit, or
     `max_hp` in a game with no vitals) when they are numbers, else 0. `std`
     reads neither: only this daemon does. A game that keeps them elsewhere
     writes
@@ -456,14 +486,19 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
     a money item (ADR 0035) with reason `loot`.
   - An item never both drops and is destroyed with the NPC. It is moved out
     before the NPC is destroyed.
-- **N35. The event.** The daemon gives `Npc.die(npc, { killer = who })`,
-  which runs the pipeline event `npc_die` (ADR 0020). **Lode does not decide
-  when an NPC dies.** The game's combat calls `Npc.die` when its rules say so.
-  - `data`: `corpse` (bool), `drops` (the rolled list), `killer` (an object or
-    nil). Hooks may change `drops` at `modify` and cap them at `cap`. A game
-    hook can halve loot during an event.
-  - `apply` is the one write: make the corpse (N36) or not, move every drop
-    in, and destroy the NPC.
+- **N35. Dying.** The daemon gives `Npc.die(npc, { killer = who })`. It is
+  a method, not an event kind (ADR 0020, "What earns a kind"). **The NPC
+  daemon does not decide when an NPC dies.** Combat does: the default
+  `on_die` of ADR 0040 calls `Npc.die` from `living_die`, and a game's own
+  combat may call it too.
+  - It rolls `drops`, then calls each config function in `loot.drop_rules`
+    (merged by layer, ADR 0027) with `{ npc, killer, corpse, drops }`. A
+    rule may change `drops`, so a game event can halve loot.
+  - Then `Npc.die` applies the loot cap itself, so no rule can skip it.
+  - One write: make the corpse (N36) or not, move every drop in, and
+    destroy the NPC.
+  - After the write it sends the notice `npc_die` (`Events.notify`) with
+    `npc`, `killer` and the final `drops`, for observers.
 - **N36. Corpses.**
   - **A corpse is the default.** `corpse = false` on an NPC file means none.
     A hook `npc:has_corpse()` reads that field. The kit may answer false for
@@ -488,8 +523,8 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
     pelts and a ring." More than five things say "and 3 more things". The
     items use `label()` (ADR 0027). A corpse's contents are not listed until
     a player looks in it.
-- **N37. Not here.** A player's death and corpse, who may loot a corpse and
-  when, and what a skill does are game rules.
+- **N37. Not here.** A player's death and corpse, and who may loot a corpse
+  and when, are game rules. What a skill does is its skill file (ADR 0045).
 
 ## 7. Limits, metrics and lint
 
@@ -506,8 +541,10 @@ ADR 0055. An NPC does not take what it is given unless its data says so.
   number is above the second; a `count` outside 1 to 20; a routine over 32
   steps or a verb outside `npc_commands`; an unknown pack, pool, ability or
   material; a pool entry whose `level` or `slot` does not match its item; an
-  item over the cap or without a level; a pack with skills when the game
-  defines no `use_skill`; `max` in a spawn list; an `on_attention` key that
+  item over the cap or without a level; a pack skill id that names no skill
+  (ADR 0045); a pack skill entry with `tags`, `power` or `cooldown` (they
+  belong in the skill file); a `retry` that is not a whole number of 0 or
+  more; `max` in a spawn list; an `on_attention` key that
   is not a band id, or a step whose verb is not in `npc_commands`; a `casing`
   that is not `false` or one sentence; a routine with `casing = false` and no
   `on_attention` (a warning).

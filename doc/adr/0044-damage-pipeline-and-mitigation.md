@@ -44,7 +44,7 @@ Facts we checked:
 - A hook that raises is restored and counted, and a hook that times out three
   times is disabled (ADR 0020).
 - A nested event in `apply` runs at once and counts one level of depth, with a
-  limit of 8.
+  limit of 16 (ADR 0020).
 
 Alternatives we weighed:
 
@@ -70,8 +70,10 @@ Alternatives we weighed:
   hooked and cannot be changed. Any other meter may be.
 - **`Vitals.change(who, id, delta)` refuses a hooked meter** with an error that
   says to use `receive_damage` or `receive_heal`. The event daemon passes a
-  token to each `apply` it runs, and the write an `apply` makes carries it.
-  No other code has one. `Vitals.spend`
+  token only to the `apply` of the Lode kinds that write a meter
+  (`living_damage`, `living_heal` and `living_down`, ADR 0040; a revive is
+  a `living_heal`), and the write that `apply` makes carries it. No other code
+  has one, and no other kind's `apply`, a `game_` kind included. `Vitals.spend`
   (a cost) is for unhooked meters and refuses a hooked one for the same
   reason. A game that pays a cost in life ("blood magic") calls
   `who:receive_damage` with `source = "cost"`, so hooks see it.
@@ -79,7 +81,8 @@ Alternatives we weighed:
   and why, and is not callable from a game hook. A test tool and `/set` use it.
 - **The door is a method on the living: `target:receive_damage(spec)` and
   `target:receive_heal(spec)`.** `spec = { amount, type, source, attacker,
-  zone, meter }` with `type` default `hit` and `meter` default the life meter.
+  zone, meter, spare }` with `type` default `hit` and `meter` default the
+  life meter. `spare` is the one non-lethal field (ADR 0040).
   The default emits the event and answers it, so game code (a trap, a fall, a
   spell) gets every hook, and the result (`ev.result`). **Every Lode path
   calls the method, never the daemon:** attacks, ticks, regen, the default
@@ -179,7 +182,7 @@ Stages, with what a hook may do (ADR 0020 rules hold):
 
 | Stage | What | May |
 |---|---|---|
-| `base` | Lode's own refusals | cancel |
+| `base` | Nothing in Lode (ADR 0040) | cancel (Lode only) |
 | `modify` | The world and the game: mitigation, conversion, redirect, immunity | change `data`, `say`, `cancel`, `write`, `emit` |
 | `cap` | Limits | change `data` |
 | `seal` | Validity: a whole finite `amount` of 0 or more, at most `combat.max_damage`; every `writes` entry on a declared meter | tighten only |
@@ -261,7 +264,8 @@ shipped ones in, take them out, or put their own between them at any order:
     }
 
 - **Reflection** is a follow-up (`ev:emit`). A follow-up runs after the parent,
-  so it sees the result. The kind's depth limit of 8 stops a ring of thorns.
+  so it sees the result. The depth limit of ADR 0020 (16) stops a ring of
+  thorns.
   (`thorn` in the example is a type the game declares, ADR 0042.)
   `reflected = true` is a flag for an author's own rules, and Lode does nothing
   with it, except that its speech is quiet (ADR 0040).

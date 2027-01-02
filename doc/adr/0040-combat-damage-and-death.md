@@ -39,8 +39,9 @@ Facts we checked:
 - A player who drops in a fight stays in it as "gone" and can be hit
   (PRD R86, R102). `world.start` is the room where new characters appear.
 - `recall` is a demo command. It is not a respawn.
-- No skill system exists. Systems call `who:skill_level(id)`, and ADR 0038
-  added `use_skill(id, target)`, both defined by the game (ADR 0027).
+- Systems call `who:skill_level(id)` (ADR 0027). ADR 0045 defines skills,
+  with `Skills.use` for a player and `use_skill(id, target)` as the NPC
+  entry.
 
 Alternatives we weighed:
 
@@ -63,7 +64,7 @@ Alternatives we weighed:
 
 | Owner | Holds |
 |---|---|
-| Lode core | The flow: seven event kinds, the combat fight, the meters (a bounded number with a name), the down and death steps, credit, and dull defaults |
+| Lode core | The flow: five event kinds, the combat fight, the meters (a bounded number with a name), the down and death steps, credit, and dull defaults |
 | The fantasy kit | Names and sample rules: the meter `hp`, band words, damage type names (ADR 0042), regen numbers |
 | The game | Every number that means something: damage, armour, chance, levels, what death costs, experience |
 
@@ -129,9 +130,10 @@ shows its band. It never compares it to a stat and never spends it by itself.
   that ends with an error) has its sums committed at once, with the limb pass
   and the down check, and then it is out. A write made between two settles
   waits for the next one.
-- **NPCs.** An NPC file says `vitals = { life = 30 }` (max and start). ADR
-  0039's `Stats(def)` reads that number. A wound stays until a heal or a
-  reset (ADR 0038 leaves the reset to a game hook).
+- **NPCs.** An NPC file says `vitals = { life = 30 }` (max and start), keyed
+  by the configured life id (`vitals = { hp = 30 }` with the fantasy kit).
+  ADR 0039's `Stats(def)` reads the entry of that id. A wound stays until a
+  heal or a reset (ADR 0038 leaves the reset to a game hook).
 - **Saved.** A player's values are one reserved field of the player document,
   `_vit`, a table of id to number, at most 16 (and one flag, see "Down and
   death"). The contract and
@@ -152,7 +154,8 @@ them.
 
 - `Combat.start(a, b, opts)` makes a fight from the class
   `lode/encounters/combat`, which inherits `lode/std/encounter` and changes
-  only `act`, `settle`, `on_round`, `check_choice` and `choice_line`. `std`
+  only `act`, `settle`, `on_round`, `check_choice`, `choice_line` and
+  `default_action`. `std`
   stays free of combat. `opts` may pick another class, so a game can subclass.
 - **Sides.** Each fighter has a side. `hostile(a, b)` is true when the sides
   differ (PRD R53). Three or more sides work.
@@ -179,29 +182,44 @@ them.
 ### The action and the attack
 
 A fighter's one action is what `/choose` stores (`encounter.md`, "Choosing").
-The combat class understands three words and passes the rest on:
+The combat class understands three words, passes skill verbs on, and
+refuses the rest:
 
 | Word | What happens |
 |---|---|
-| `hold` | Nothing. It is the default action (PRD R23). |
+| `hold` | Nothing. It is a player's default action (PRD R23). |
 | `attack <target>` | `Combat.attack(f, target)` |
-| `flee [direction]` | `living_flee`, see "Ending and fleeing" |
-| anything else | `f:use_skill(word, target, rest)`, if the game defines it (ADR 0027, 0038). If not, `check_choice` refuses with "You cannot do that." |
+| `flee [direction]` | `Combat.flee`, see "Ending and fleeing" |
+| a skill verb | `use`, `cast` or a skill's own `verb` (ADR 0045): the words go to the skills daemon as the command would send them. `check_choice` runs phases 1 to 3 as a probe (the same as `can_use_skill`, with `skill_start` as a preview), so a refusal is spoken at choice time. `act` runs `Skills.use`. A bare `cast` is refused with the usage line of phase 1. |
+| anything else | `check_choice` refuses with "You cannot do that." |
 
 A skill that takes ticks is a timed action (ADR 0016). While busy, the
-fighter's action is to continue. Choosing `attack` or `flee` interrupts it, as
-0016 says for any other choice.
+fighter's action is to continue. A new choice interrupts it only as ADR 0016
+says: `attack`, `flee`, or a choice that starts another timed action.
+
+**An NPC's turn.** An NPC does not use `/choose`. The combat class's
+`default_action(f)` answers `hold` for a player, and for an NPC runs the pack
+choice of ADR 0038 (N15 and N16 of `doc/lib/npc.md`), which may answer a
+skill, `attack` or `flee`. When no pack skill matches, or the NPC has no
+pack, it answers `attack` at `target(f)`. `target(f)` is a hook of the
+combat class with a dull default: the fighter who last hit it, then the
+first standing hostile by join order. So a fresh checkout's monster fights
+back. A threat table is the game's.
 
 **Targets have steady names.** Fighters with the same name get a number by join
 order: "Goblin 1", "Goblin 2". A number is never reused or changed in a fight,
 so a listener's memory stays true. `attack goblin` takes the lowest number that
 can be hit, and the answer says which: "You will hit Goblin 1 this round."
+A fighter may name an opponent it is already fighting even when it does not
+see it (ADR 0050). The attack then has `sees = false`.
 
 **`Combat.attack(attacker, target, opts)`** emits `living_attack` with
 `data = { attacker, target, source, chance }` (ADR 0041 adds `zone`,
 `aimed` and `skill`, and ADR 0052 adds `sees` and `seen`, two booleans
-from `Senses.sees`, set in `base` so a `modify` hook can read them). It
-declares `subjects = { "attacker", "target" }`.
+from `Senses.sees`, set in `base` so a `modify` hook can read them, and ADR
+0051 adds `from_hiding` and `target_attention`, read before the event; a
+hide ends in `apply`). It declares
+`subjects = { "attacker", "target" }`.
 
 | Stage | What runs |
 |---|---|
@@ -239,17 +257,24 @@ work as written there.
   as tunable defaults.
   `cap`: a game limit. `seal`: `amount` is a whole number of 0 or more
   (`math.floor`), and is not above `combat.max_damage` (default 100000). If
-  `spare` is set (ADR 0043), it is also cut so that life stays above the
-  floor.
+  `spare` is set, it is also cut so that life stays above the floor.
+- **Non-lethal damage has one field.** `spare = true` on the damage (a spec
+  field of `receive_damage`, or `dot.spare` of ADR 0043) is the only way to
+  stop a hit taking life to the floor. What happens at the floor is the
+  `living_down` fields below (`die = false`, `survive`). There is no third
+  way.
 - `type` and `zone` are opaque words. `zone` may name a slot (ADR 0012) for a
   game that has hit locations. ADR 0042 gives `type` its data, and ADR 0041
   reads `zone`. With neither built, Lode reads neither.
-- `apply` is one write of life. The event daemon passes its token to every
-  `apply` it runs, and `Vitals.change` accepts a hooked meter only with that
-  token (ADR 0044). Code outside an `apply` has none. In a fight the write is
+- `apply` is one write of life. The event daemon passes its token only to
+  the `apply` of the Lode kinds that write a meter (`living_damage`,
+  `living_heal` and `living_down`), and `Vitals.change`
+  accepts a hooked meter only with that token (ADR 0044). The `apply` of any
+  other kind, a `game_` kind included, has none. In a fight the write is
   summed, not clamped (see "Vitals").
-- `after`: in a fight nothing more. Outside a fight there is no settle, so the
-  daemon clamps and checks the floor at once (see "Down and death").
+- Outside a fight there is no settle, so `apply` also clamps and checks the
+  floor at once, as the settle of one event (see "The round").
+- `after`: observers only.
 
 `living_heal` is the mirror: `{ target, healer, amount, source }`, a seal of a
 whole number of 0 or more, and an apply that clamps at the maximum. Regen is a
@@ -269,7 +294,10 @@ who came first. So:
 
 1. **Actions resolve in turn** in the clock's order. Damage and heals are
    summed into each meter with no clamp (see "Vitals"), so a heal of 10 and a
-   hit of 10 net out the same in either order.
+   hit of 10 net out the same in either order. A busy fighter's turn is to
+   continue: the clock ticks its timed action there (ADR 0016), and an action
+   that completes runs its effect at that turn, so its writes are summed
+   before the settle like any attack.
 2. **Nobody falls during the actions.** A fighter whose sum is at or under the
    floor still acts this round, because the others acted at the same moment.
 3. **The settle.** A new hook of the clock, `Enc:settle(n)`, runs after the
@@ -280,11 +308,11 @@ who came first. So:
       alike (ADR 0043). Their writes are summed like the others.
    2. **Limb commit.** Each limb meter (ADR 0041) becomes
       `clamp(committed + net)`.
-   3. **Limbs.** `limb_down` for each limb that crossed its floor in that
-      commit, in body order (ADR 0041). A vital limb adds one `force_floor`
-      write to life (ADR 0041): at the life commit it sets life to the floor
-      (or floor plus 1 with `spare`), and `depth` is taken from the sum
-      before that write.
+   3. **Limbs.** The method `limb_down` for each limb that crossed its
+      floor in that commit, in body order (ADR 0041). A vital limb adds one
+      `force_floor` write to life (ADR 0041): at the life commit it sets life to
+      the floor (or floor plus 1 with `spare`), and `depth` is taken from the
+      sum before that write.
    4. **The commit.** Every other hooked meter, life included, becomes
       `clamp(committed + net)`. The sums are cleared.
    5. **Downs.** A fighter whose life **crossed** the floor in this commit
@@ -294,7 +322,7 @@ who came first. So:
       already down at the start of the settle gets none. The mark is what
       `Combat.is_down` reads. It clears when life is above the floor at a
       commit, and when `living_down` applies with `survive` set.
-   Downs, deaths and limb losses are events, so they are in the report.
+   Downs, deaths and limb losses are in the report.
 4. **The report** is sent, then `on_round`. A fighter who fell, and an NPC
    that died, are still in the books until now, so a player hears their own
    fall in the report.
@@ -306,11 +334,16 @@ who came first. So:
 first. A fight that has no combat class never calls it.
 
 Outside a fight there is no round. A write clamps at once, and a tick, a fall
-or a trap checks the floor right away, in the `after` stage of
-`living_damage`, with the same once-only mark. It is a settle of one event:
-first the limb pass (`limb_down` and a vital limb's `force_floor` write),
-then the life check, then `living_down` and `living_die`. So an NPC is never
-destroyed before its own `limb_down` has run.
+or a trap checks the floor right away, in the `apply` of `living_damage`,
+with the same once-only mark. It is a settle of one event: after its writes,
+first the limb pass (the method `limb_down`, whose `Limbs.lose` makes a
+vital limb's `force_floor` write), then the life check, then `living_down`
+(whose `apply` runs `living_die`). Each is a nested call or event, so it
+runs at once, in this order, with its own follow-ups, before the next step
+(ADR 0020, "When order matters, nest in `apply`"). A `living_damage` that runs
+while a settle of one event is open (a `through` share, a `force_floor` write)
+writes and does not settle again: the open settle's life check covers it. So an
+NPC is never destroyed before its own limb pass has run.
 
 ### Down and death
 
@@ -344,7 +377,8 @@ hook one place.
 
 - `apply` calls `who:on_die(data)`.
   - For an **NPC** the default is `Npc.die(npc, { killer })` (ADR 0039), which
-    runs `npc_die`, makes the corpse and destroys the NPC. This is the wiring
+    applies the drop rules and the loot cap, makes the corpse, destroys
+    the NPC and sends the notice `npc_die`. This is the wiring
     ADR 0039 left open. In a fight `apply` only marks the NPC `dead`: it
     cannot act or be hit, and it stays in the books, so the round report can
     still name it. `Npc.die` runs in `on_round`, after the report. Outside a
@@ -352,20 +386,31 @@ hook one place.
   - For a **player** it sets `who.dead = true`, and the respawn follows.
 - `after`: `Status.clear(who, "death")` (ADR 0028), and the hooks of counters,
   reputation and quests. A `living_act` for a kill is the game's (ADR 0018).
-- **Default player death loses nothing.** The respawn moves the player to
-  `world.start` (or `death.room` in `combat.lua`) and sets life to
-  `death.restore` percent of the maximum (default 100), with one sentence:
-  "You fall. You wake in <room>." The fall is in the round report, in the
-  short form "You fall." The waking is a separate message after it, outside
-  the report, so the word cap of the report does not bind it. A game that
+- **Default player death loses nothing.** The respawn is
+  `Combat.revive(who, { where = <room>, life = <percent> })`, so its write
+  of life is a `living_heal` and has the token. It moves the player
+  to `world.start` (or `death.room` in `combat.lua`) and sets life to
+  `death.restore` percent of the maximum (default 100). The fall is in the
+  round report, in the short form "You fall." In a fight, `on_round` first
+  removes the player from the fight, and only then revives them and sends
+  "You wake in <room>." So the waking is not fight text: it is sent to a
+  player who has left the fight, outside the report, and the word cap of
+  the report does not bind it. A game that
   wants a cost writes a `modify` hook that changes the data, and an `after`
   hook that takes things. We chose a dull default over a harsh one because
   Lode does not know the game, and a harsh rule that surprises a new player
   is the worst failure.
 - **Death that stays.** A hook sets `respawn = false`. The player stays dead,
   in place, and what a dead player may do is the game's (`can_act`).
-  `Combat.revive(who, opts)` emits `living_revive` (`life` as a number or
-  percent, `where`), so a revive skill, a shrine or a timer has one call.
+  `Combat.revive(who, opts)` (`life` as a number or percent, `where`) is a
+  method, not an event kind (ADR 0020, "What earns a kind"), so a revive
+  skill, a shrine or a timer has one call. It clears `dead`, moves the
+  living to `where`, and runs a `living_heal` with `source = "revive"` up
+  to `life`. A hook that wants a rule for revives only (a shrine that
+  heals more) reads `source` on `living_heal`. A game changes the rest by
+  overriding `who:on_revive(opts)`, which `Combat.revive` calls first; an
+  answer of false and a sentence refuses. If the hooks leave life at the
+  floor, the living is down (`Combat.is_down`), not dead.
 - **A character who is away.** A fighter who dropped in a fight can fall. It
   respawns and is saved at the respawn room. On the next login "Welcome back.
   Your connection was lost." is followed once by "You fell while you were
@@ -391,16 +436,25 @@ counts. Lode rewards nobody: experience, loot rights and party shares are
   **standing** fighter (neither dead nor down, `Combat.standing(f)`), with
   the reason `"won"` (or the game's own word). The clock's `on_end` says
   "The fight is over." A game may say more from `after`.
-- **`flee`** is `living_flee`, `data = { who, direction, chance }`. `modify`
-  hooks change `chance`, for example a rule for a heavy load. `seal`: a whole
-  number from 0 to 100. `apply` rolls. With no direction the fighter takes a
-  random exit it may pass by the same walking rules, doors and gates included
-  (ADR 0029, 0034). On success the fighter leaves the fight, walks, and hears
-  "You flee north." On failure: "You fail to flee." and the action is spent.
-  Followers follow by the ADR 0033 rule. Pursuit is the game's.
+- **`flee`** calls `Combat.flee(who, direction)`. It is a method, not an
+  event kind (ADR 0020, "What earns a kind"). It asks
+  `who:flee_chance(direction)`, whose default starts at 100 and calls each
+  config function in `combat.flee_rules` (merged by layer, ADR 0027), so a
+  kit or a game can add a rule, for example one for a heavy load. A game
+  class may override the method. `Combat.flee` cuts the answer to a whole
+  number from 0 to 100, so no override can pass the bounds, and rolls. With no
+  direction the fighter takes a random exit it may pass by the same walking
+  rules, doors and gates included (ADR 0029, 0034). On success the fighter
+  leaves the fight, walks, and hears "You flee north." On failure: "You fail to
+  flee." and the action is spent. Followers follow by the ADR 0033 rule. Pursuit
+  is the game's.
 - With the battle map, `flee` is only a move away (PRD R41) and this rule is
   not used.
-- A fighter always has a way out of the fight, so no player is locked in one.
+- `flee` is offered in every fight, so a player can always try to leave.
+  It is not a promise of success: a game rule may set the chance to 0, and
+  a room may have no exit the fighter can pass. Then the flee fails with
+  its sentence ("You fail to flee."), and whether that may happen is the
+  game's choice.
 
 ### What the player hears
 
@@ -435,6 +489,11 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
 - **Priority** (`report.md`): what happened to you is first and cut last. A
   fall is priority 9 for everyone. A band change 6, a hit between others 4, a
   miss 3, a line of flavour 1 (ADR 0038 battle lines).
+- **Never cut.** The report kit cuts any event once the budget is full, and
+  priority only orders the cuts. So a fall, and the loss or disabling of a
+  limb (ADR 0041), are sent with `keep = true`, a flag the kit gains: a kept
+  event is never cut, and the budget counts it first. A reason, a hit and a
+  band change are never kept, so a round with many blows still fits.
 - **Quiet events.** A regen heal, a tick outside a fight and a `through`
   share say nothing (ADR 0044). The sentence of their parent covers them.
 - **No timers, no counts** in any line (PRD R65, R69).
@@ -463,12 +522,16 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
 ## Consequences
 
 - **No driver change.** The lib work is `Combat`, `Vitals`, the combat fight
-  class, seven event kinds (`living_attack`, `living_damage`, `living_heal`,
-  `living_down`, `living_die`, `living_revive`, `living_flee`), the `vitals`
+  class, five event kinds (`living_attack`, `living_damage`, `living_heal`,
+  `living_down`, `living_die`), the methods `Combat.flee` (with
+  `flee_chance` and `combat.flee_rules`) and `Combat.revive` (with
+  `on_revive`), the `vitals`
   and `combat` configs, `texts.combat`, the `{life}` prompt field (one per
   meter), the `combat_numbers` preference, `attack` and `flee` commands, two
-  reserved player fields (`_vit` and the flag `fell_away`), `Report.fits`, a
-  guide in `doc/lib/`, and help topics.
+  reserved player fields (`_vit` and the flag `fell_away`), `Report.fits`
+  and the `keep` flag of the report kit (`doc/lib/report.md` changes
+  first), the NPC turn and `target(f)`, a guide in `doc/lib/`, and help
+  topics.
 - **`conventions.md` also gets an exception** for `receive_damage` and
   `receive_heal`: two policy functions with a dull default that hand an opaque
   `spec` table to a door Lode installs. Std reads nothing in the table, holds
@@ -488,8 +551,9 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
 - **Amends:** ADR 0039 (wiring is decided, and `Stats(def)` reads the life
   meter), ADR 0028 (the default `on_gear_tick`, and death clears statuses by
   default), ADR 0033 (`is_down` default), ADR 0019 (an avatar's death is
-  `living_die`), ADR 0016 (a hit does not interrupt by default), ADR 0020
-  (the first kinds that ship now include the seven above), ADR 0027 (one
+  `living_die`), ADR 0016 (a hit does not interrupt by default, and a
+busy fighter's action is ticked and completes at its turn), ADR 0020
+  (the first kinds that ship now include the five above), ADR 0027 (one
   metric name, the build order, the list of mechanism quantities), ADR 0015
   (counters hook `living_damage` and `living_die`), ADR 0018 and ADR 0032
   (reputation and kill steps are `after` hooks on `living_die`), ADR 0022
@@ -507,7 +571,9 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
   with the chip-and-module fixture of ADR 0027 (a cyberpunk game has no hp);
   the kit's `interrupts` hook and ADR 0042's defense hooks with a table of
   cases; preview against the real roll; sentences for names of 0, 1, 2 and 40
-  words, never over 5 words; a player who falls while gone; `respawn = false`
+  words, never over 5 words; an NPC with no pack attacks and one with a
+  pack and no usable skill attacks; a player who falls while gone;
+  `respawn = false`
   and `revive`; a heal of 10 and a hit of 10 from 25 of 30 in both orders
   (both give 25); a downed fighter with a standing enemy (the fight ends, and
   no second `living_down`); an NPC that dies in a fight is in the report and
@@ -516,7 +582,7 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
   container.
 - **Accessibility:** short steady sentences with no article, your own numbers
   in a fixed place (the prompt) and the rest as bands, stable target numbers,
-  a fall that is never cut, a way out of every fight, no player against
+  a fall that is never cut, `flee` offered in every fight, no player against
   player unless the game says so, and no timers. The round has a fixed shape,
   so a listener learns it.
 - **Lint** (`check-game`): an NPC with no `vitals` in a game that has combat;
@@ -537,19 +603,20 @@ The rules of `conventions.md` and `report.md` hold. Combat adds these.
 - **Player against player:** where, between whom, how a duel starts and what a
   loss costs. The default is refused.
 - **What a death costs,** ghosts, corpse runs, resurrection, and a player
-  corpse (ADR 0039 N37). Only the events and `revive` exist.
+  corpse (ADR 0039 N37). Only the events and `Combat.revive` exist.
 - **Initiative, surprise and ambush.** All act together in a round.
-- **Threat and target choice for NPCs.** ADR 0038's `intents` pick what to do.
-  A default `target(f)` hook answers the fighter who last hit it, then the
-  first hostile by join order. A threat table is the game's.
+- **Threat for NPCs.** ADR 0038's `intents` pick what to do, and the dull
+  `target(f)` of "An NPC's turn" picks whom. A threat table is the game's.
 - **Pets, summons, charm and allies that join by themselves.**
 - **Experience and levels.** Lode has none. `living_die` and `contributors` are
   the place to hang them.
 - **Offline regen.** A character who logs out hurt is not healed for the time
   away. A game hook at login may do it.
-- **Non-lethal damage and surrender.** A game can use `die = false` in a hook.
+- **Surrender.** Non-lethal damage is `spare` and `die = false` (see
+  "Damage and healing"). A surrender rule is the game's.
 - **Friendly fire and area effects** (PRD R16). Hostility is the side rule
-  only, and an area attack needs the map.
+  only. A room-wide target (ADR 0045's `room_enemies`, `room_allies`) needs
+  no map. An area or a range by position needs the map.
 - **Spectators** who want round reports.
 - **Command names** (`attack`, `flee`, `assist`), which are open with PRD
   question 18.

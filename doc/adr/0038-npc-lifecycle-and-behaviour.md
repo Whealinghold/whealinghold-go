@@ -33,8 +33,9 @@ Facts we checked:
   that `std` owns no game quantity.
 - ADR 0017: pulses, groups and a cap for the `npc` group exist so that a big
   world does not tick every NPC. An NPC subscribes only while it needs to.
-- ADR 0027: no ADR defines skills. Systems call `who:skill_level(id)` if the
-  game defines it. This ADR does the same: it asks hooks and defines no skill.
+- ADR 0045 defines skills: the skill file, `use_skill` and `can_use_skill`.
+  This ADR defines no skill. A pack names skill ids and says how the NPC
+  prefers them.
 - `encounter.md`: `Enc:choose(f, action)` is the raw way for an NPC to pick an
   action, and it asks no hook.
 - ADR 0034 left open whether a walking NPC opens doors.
@@ -80,23 +81,32 @@ Facts we checked:
    because nobody saw the gap.
 9. **Idle lines have a floor.** `idle_min_gap` stops a builder from making an
    NPC that talks every second. This is an accessibility rule more than a
-   cost rule: a listener cannot skip a line.
+   cost rule: a listener cannot skip a line. An idle line or routine step
+   that says something goes through `Comm.say` (ADR 0053), so voices and
+   deafness apply, and this floor still decides whether it may speak.
 10. **Battle lines are flavour and cut first.** They go through the round
     report as low-priority events. They hold no fact.
 11. **Behaviour packs are files the mud owner writes,** merged by id like
     other overrides. A builder writes `behaviours = { "caster" }`.
-12. **Skills are picked by tag and intent.** A pack lists skills with opaque
-    tags (`heal`, `damage`, `flee`). Each round the NPC asks `intents(f)` for
-    a ranked list of tags. Lode takes the first intent that has a usable skill
-    and calls `Enc:choose`. Lode holds the matching. The game holds the
-    meaning: which intent fits which situation, and what a skill does. The
-    default `intents` answers `{ "damage" }`, so nothing surprising happens
-    without a kit or a game rule. This follows `conventions.md`: `std` owns
-    the relationship (a skill has tags, a pack has skills) and the game owns
+12. **Skills are picked by tag and intent.** A pack lists the skills an NPC
+    has. Their tags (`heal`, `damage`, `flee`) are in each skill's file (ADR
+    0045), not in the pack. Each round the NPC asks `intents(f)` for a
+    ranked list of tags. Lode takes the first intent that has a usable skill.
+    The intents `attack` and `flee` also name the built-in actions of ADR
+    0040, when no pack skill matches them. When no intent matches, the NPC
+    attacks (ADR 0040, "An NPC's turn"), so an NPC with no pack still fights
+    back. The choice is answered from the combat class's `default_action`.
+    Lode holds the matching. The game holds the meaning: which intent fits
+    which situation, and what a skill does. The default `intents` answers
+    `{ "damage" }`. This follows `conventions.md`: `std` owns the
+    relationship (a skill has tags, a pack has skills) and the game owns
     quantities (how hurt is too hurt).
-13. **Lode defines no skill.** A pack names skill ids. The game's
-    `use_skill(id, target)` does the work. If it is missing, `check-game`
-    says so.
+13. **Lode defines no skill.** A pack names skill ids. ADR 0045's
+    `use_skill(id, target)` runs one, and a game may override it. A pack id
+    that names no skill is an error in `check-game`. A pack may set
+    `retry`, how many rounds this NPC waits before it tries that skill
+    again. It is a choice rule of the pack, not a cooldown of the skill
+    (ADR 0045 owns cooldowns).
 14. **Amendment (ADR 0050): an NPC uses the sight gate.** A routine or a
     fight asks `Vis.sees(npc, who)`, so an NPC whose sight range does not
     cover the room does not notice who is there. What it does about that is
@@ -131,12 +141,14 @@ Facts we checked:
 - Tests: the guard (a player in a far room blocks the reset); a reset tops up
   and never doubles; a dead NPC returns only at a reset; a linkdead player
   blocks; chance 0 and 100; the allow-list refuses `shutdown`; idle gap
-  floor; intent order and cooldown; a pack that names a missing skill.
+  floor; intent order and `retry`; an NPC with no pack attacks; a pack that
+  names a missing skill.
   Mutation tests run through `scripts/capped` in a capped container.
 
 ## Not decided here
 
-- **Skills that need a body part.** ADR 0041 adds `needs_slot` to a pack skill.
+- **Skills that need a body part.** ADR 0041 adds `needs_slot` to a skill
+  file (ADR 0045).
 - **Doors and routines.** May a walking NPC open a door? The allow-list has
   `open`, so a routine can, but whether a locked door refuses an NPC without
   a key is ADR 0034's.
@@ -146,5 +158,3 @@ Facts we checked:
 - **Wandering NPCs that leave the area** and what they count as.
 - **Groups of NPCs** that follow a leader or share a target.
 - **Dialogue,** including model-backed dialogue (`lib/llm.md`).
-- **Where the skill list comes from** in a game that has a skills system.
-  ADR 0045 defines skills, so packs can read it. A later change can do so.

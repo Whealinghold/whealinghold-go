@@ -10,7 +10,7 @@ and the world count it, who gets the credit, and what a listener hears.
 ## Context
 
 ADR 0028 gives a status a `duration` in seconds, `grants`, `hooks`, tick hooks
-on the `gear` pulse, stacking, dispel by tag, and an end event. It says a tick
+on the `gear` pulse, stacking, dispel by tag, and an end notice. It says a tick
 writes a stat only through the game's `on_gear_tick`, that a fight needs a
 `gear_round` (left open), and that "durations in rounds" are not decided.
 ADR 0040 makes a negative change to a meter a `living_damage`, but gives it no
@@ -71,10 +71,10 @@ return status {
 | `amount` | Damage for each tick, for each stack. A whole number of 0 or more. | required |
 | `every` | A tick of damage for each `every` ticks. | 1 |
 | `zone` | A slot id (ADR 0041) to hurt, with limbs on. | none |
-| `lethal` | If false, a tick never takes life below the floor plus 1, after the defenses. | true |
+| `spare` | If true, a tick never takes life below the floor plus 1, after the defenses. It is the `spare` field of ADR 0040, the one way to make damage non-lethal. | false |
 
 - **`hot`** is the mirror for healing: `hot = { amount = 2, every = 1 }` emits
-  `living_heal`. It is the same machinery and is never lethal.
+  `living_heal`. It is the same machinery and never hurts.
 - A status with both `dot` and `hooks` runs both. A game that wants a tick
   that does more than damage writes a tick hook (ADR 0028) as before.
 - **`amount` may be set at application:** `Status.apply(who, "poisoned",
@@ -121,11 +121,13 @@ cannot change. A status file gives **`ticks` or `duration`**, never both:
 - **In a fight,** the combat class calls `Status.round(f)` for each fighter,
   in join order, as the **first step of the settle** (ADR 0040), before the
   commit. `Status.round` does two things: it ticks every counted status, and
-  it runs the `gear_tick` hooks of **every** source of the living, worn gear
-  included, once (ADR 0028's `small_regen` still works in a fight). The
-  pulse skips a living that is in a fight, so nothing ticks twice. The kind
-  `gear_round` of ADR 0028 is not needed: a tick hook runs as `gear_tick` in
-  both places, with `data.in_fight` telling which. ADR 0028's "not decided"
+  it runs the carried subscribers of the `gear_tick` notice for **every**
+  source of the living, worn gear included, once, then `Gear.tick_write`,
+  the one write of ADR 0028 (at most 16 changes, finite amounts only). So
+  ADR 0028's `small_regen` still works in a fight. The pulse skips a living that
+  is in a fight, so nothing ticks twice. The kind `gear_round` of ADR 0028 is
+  not needed: a tick subscriber runs as `gear_tick` in both places, with
+  `tick.in_fight` telling which. ADR 0028's "not decided"
   line is closed.
 - **Order in the settle.** Fighters in join order, then each fighter's sources
   oldest first (the order of `Gear.sources`). Tick writes are summed with the
@@ -137,42 +139,54 @@ cannot change. A status file gives **`ticks` or `duration`**, never both:
   that cannot tick (its living is down, or away) still gives its grants, and
   one that has run down gives nothing.
 
-### The tick event
+### The tick
 
-`status_tick` is a new kind, `data = { who, status, amount, type, attacker,
-zone, ticks_left, stacks, end = false }`, `subjects = { "who" }`, `quiet =
-true` for its own reasons.
+A tick is not an event kind (ADR 0020, "What earns a kind", and the list
+in ADR 0027). The write it makes is a `living_damage` or a `living_heal`,
+which are kinds, so every outside rule already reaches it there. For one
+tick of one status, `Status.round` does this:
 
-| Stage | What runs |
-|---|---|
-| `base` | Lode: the amount is `dot.amount` (or the snapshot) times `stacks`. |
-| `modify` | The game: a saving throw, a poison that weakens, `amount = 0`, or `end = true` to end the status early. |
-| `cap` | Limits by hooks. |
-| `seal` | `amount` is a whole number of 0 or more. |
-| `after` | Counters and hooks observe. |
-| `apply` | Calls `who:receive_damage` (or `receive_heal`, ADR 0044), so an override and every hook see it, with `type`, `source = <status id>`, `attacker`, `zone`, `dot = true`, and `spare = true` when `lethal = false`. |
+1. **The amount.** `dot.amount` (or the snapshot) times `stacks`, in a
+   table `t = { who, status, amount, type, attacker, zone, ticks_left,
+   stacks, finish = false }`.
+2. **The status's own rule.** If the status file gives a function `tick`,
+   it is called with `t`. It may change `t.amount` (a poison that weakens)
+   or set `t.finish = true` to end the status early. A rule a kit ships
+   for every tick is a config function in `status.tick_rules`, merged by
+   layer (ADR 0027), called after it.
+3. **The write.** It calls `who:receive_damage` (or `receive_heal`, ADR
+   0044), so an override and every hook see it, with `type`, `source =
+   <status id>`, `attacker`, `zone`, `dot = true`, and `spare` from
+   `dot.spare`. The seal of `living_damage` or `living_heal` makes the
+   amount a whole number of 0 or more. A saving throw is a `modify` hook
+   on `living_damage` that reads `ev.data.dot`.
+4. **The notice.** It sends the notice `status_tick` (`Events.notify`,
+   ADR 0020) with `t` and the result, for counters and observers. It has
+   no stages and no reasons, so it is silent.
 
 - **`spare`** is read by the seal of `living_damage` (ADR 0040), which cuts
   the amount so that life stays above the floor. It runs after the defenses,
   so `amp_` or a vulnerability cannot take the last point.
-- **`Status.round` owns the count,** not the event (an apply runs only when
-  an event is emitted, and `every` skips some ticks). After the event, or the
-  skip, it lowers `ticks_left`. At 0, or if `end` was set, it ends the status
-  with reason `expired`.
-- **It is one event for one tick of one status,** so ADR 0042's defenses, ADR
+- **`Status.round` owns the count** (`every` skips some ticks). After the
+  write, or the skip, it lowers `ticks_left`. At 0, or if `finish` was set,
+  it calls `Status.finish(who, id, "expired")`. No rule can stop the count,
+  because the rules only see `t`.
+- **It is one write for one tick of one status,** so ADR 0042's defenses, ADR
   0041's armour by zone and every game hook on `living_damage` apply with no
   new code. A hook that should skip DoT (a rule that armour does not soak
   poison) checks `ev.data.dot`.
-- **`every`** is applied by `Status.round` before the event: a status with
-  `every = 2` makes an event at each second tick and none between.
+- **`every`** is applied by `Status.round` before the write: a status with
+  `every = 2` makes a write at each second tick and none between.
   `ticks_left` still counts every tick, so `ticks = 8, every = 2` gives four
-  events.
-- **The end.** The status ends by the `status_end` event (ADR 0028) with
-  reason `expired`, which a hook cannot cancel. A cure calls `Status.dispel`
-  with tags, as before. `Status.clear(who, "death")` ends all of them.
-- **A downed or dead living takes no tick.** The tick event is refused for a
-  living that was down at the start of the settle (`Combat.is_down`) or with
-  `who.dead`, and a counted status on it does not run down.
+  writes.
+- **The end.** `Status.finish` (ADR 0028) is a method that removes the
+  status and then sends the `status_end` notice. The `status.keep_rules`
+  config functions may keep a status on other removals, but an expiry
+  cannot be stopped. A cure calls `Status.dispel` with tags, as before.
+  `Status.clear(who, "death")` ends all of them.
+- **A downed or dead living takes no tick.** `Status.round` skips the tick
+  for a living that was down at the start of the settle (`Combat.is_down`) or
+  with `who.dead`, and a counted status on it does not run down.
 
 ### Credit and death
 
@@ -180,23 +194,23 @@ true` for its own reasons.
   status keeps the object in memory, and a name in a player's saved entry. A
   name is looked up among online players at each tick, and gives no attacker
   if none is found.
-- A lethal tick emits the same `living_down` and `living_die` as any damage
-  (ADR 0040). `killer` is the applier if live (ADR 0040 says the same). If
-  not, it is `nil` and `cause` is the status id. Credit follows ADR 0040's
-  contributors, so a DoT's damage
-  counts for its applier.
+- A tick that takes life to the floor emits the same `living_down` and
+  `living_die` as any damage (ADR 0040). `killer` is the applier if live
+  (ADR 0040 says the same). If not, it is `nil` and `cause` is the status
+  id. Credit follows ADR 0040's contributors, so a DoT's damage counts for
+  its applier.
 - In a fight the fall is settled with the others, after every tick. Outside a
   fight it is checked at once.
 - A status applied by a fighter who then dies keeps ticking and credits no one.
 
 ### What a listener hears
 
-- **Outside a fight a tick says nothing.** Both the `status_tick` event and
-  the `living_damage` or `living_heal` it makes are `quiet` when `data.dot`
-  is set and the living is not in a fight (ADR 0044, ADR 0020 `quiet`). The
-  start and the end are one sentence each from `texts.status[<id>]`. A band
-  change of life is still said once (ADR 0040), so a player hears when they
-  are in real danger. The prompt shows their life.
+- **Outside a fight a tick says nothing.** The `status_tick` notice never
+  speaks, and the `living_damage` or `living_heal` a tick makes is `quiet`
+  when `data.dot` is set and the living is not in a fight (ADR 0044, ADR 0020
+  `quiet`). The start and the end are one sentence each from
+  `texts.status[<id>]`. A band change of life is still said once (ADR 0040), so
+  a player hears when they are in real danger. The prompt shows their life.
 - **In a fight a tick on the listener is one short sentence,** said once for
   each status and round: "Poison sickens you." It is built from the type's
   name and verb (ADR 0042), or `texts.status[<id>].tick` if the game gives
@@ -215,7 +229,7 @@ true` for its own reasons.
 
 - At most 8 `dot` or `hot` statuses on one living (`status.max_dots`),
   inside the 32 of ADR 0028. An application past it is refused and counted.
-- One settle does at most fighters times 8 tick events. The 1 second apply
+- One settle does at most fighters times 8 tick writes. The 1 second apply
   limit cannot be caught (ADR 0020), so a fight of many fighters with many
   DoTs could time out the round, and a timeout ends the fight with "error"
   (PRD R99). The tick hook's strike rule disables a hook that keeps timing
@@ -227,7 +241,8 @@ true` for its own reasons.
 
 - **No driver change.** The work is `lode/util/status.lua` and
   `lode/daemons/status.lua` (the `dot` and `hot` fields, `ticks`,
-  `Status.round`, the clock switch), the `status_tick` kind, the settle call in
+  `Status.round`, the clock switch), the `tick` function of a status, the
+  config list `status.tick_rules`, the `status_tick` notice, the settle call in
   the combat class, the schema and prelude for `dot`, `hot` and `ticks`, one
   field in the saved status entry, a lint, a guide in `doc/lib/` and a help
   topic.
@@ -241,7 +256,8 @@ true` for its own reasons.
 - **Build order.** After ADR 0028 and ADR 0040, and with ADR 0042 for types.
   It works with no limbs and no defenses.
 - **Metrics:** one name, `dot{event}` (ADR 0027), with 6 values: `tick`,
-  `hot`, `lethal`, `refused`, `capped` and `ended`. No status, type or
+  `hot`, `down` (a tick took life to the floor), `refused`, `capped` and
+  `ended`. No status, type or
   attacker is a label. ADR 0027 keeps the running count of names.
 - **Lint** (`check-game`): `ticks` and `duration` both set; `dot.type`
   undeclared; `amount` that is not a whole number of 0 or more; `every` that
@@ -257,7 +273,8 @@ true` for its own reasons.
     before or after the victim's action.
   - A living that joins or leaves a fight mid-poison loses no tick and gets
     none twice.
-  - `lethal = false` never takes the last point, and `lethal = true` can.
+  - `spare = true` never takes the last point, and a tick with no `spare`
+    can.
   - A downed living takes no tick and its count does not run down.
   - Defenses apply by type at each tick, and a resistance put on mid-way
     counts.
@@ -266,12 +283,12 @@ true` for its own reasons.
   - `stack` scales by stacks, `refresh` restarts the count, `ignore` keeps it.
   - A player's counted status does not run down offline and is saved.
   - A dispel by tag stops ticks at once. `Status.clear(who, "death")` clears.
-  - A `modify` hook can end a DoT early and cannot end it by cancelling the
-    expiry.
+  - A `tick` function or a tick rule can end a DoT early, and nothing can
+    stop the count or cancel the expiry.
   - The same net change at the settle in any order of fighters and statuses
     (a hook that reads life is fixed by join order).
-  - `lethal = false` holds with `amp_` and `vuln` in play, and worn gear's
-    `gear_tick` runs once for a round.
+  - `spare = true` holds with `amp_` and `vuln` in play, and worn gear's
+    `gear_tick` subscribers run once for a round.
   - A hot never goes over the maximum.
   Mutation tests run through `scripts/capped` in a capped container. A test
   that a looping tick hook is counted and then disabled needs the driver-level
@@ -287,15 +304,16 @@ true` for its own reasons.
   stacks, and the last applier gets the credit. A mode `per_source` that keeps
   one instance for each applier is a later change.
 - **Damage that is a fraction of the victim's life** (a percent burn). A
-  `modify` hook can set `amount` from `Vitals.get`. Lode ships none.
-- **DoT on other meters** (a drain of mana). A tick hook with `ev:change`
-  does it (ADR 0028).
+  status's `tick` function can set `t.amount` from `Vitals.get`. Lode
+  ships none.
+- **DoT on other meters** (a drain of mana). A tick subscriber with
+  `tick:change` does it (ADR 0028).
 - **An area that hurts whoever stands in it** (a fire on the floor). That is a
   room or area rule that applies a status on entry and on each tick. Lode
   ships none.
 - **Spreading** (a burn that catches), and **damage that extends on a repeat
   hit.** `stacking = "extend"` and a hook cover the simple cases.
-- **The ceiling on DoT events in one settle.** It needs a measurement (see
+- **The ceiling on DoT writes in one settle.** It needs a measurement (see
   "Limits and cost").
 - **A status that ends when its source does** (a poison that ends if the
   poisoner dies). Today it keeps ticking.

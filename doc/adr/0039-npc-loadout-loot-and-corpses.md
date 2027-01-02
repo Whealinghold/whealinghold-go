@@ -41,9 +41,11 @@ The owner decided:
 - `loadout` lists items by path, with an optional `chance`, or a `pool`. No
   `loadout` (or `false`) means naked. This gives the three ways the owner
   asked for and no fourth.
-- The NPC wears what it is made with, through the wearing rule that exists
-  (ADR 0012, `slots.md`). A weapon goes in a `grip` slot, so there is no new
-  "wield". An item that does not fit stays in the pack, and Lode counts it.
+- The NPC wears what it is made with, through the wearing rule (ADR 0012,
+  `slots.md`). With ADR 0048 built that rule is `equip`, so the living's and
+  the item's `can_equip` run for an NPC as for a player, and a weapon is
+  wielded into a `grip` slot. Without ADR 0048 a weapon is worn in a `grip`
+  slot. An item that does not fit stays in the pack, and Lode counts it.
   We did not make it an error, because a species with a missing limb would
   turn a file error into a run-time crash for a player.
 - `Npc.create(path, room)` does all of it, so a scripted spawn (ADR 0038) and
@@ -68,19 +70,22 @@ filter. It ships no pool. The fantasy kit may ship a sample.
 - **The score is a function of a definition,** not of a live NPC. A builder
   can score a file before it spawns, and `check-game` can score every file.
 - **The default calculation** adds weighted level, hit points, behaviour pack
-  points and skill power, and ability points. All weights are numbers in
+  points and the `power` of each pack skill (read from the skill file, ADR
+  0045), and ability points. All weights are numbers in
   `game/config/lootpoints.lua`. To replace the whole calculation the mud
   owner writes one file, `game/loot/score.lua`. We chose a replaceable file
   with a weights table over a single formula string, because a game's
   numbers always end up needing an `if`.
 - **Level and hit points come from one small file,** `Stats(def)`
   (`lode/loot/stats.lua`). The default reads the file's `level` and its life
-  meter, `vitals = { life = n }` (ADR 0040), or `max_hp` in a game with no
-  vitals, when they are numbers, and counts 0 when not. Only the NPC daemon
-  reads them: `std` does not know what hit points are (`conventions.md`). A game
-  that keeps them elsewhere writes `game/loot/stats.lua`. We say this
-  plainly because it is a shortcut: a game with no `max_hp` field on its NPC
-  files gets no credit for hit points until it overrides.
+  meter, the entry of `vitals` under the configured life id (`vitals.life`
+  of ADR 0040, so `vitals = { hp = n }` with the fantasy kit), or `max_hp`
+  in a game with no vitals, when they are numbers, and counts 0 when not.
+  Only the NPC daemon reads them: `std` does not know what hit points are
+  (`conventions.md`). A game that keeps them elsewhere writes
+  `game/loot/stats.lua`. We say this plainly because it is a shortcut: a
+  game with no `max_hp` field on its NPC files gets no credit for hit
+  points until it overrides.
 - **The points map to a cap by bands.** A cap is an item level (ADR 0021). A
   band list is data, so the owner shapes the curve. With no bands nothing is
   limited, and a game that does not use loot points sees no change.
@@ -125,7 +130,7 @@ filter. It ships no pool. The fantasy kit may ship a sample.
 - Money drops as a money item with reason `loot` (ADR 0035), so the audit and
   the sink rules already cover it.
 - An item never both drops and is destroyed. The move happens before the
-  NPC is destroyed, in the single write of the `npc_die` event.
+  NPC is destroyed, in the single write of `Npc.die`.
 
 ### Money
 
@@ -136,14 +141,19 @@ per-currency or per-area scale. The scale can grow that later.
 
 ### Death and corpses
 
-- **Lode does not decide when an NPC dies.** The game's combat calls
-  `Npc.die(npc, { killer })`. The NPC daemon (`lode/daemons/npc.lua`) owns
-  what the body and its items become, not `std`: loot is a rule of play
-  (`conventions.md`), so it is kept out of `std`. The only `std` part is the
-  `corpse` container.
-- `Npc.die` runs the pipeline event `npc_die` (ADR 0020). The write is one
-  `apply`. A hook can change the drops, so a game event can halve loot. The
-  hooks see the result after the write.
+- **Lode's NPC daemon does not decide when an NPC dies.** Combat does: the
+  default `on_die` of ADR 0040 calls `Npc.die(npc, { killer })` from
+  `living_die`, and a game's own combat may call it too. The NPC daemon
+  (`lode/daemons/npc.lua`) owns what the body and its items become, not
+  `std`: loot is a rule of play (`conventions.md`), so it is kept out of
+  `std`. The only `std` part is the `corpse` container.
+- `Npc.die` is a method, not an event kind (ADR 0020, "What earns a
+  kind"). It rolls the drops, then calls each config function in the list
+  `loot.drop_rules` (merged by layer, ADR 0027), so a game event can halve
+  loot. Then it applies the loot cap itself, so no rule can skip the cap,
+  and writes once. After the write it sends the notice `npc_die`
+  (`Events.notify`) with the NPC, the killer and the final drops, for
+  observers.
 - **A corpse is the default, and `corpse = false` removes it.** The builder
   says it on the file (a ghost). The kit can make it follow a tag, so a
   species that is `incorporeal` needs no flag on each file.
@@ -180,8 +190,9 @@ per-currency or per-area scale. The scale can grow that later.
 - Tests: a naked NPC; an item that will not wear stays in the pack; a pool
   with no match; a cap that refuses a manual item, a pool item and a drop; an
   unleveled item; the replaceable score and stats file; `exceptions`; a
-  range with a scale of 0 and of 2; the order of `npc_die` (a hook halves
-  drops, the corpse holds the halved list); no corpse drops to the floor;
+  range with a scale of 0 and of 2; the order of `Npc.die` (a drop rule
+  halves drops, the corpse holds the halved list, the cap still holds, and
+  the `npc_die` notice sees the result); no corpse drops to the floor;
   decay destroys contents; the corpse cap removes the oldest; an item is
   never both dropped and destroyed; `/lootpoints` on a passing and a failing
   file. Mutation tests run through `scripts/capped` in a capped container.
@@ -204,7 +215,8 @@ per-currency or per-area scale. The scale can grow that later.
   them. A game that wants them writes `game/loot/score.lua`.
 - **Wiring the encounter to `Npc.die`.** Decided in ADR 0040: the default
   `on_die` of an NPC calls `Npc.die`, from the event `living_die`. Its
-  `Stats(def)` reads the life meter (`vitals = { life = n }`).
+  `Stats(def)` reads the life meter (the `vitals` entry of the configured
+  life id).
 - **Severed parts.** ADR 0041 adds `sever_drops` and a `missing` list in
   `origin()`, for games that use limbs.
 - **Rare "unique" drops** and a drop ledger that says how many of an item

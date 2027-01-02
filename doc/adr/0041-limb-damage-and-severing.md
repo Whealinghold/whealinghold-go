@@ -43,7 +43,8 @@ Alternatives we weighed:
   new saved field, a restore path and a rule for every way to come back.
   Excluding players removes all of it. It can be added later.
 - **A hook that decides who may be severed.** A game file could then remove
-  it. The owner's rule is firm, so it is a seal.
+  it. The owner's rule is firm, so it lives in the one write, `Limbs.lose`,
+  which no override can skip.
 - **Hit location as a table of percentages only** (no limb meter). It says
   where a blow landed but a limb can never be hurt or disabled. We did not
   take it, but it is what a game gets with this ADR off and a `zone` hook.
@@ -203,7 +204,10 @@ for a listener: one grammar, one vocabulary, and a way to ask what can be hit.
 `meter = "limb:<slot id>"` and the `zone`, and a limb meter is **hooked**
 (ADR 0044) as life is. The limb gets the whole amount, and life gets
 `amount * through / 100`, rounded down, as a nested `living_damage` with
-`through = true` (ADR 0044), so a hook sees both. The nested event has no
+`through = true` (ADR 0044), run from the main event's `apply` after the
+limb write, so a hook sees both. Outside a fight it comes before the
+settle of one event (ADR 0040), which then checks the limb and life in
+that order. The nested event has no
 `zone`, so it is not split again, and it inherits `spare` (ADR 0043). The
 seal of ADR 0040 keeps both whole numbers of 0 or more. A game that wants
 another rule changes `through` (0 means limb only, 100 means the limb takes
@@ -214,37 +218,49 @@ formula.
 With a `zone`, worn armour counts only if it covers the slot (ADR 0042).
 
 A hit with no `zone`, and any hit when `limbs.kinds` is unset, is a plain
-ADR 0040 hit on life. Poison and other ticks have no zone.
+ADR 0040 hit on life. A tick has no zone unless its status sets `dot.zone`
+(ADR 0043).
 
 ### Limb down
 
 When a limb meter **crosses** its floor (it was above, and is now at or under)
 at the limb commit of the settle (ADR 0040, "The round"), the combat class
-emits `limb_down`, once. A limb that stays at the floor gets no second event,
-and the mark clears when it is above the floor again. Outside a fight the
-daemon emits it at once, in the `after` of `living_damage`.
+calls the living's method `who:limb_down(slot, info)`, once. A limb that
+stays at the floor gets no second call, and the mark clears when it is above
+the floor again. Outside a fight it is called at once, from the `apply` of
+`living_damage`, as the limb pass of the settle of one event (ADR 0040, "The
+round").
 
-`limb_down` has `data = { who, slot, killer, sever = false }` and
-`subjects = { "who" }`.
+A limb loss is not an event kind. One object decides it, so it is a method
+(ADR 0020, "What earns a kind"). `info = { killer, type, depth }`.
 
-- `modify`: a game hook may cancel (the limb holds at the floor), or set
-  `sever`. The fantasy kit ships `limb_down.cleave`, a tunable default that
-  sets `sever = true` when the damage type is in a list and the limb fell past
-  a depth, both numbers in config. A game removes or replaces it by name.
-- `seal`: **the seal of this ADR.** It sets `sever = false` if the living is
-  a player, or `sever.npc` is false, or the kind or file says never (see
-  "Severing"). A hook cannot undo it, and a game cannot
-  remove it (ADR 0020, "Core hooks and seals").
-- `apply`: the slot is **disabled**, or **severed** if `sever` is still true.
-- `after`: a vital limb lowers the living's life to its floor. It is a
-  `receive_damage` with `through = true`, `force_floor = true` and the limb as
-  `source`, so the defense hooks of ADR 0042 do not run on it a second time.
-  `force_floor` is applied at the life commit: it sets life to the floor (or
-  floor plus 1 when `spare` is set, so a non-lethal bleed cannot kill by a
-  vital limb), whatever the sum, and `depth` is taken from the sum before it.
-  It emits no
-  `living_down` itself: the life check of the same settle, or at once outside
-  a fight, emits it once (ADR 0040).
+- **The method.** The default `limb_down` asks each sever rule in the
+  config list `limbs.sever_rules` (config functions merged by layer, ADR
+  0027) whether to sever, and then calls `Limbs.lose(who, slot, { killer,
+  sever })`. The fantasy kit ships the rule `cleave`: sever when the damage
+  type is in a list and the limb fell past a depth, both numbers in config.
+  A game removes or replaces it by name. A game or an NPC file may override
+  the method. An override that returns without calling `Limbs.lose` holds
+  the limb at the floor.
+- **`Limbs.lose` is the one write,** and it holds **the rule of this ADR.**
+  It sets `sever` to false if the living is a player, or `sever.npc` is
+  false, or the kind or file says never (see "Severing"). It does this
+  itself, so no override, rule or config can skip it: an override that
+  does not call `Limbs.lose` writes nothing at all.
+- **What it writes.** The slot is **disabled**, or **severed** if `sever`
+  is still true. Then a vital limb lowers the living's life to its floor,
+  in the same call, so it runs at once and before the life check. It is a
+  `receive_damage` with `through = true`, `force_floor = true` and the limb
+  as `source`, so the defense hooks of ADR 0042 do not run on it a second
+  time. `force_floor` is applied at the life commit (at once outside a
+  fight): it sets life to the floor (or floor plus 1 when `spare` is set, so
+  a non-lethal bleed cannot kill by a vital limb), whatever the sum, and
+  `depth` is taken from the sum before it. It emits no `living_down`
+  itself: the life check of the same settle, or of the settle of one event
+  outside a fight, emits it once (ADR 0040).
+- **The notice.** After the write, `Limbs.lose` sends the notice
+  `limb_down` (`Events.notify`, ADR 0020) with `who`, `slot`, `killer` and
+  `severed`. It is for observers: a quest, a counter, a bleed status.
 
 ### A disabled limb
 
@@ -262,7 +278,8 @@ body and in the meter, and it comes back by healing.
   reads it as it reads any grant, for a movement rule or a penalty on a roll.
   The grant goes away at the next band above disabled.
 - **Speech.** One sentence, told once: "Your arm is disabled." "Goblin 1's leg
-  is disabled." It is never cut (priority 9, ADR 0040). A limb that comes
+  is disabled." It is never cut (priority 9 and `keep`, ADR 0040). A limb
+  that comes
   back says "Your arm works again." Hits on a limb are not spoken
   for others, only its band change.
 
@@ -271,17 +288,17 @@ body and in the meter, and it comes back by healing.
 **Who may be severed** is decided by one config value and nothing else:
 
 - `sever = { npc = true }`. A game may set `npc = false`. **A player is
-  never severed, and there is no config key for it.** The seal tests
+  never severed, and there is no config key for it.** `Limbs.lose` tests
   `is_player` itself, so no game file can turn it on. A `player` key is
   refused by `check-game` as unknown. If an owner ever wants player severing,
   that needs the restore path of "Not decided here", and a change to this ADR
-  and to the seal.
+  and to `Limbs.lose`.
 - An NPC file or species with `limbs = false` is never severed (and has no
   limbs at all).
 - A slot kind may add `sever = false` to say that kind is never severed (the
   torso, the head).
 
-**What severing does.** When `limb_down` applies with `sever` true:
+**What severing does.** When `Limbs.lose` writes with `sever` true:
 
 1. The slot is removed from the living's body, **in memory only**. A new `std`
    call does it: `Living:remove_slot(id)`. It runs the normal `can_remove`
@@ -297,7 +314,7 @@ body and in the meter, and it comes back by healing.
    (ADR 0039), or on the floor if there is none. The corpse's `origin()` gains
    a list `missing` of the slot kinds that were gone when it died. Butchery
    (ADR 0025) and a game's rules read it. Lode adds no rule for it.
-5. The drop goes through the event `npc_die`'s caps like any other (ADR 0039),
+5. The drop goes through the loot cap of `Npc.die` like any other (ADR 0039),
    so a valuable part has a loot cap, and a part with no `level` is refused as
    any unleveled drop is.
 
@@ -306,9 +323,10 @@ remakes the NPC. It does not come back on a heal. A game hook may call
 `Living:restore_slots()` (a new `std` call, the same change in reverse).
 
 **What it costs an NPC's behaviour.** A monster with no hand cannot wield. A
-pack's skill (ADR 0038) names the slot kinds it needs in an optional
-`needs_slot`, and the default `can_use_skill` answers false when that kind is
-gone or disabled. Without `needs_slot` nothing changes. A routine that names a
+skill file (ADR 0045) names the slot kinds it needs in an optional
+`needs_slot`, and the default `can_use` of phase 3 refuses when that kind is
+gone or disabled, so `can_use_skill` answers false and a pack (ADR 0038)
+does not pick it. Without `needs_slot` nothing changes. A routine that names a
 verb the monster can no longer do is skipped and counted.
 
 **Scores.** Loot points score the definition, not the live body (ADR 0039), so
@@ -333,7 +351,8 @@ no timers, no numbers unless `combat_numbers` is on.
   so a listener knows the kind, and `/injuries` says the side. A band word is
   one word. A name too long for the form becomes "Foe 3" (ADR 0040), and the
   number is kept. The "disabled" and "falls off" forms carry the fact and
-  are never cut, so they have no shorter fallback that loses it. A hit has
+  are sent with `keep` (ADR 0040), so the report never cuts them, and they
+  have no shorter fallback that loses it. A hit has
   the fallbacks "Goblin 1 hits your arm." then "Goblin 1 hits you."
 - **`/injuries`** is a plain command for a player. It lists every limb in body
   order, one short line each, with its band and "disabled" or "missing" by
@@ -358,12 +377,13 @@ no timers, no numbers unless `combat_numbers` is on.
 ## Consequences
 
 - **No driver change.** The lib work is `lode/util/limbs.lua`, the `limbs`
-  config, one event kind (`limb_down`, and ADR 0040's `living_attack` and
-  `living_damage` now read `zone`), the `zone` hook, `Living:remove_slot` and
-  `restore_slots`, a `Gear.exclude` registration, a `limbs` command and
-  prompt field, `/injuries`, `/zones`, the aim grammar in the combat fight,
-  an optional `names` map in the species format, a guide in `doc/lib/` and a
-  help topic.
+  config, no event kind (the method `limb_down`, the write `Limbs.lose`,
+  the notice `limb_down` and the config list `sever_rules`; ADR 0040's
+  `living_attack` and `living_damage` now read `zone`), the `zone` hook,
+  `Living:remove_slot` and `restore_slots`, a `Gear.exclude` registration, a
+  `limbs` command and prompt field, `/injuries`, `/zones`, the aim grammar in
+  the combat fight, an optional `names` map in the species format, a guide in
+  `doc/lib/` and a help topic.
 - **`std` gains two calls,** `remove_slot` and `restore_slots`, in the wearing
   trait (`lode/std/wearer.lua`). They change the resolved body in memory and
   nothing else. `doc/lib/slots.md` changes first.
@@ -371,15 +391,15 @@ no timers, no numbers unless `combat_numbers` is on.
   and a species may name its slots),
   ADR 0040 (`zone` is read when limbs are on, the `_vit` cap rises to 48, and
   the settle has a limb commit and a `limb_down` pass),
-  ADR 0028 (one more `Gear.exclude` predicate), ADR 0038 (`needs_slot` on a
-  pack skill), ADR 0039 (`sever_drops`, and `missing` in `origin()`), and ADR
+  ADR 0028 (one more `Gear.exclude` predicate), ADR 0045 (`needs_slot` on a
+  skill), ADR 0039 (`sever_drops`, and `missing` in `origin()`), and ADR
   0027 (one metric name, the build order). Each gets a line that points here.
 - **Build order.** After ADR 0040, 0012 and 0028. It needs nothing else, and a
   game that leaves `limbs.kinds` unset pays nothing.
 - **Metrics:** one name, `limb{event}` (ADR 0027), with 6 values: `hit`,
-  `down`, `sever`, `refused` (a seal forced `sever` to false, or an aimed
-  zone was not there), `restore` and `capped`. No slot, kind or species is a
-  label. ADR 0027 keeps the running count of names.
+  `down`, `sever`, `refused` (`Limbs.lose` forced `sever` to false, or an
+  aimed zone was not there), `restore` and `capped`. No slot, kind or species is
+  a label. ADR 0027 keeps the running count of names.
 - **Tests:** the grammar with a fighter named like a zone ("Arm 1" the
   goblin, "arm 1" the limb), with `at` and without, a bare kind with one and
   with several, a zone that is missing, disabled and never there, a split
@@ -392,13 +412,15 @@ no timers, no numbers unless `combat_numbers` is on.
   `names`; a law with a model of one living over hits, heals, downs, sever
   and restore, with and without limbs, and with the chip-and-module fixture;
   **a player is never severed by any hook, any order or any config a game
-  file can write** (the seal, with a `player` key refused as unknown); the
-  seal against a hook that sets `sever`; a hit with no zone; an unaimed pick
-  by weight with a seeded roll; `through` at 0, 25 and 100; a held item that
-  falls from a disabled hand; a worn item that stops counting and counts
-  again on heal; `can_remove` refusing a drop;
+  file can write** (`Limbs.lose`, with a `player` key refused as unknown);
+  `Limbs.lose` against a rule or an override that sets `sever`; a hit with no
+  zone; an unaimed pick by weight with a seeded roll; `through` at 0, 25 and
+  100; a held item that falls from a disabled hand; a worn item that stops
+  counting and counts again on heal; `can_remove` refusing a drop;
   `remove_slot` of a slot that is not there; a severed slot that is attacked;
-  a monster with no hand and a `needs_slot` skill; a corpse with `missing`;
+  a monster with no hand and a `needs_slot` skill; outside a fight, a hit on
+  a vital limb runs `limb_down` before the life check, and the NPC's
+  `limb_down` runs before its death; a corpse with `missing`;
   `sever_drops` over the loot cap; `limbs = false`; the save and load of hurt
   limbs; sentences for a name of 0, 1, 2 and 40 words. Mutation tests run
   through `scripts/capped` in a capped container.
@@ -420,7 +442,8 @@ no timers, no numbers unless `combat_numbers` is on.
 - **Hit location from armour coverage.** Whether an unaimed blow avoids a
   covered slot is the game's `zone` hook. Lode picks by weight only.
 - **Bleeding, infection and crippling over time.** They are statuses
-  (ADR 0028) that a game applies from an `after` hook on `limb_down`.
+  (ADR 0028) that a game applies from a subscriber of the notice
+  `limb_down`.
 - **Limbs that are not slots,** such as a tail the body does not list, or a
   second head. A species that lists a slot has a limb.
 - **Prosthetics and replacement.** Wearing an item that covers a missing slot

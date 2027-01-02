@@ -65,8 +65,9 @@ Alternatives we weighed:
 ## Decision
 
 A **vendor** is data on an NPC or object. A **quote** is the price of a
-trade, made by the pure event `shop_quote`. A **trade** is `shop_buy` or
-`shop_sell`, which run a quote and then write once. An **economy** is a file
+trade, made by the pure event `shop_quote`. A **trade** is `Shop.buy` or
+`Shop.sell`, which run a quote and then a `wallet_pay` and an `item_give`
+together. An **economy** is a file
 that adds a factor to quotes. No driver change. Nothing in this ADR moves
 money without `Money` (ADR 0035).
 
@@ -159,9 +160,11 @@ and `"buy"` when the vendor buys from `who`.
   side, the seal runs the `sell` quote of the same item and takes the lower of
   the two less 1. Nothing a hook or an economy does can make a buy-then-sell
   at one vendor profit.
-- **Price moves only here.** `shop_buy` and `shop_sell` may cancel and may
-  add side effects, and their `data.price` is restored by their seal if a
-  hook changes it. An author changes a price in one place and the trace
+- **Price moves only here.** A trade takes its price from the quote. A
+  hook on the trade's `wallet_pay` (a tax, ADR 0035) may change the amount
+  paid, but `Shop.buy` and `Shop.sell` check the previewed amount first
+  (see "Trading"), so no such hook can charge more than the player heard
+  or undo rule 2. An author changes a price in one place and the trace
   (ADR 0020, "Tooling") explains it.
 - **Across vendors** the seal does nothing. Two vendors with two economies may
   differ, and a trader may carry goods between them. That is a game the
@@ -194,7 +197,8 @@ with the same id replaces it, as for a hook.
   not a whole number above 0 is ignored, logged, and counted as `econ_error`.
 - **`q`** is read-only: `vendor`, `side`, `item` with its id and tags and
   material, `count`, `who`, `currency`, `area`, `price` so far.
-- **`settled(t)`** runs after a completed trade, as an `after` hook. It may
+- **`settled(t)`** runs after a completed trade: `Shop.buy` and `Shop.sell`
+  call it, with the rights of an `after` hook, once the batch lands. It may
   keep the economy's own state (below) and call other systems' APIs. It never
   changes the trade.
 - **State.** `Economy.state(id)` returns the economy's one saved table. It is
@@ -240,32 +244,48 @@ with the same id replaces it, as for a hook.
   is the vendor's lot until the next boot or reset, as for any NPC money.
 - A persistent object vendor keeps its purse under `_wallet`.
 
-### Trading: `shop_buy` and `shop_sell`
+### Trading: `Shop.buy` and `Shop.sell`
 
-Two event kinds (ADR 0020, `noun_verb`). Both run the quote, apply once, and
-report through `ev:say`.
+A trade is not an event kind of its own (ADR 0020, "What earns a kind",
+and the list in ADR 0027). It is two kinds run together: a `wallet_pay`
+(ADR 0035, `reason = "shop"`) and an `item_give` (ADR 0055, `via =
+"trade"`). Their seals hold the balance, `max_balance`, the carry limit
+and the receiver's consent. The quote's seal holds the no-profit rule.
 
-`shop_buy` data: `who`, `vendor`, `line`, `count`, `price`. Its `apply` is one
-write: `Money.pay` (or `Money.charge`) and then `Stack.place` of the clone (or
-a plain move) into the buyer's inventory.
+`Shop.buy(who, vendor, line, count)` makes the quote, clones the goods
+(or takes a plain item from stock), and runs one `Transfer.batch` (ADR
+0055) of two moves: the goods from the vendor to the buyer, then the
+payment from the buyer to the vendor's float (or to `nil`, the sink, for
+an infinite purse). `Shop.sell(who, vendor, item, count)` splits the count
+off a stack and runs the batch the other way: the item to the vendor, then
+the payment from the float (or from `nil`, the faucet) to the seller. The
+item is then placed in stock.
 
-`shop_sell` data: `who`, `vendor`, `item`, `count`, `price`. Its `apply`
-splits the count off a stack, moves the item to the vendor, places it in
-stock, and pays the seller.
-
-- **Core hooks** (a game cannot remove them):
+- **The previewed amount.** The batch previews both moves before either is
+  written. If the buy's payment comes out above the price the player heard,
+  it is treated as a higher price (see "A stale price"). If a sale would pay
+  more than its quote, it is refused and logged. The check is in `Shop.buy`
+  and `Shop.sell`, not in a hook, so no hook skips it.
+- **Goods first.** The goods move before the money, so a payment refused at
+  commit (a state change between preview and commit) never leaves a buyer
+  charged with nothing. That case is logged and counted as `refused`.
+- **Checks** in `Shop.buy` and `Shop.sell`, before the batch (a game cannot
+  remove them):
   - the two are in the same room and both are living, and the vendor is not
     down and not in a fight (ADR 0040);
   - the count is a whole number above 0, and the stock has that many;
-  - the buyer can pay, the result is under `max_balance`, and the buyer can
-    carry the goods (`Weight.fits`, ADR 0047), checked before any money
-    moves;
+  - the buyer can pay and the result is under `max_balance` (the seal of
+    `wallet_pay` checks it again). Whether the buyer can carry the goods is
+    the `item_give` check (`Weight.fits`, ADR 0047), which runs in the
+    batch's preview, before any money moves;
   - a seller carries the item, does not wear it, and it is not a container
     with things in it ("Empty it first."), so a bag is never sold by mistake;
   - the float (if any) can pay.
-- **Everything else is a hook** (ADR 0020): who may buy (a faction, a level,
-  a guild), who may sell, a tax, a thanks. A `modify` hook may cancel with one
-  sentence. An `after` hook may call `Rep.act`, `Stats.add` or `Quests.check`.
+- **Everything else is a hook** (ADR 0020) on a kind the trade already
+  runs: who may buy or sell (a faction, a level, a guild) is a `modify` hook
+  on `shop_quote` that cancels with one sentence; a tax is a hook on
+  `wallet_pay`; a thanks, `Rep.act`, `Stats.add` or `Quests.check` is an
+  `after` hook on `item_give` that reads `via = "trade"`.
 - **Carrying.** ADR 0047 owns the rule. A buy that does not fit is refused
   with its sentence and never forced. A sale also asks the item's `can_drop`.
 - **A stale price.** A player's last heard price for a line is kept in
@@ -280,8 +300,9 @@ stock, and pays the seller.
 - **Preference.** `confirm_buys` (ADR 0027, `doc/lib/prefs.md`): `off`,
   `big` (the default, the `confirm_over` rule) or `always`. It is a preference,
   not a new command.
-- **The events count in `events{kind}`** (three more kinds, ADR 0020). `shop`
-  is the `reason` of every `wallet_pay`.
+- **The events count in `events{family}`** (ADR 0020): `shop_quote` under
+  `shop`, and the trade's moves under `wallet` and `item`. `shop` is the
+  `reason` of every `wallet_pay`.
 
 ### Commands and what the player hears
 
@@ -378,8 +399,8 @@ counts nothing.
   `vendor`. Item and material files gain an optional `value`. The loot
   power cap of ADR 0039 counts item levels, and does not read `value`.
 - ADR 0027 gains a build-order row, and `shop{event}` is added to its list of
-  metric names. Three event kinds are added to the count of ADR 0020, and the
-  law that checks the list stays below 64.
+  metric names. One event kind, `shop_quote`, is on the closed list of ADR
+  0027. A trade adds no kind.
 - ADR 0035's "Not decided here" is updated: shops and the changer's float
   are now this ADR.
 - **Soft dependencies only.** The shop needs ADR 0020 and ADR 0035. It uses
@@ -391,7 +412,8 @@ counts nothing.
   (no buy-then-sell profit at one vendor, for any factor an economy returns,
   and with 0, 1 and a large price); the band; a quote that is the same in a
   preview and in a trade; a stale price that rose, fell and was never heard;
-  a hook that changes `data.price` in `shop_buy` (restored); stock and lazy
+  a `wallet_pay` hook that raises a buy (asked again) or a sale (refused);
+  goods that land when the payment is refused at commit; stock and lazy
   restock (including a long gap and a vendor reset); the resale cap and a
   merge; a float that runs out and one that refills; a bag that is refused;
   a worn item; a vendor that is down or in a fight; numbers that mean the
@@ -408,13 +430,14 @@ counts nothing.
 
 ## Not decided here
 
-- **Player-run shops.** `shop_buy` and `shop_sell` take any two parties with a
+- **Player-run shops.** `Shop.buy` and `Shop.sell` take any two parties with a
   wallet and an inventory, so a player vendor is not ruled out. Its saving,
   its rent and its offline sales are a later ADR.
 - **Auctions and a market board.** They need a saved order book. They could
   use `shop_quote` for a reserve price.
 - **Repair and appraisal services** (ADR 0022). A vendor that repairs for
-  coin is a game rule that calls `Condition.repair` and `Money.charge`.
+  coin is a game rule: a use of a `repair_<category>` skill through
+  `Skills.use` (ADR 0045), and a `Money.charge`.
 - **Selling salvage and a craft-loop lint** that compares `value` with the
   recipes of ADR 0024 and the yield of ADR 0025. The lint would need `value`
   on materials first.
