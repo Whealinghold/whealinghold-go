@@ -2,8 +2,8 @@
 
 Status: proposed. Nothing is built. Owner: Andy.
 
-Amended by ADR 0032 (four terms and a resolver form) and ADR 0033 (a follow is
-a walk). The amendments are marked "Amendment" below.
+Amended by ADR 0032 (five terms and a resolver form) and ADR 0033 (a follow
+is a walk). The amendments are marked "Amendment" below.
 
 Revised after the design review of ADRs 0015 to 0026.
 
@@ -29,7 +29,8 @@ Facts we checked:
   silently lost today, so this ADR needs a real schema change.
 - `Living:go` resolves the exit and calls `move`. `Object:move` is the one
   write.
-- ADR 0020: a base hook may cancel, and a cancel gives a sentence. ADR 0028
+- ADR 0020: a seal runs after every hook, may cancel with a sentence, and no
+  game file can remove it. Identity fields are fixed. ADR 0028
   defines `Effects.has`. ADR 0027 defines `has_tag`, `texts` and `label()`.
 - The word `needs` has **one** meaning in Lode: a needs text, as defined
   here. A recipe's list of inputs is `inputs` (ADR 0024), and a hook's note of
@@ -50,11 +51,12 @@ A **needs text** is one or more terms joined by `and`. Nothing else: no
 | `status:<id>` | `Status.has(who, id)` is true (ADR 0028) |
 | `tag:<id>` | `has_tag(who, id)` is true (ADR 0027) |
 | `at:<room id>` | `who` is in that room (ADR 0031 id). Owner: quests |
-| `quest:<id>` | the quest is done. `quest:<id>/<step>` is one step. Owner: quests |
+| `quest:<id>[/<step>]` | the quest (or step) is done. Owner: quests |
+| `quest_active:<id>[/<step>]` | the quest (or step) is active. Owner: quests |
 | `did:<command>` | `who` has run that command. Owner: quests |
 | `pref:<name>=<value>` | `who`'s preference has that value. Owner: prefs |
 
-**Amendment (ADR 0032).** The last four rows are owned by the quest daemon
+**Amendment (ADR 0032).** The last five rows are owned by the quest daemon
 and the prefs system, and are defined in ADR 0032, part 1. They are read-only
 like the others. They follow the same rules here: a term whose resolver is
 missing is a load error, and the limits of 200 characters and 6 terms stay.
@@ -119,19 +121,26 @@ An exit is a path, or a table:
 `"exit"` for a walk and another word for anything else (`"teleport"`,
 `"recall"`, `"staff"`). `apply` is `Object:move`.
 
-- A **base core hook**, `living_move.needs`, runs when `via = "exit"`. If the
-  exit has a rule and `Needs.check` fails, it cancels with the refusal. It is
-  core, so a game file cannot remove it (ADR 0020).
+- **The `living_move` seal** (ADR 0020, "Core hooks and seals") checks the
+  exit rule when `via = "exit"`. If the exit has a rule and `Needs.check`
+  fails, it cancels with the refusal. It runs after every hook, so a game
+  file can neither remove it nor defeat it. The builder list names this
+  check `living_move.needs`.
+- **Fixed fields:** `who`, `from`, `to`, `dir`, `via` and `follow` (ADR
+  0020). A hook cannot send a walk to another room, or turn it into a
+  teleport, to slip past the rule.
 - A game adds its own rules as `modify` hooks on `living_move`, for anything a
   needs text cannot say. A `modify` hook may also cancel.
 - **Amendment (ADR 0033): a follow is a walk.** A party member who follows
   the party's guide (the `party_follow` preference) calls
-  `Living:go(dir, { follow = true })`. The second argument is optional, and
-  a typed direction leaves it out. `Living:go` copies `follow` into the
-  event, so the data becomes `{ who, from, to, dir, via, follow }`, with
-  `follow` `nil` for any other move. `via` stays `"exit"`, so this core hook
-  gates a follow like a typed direction. A follower who fails a rule hears
-  the same refusal and stays.
+  `Living:go(dir, { follow = true, done = fn })`. The second argument is
+  optional, and a typed direction leaves it out. `Living:go` copies `follow`
+  into the event, so the data becomes `{ who, from, to, dir, via, follow }`,
+  with `follow` `nil` for any other move, and passes `done` to `Events.run`
+  (ADR 0020, "Results of a follow-up"). A follow starts from an `after` hook,
+  so its move is queued, and `done` tells the party how it ended. `via`
+  stays `"exit"`, so the seal gates a follow like a typed direction. A
+  follower who fails a rule hears the same refusal and stays.
 - **Only exits are gated.** A teleport, `recall` and a staff move are not
   asked, so a rule can never trap a player or lock out staff.
 - **It fails closed.** A rule that cannot be evaluated (a measure a game
@@ -147,10 +156,10 @@ An exit is a path, or a table:
   default is `texts.exit_denied`: "You cannot go north. You need flight." It
   names the direction and at most two missing terms, in the player's words
   (`Text.list`). Measure terms use the band's name. An `effect:` term uses
-  `texts.effect_names[<id>]` from the gear config and falls back to the id
-  with underscores as spaces. A `status:` term uses `texts.status[<id>].name`
-  in the same way. A hidden measure (ADR 0018) is never named: the
-  text says "You cannot go north." and no more.
+  `texts.effects[<id>].name` from the gear config (ADR 0028) and falls back
+  to the id with underscores as spaces. A `status:` term uses
+  `texts.status[<id>].name` in the same way. A hidden measure (ADR 0018) is
+  never named: the text says "You cannot go north." and no more.
 - **The exits line shows a gated exit as gated.** When the viewer would be
   refused now, the exit carries a parenthesis: "Exits: south and north
   (barred)." The word is `texts.exit_gated`. A parenthesis is safe in a
@@ -165,11 +174,11 @@ An exit is a path, or a table:
 ### Tooling and lint
 
 - `Lint.register("needs", fn)` reports: a term that does not parse; an unknown
-  measure, band or node; an `effect:` id that no `texts.effects` line names
+  measure, band or node; an `effect:` id that no `texts.effects` entry names
   (a warning, because Lode holds no list of effects); an unknown tag (a
   warning); a `deny` that is long or has no full stop; a `needs` on an exit
   with no `deny` when the game sets `require_deny = true`.
-- **Amendment (ADR 0032):** the lint knows the four new terms. An `at:` term
+- **Amendment (ADR 0032):** the lint knows the five new terms. An `at:` term
   on an exit is a warning (it says only that the walker is already in a room).
   A `did:` or `pref:` term that names nothing known is an error with a
   did-you-mean hint (the resolvers' `parse`).
@@ -179,7 +188,7 @@ An exit is a path, or a table:
 ## Consequences
 
 - No driver change. The work is `lode/util/needs.lua`, the `exits` change in
-  the prelude, `Living:go` emitting `living_move`, the core hook, the room
+  the prelude, `Living:go` emitting `living_move`, the seal, the room
   line, a lint, a guide in `doc/lib/` and a builder help topic.
 - ADR 0018 drops its gating section and cites this ADR. ADR 0028 names its
   `effect:` term here. It depends only on ADR 0020 for the event, so it may
@@ -193,7 +202,7 @@ An exit is a path, or a table:
   exits line before and after the state changes. Checked with mutation tests
   like `EncounterLaw`, through `scripts/capped` (`AGENTS.md`). The same law
   runs with no kit and with the fantasy kit (ADR 0027).
-- Metrics: none new. The pipeline counts in `events{kind}` (ADR 0020). A
+- Metrics: none new. The pipeline counts in `events{family}` (ADR 0020). A
   refusal is a cancelled `living_move`, counted as `cancelled` in
   `events_outcome` and logged with its kind.
 - Accessibility: one short refusal sentence, the same words everywhere, the

@@ -70,16 +70,14 @@ It lives in memory only. It knows nothing of combat, rows, feet or quests.
   - `party_max` (default 6), with the hook `max_size(party)`. An invite to a
     full party is refused to the inviter. A load-time check (ADR 0032 lint)
     reads the setting. A check during play asks the hook.
-  - `invite_rate` (default 10): invites and requests one player may send in
-    a minute.
-  - `invites_waiting` (default 5): invites that may wait for one player, and
-    requests that may wait for one party.
   - `recruit_roles` (default 6): role words in one `party recruit`.
   - `search_lines` (default 10): lines in one `party search`.
   - `party_grace` (default 120): seconds a dropped member's place is held
     (below).
   Each must be a whole number of 1 or more, or the file fails to load with a
-  message.
+  message. Invites and requests to join have no limits of their own here:
+  they are requests of `Requests` (ADR 0055), whose limits and rate are in
+  one place, `game/config/requests.lua`.
 - **Not saved.** A party is never written to the store. A reboot ends every
   party. A code `update` does not, because the registry is a field of a
   daemon. No key, no `chardoc` document. A quest's own saved state is not
@@ -104,20 +102,23 @@ It lives in memory only. It knows nothing of combat, rows, feet or quests.
 ### 2. Invites
 
 - `party invite <name>`. The target must be a player who is online. The
-  invite is a message to them: "Ann invites you to a party. Type party
-  accept." One sentence, escaped, no timer.
+  invite is a request of kind `party_invite` through `Requests` (ADR 0055),
+  and a message to them: "Ann invites you to a party. Type party accept."
+  One sentence, escaped, no timer.
 - An invite **has no timeout.** It ends when the target accepts or declines,
   joins another party, or when the inviter leaves the party they invited for
-  or leaves the world. At most `invites_waiting` invites wait for one
-  player, and one inviter may have one for one target. Pending invites live
-  in memory.
+  or leaves the world. The party daemon ends it with `Requests.cancel`.
+  `Requests` holds it in memory, one for each inviter and target, within its
+  limits.
 - `party accept [name]` and `party decline [name]`. Without a name they act on
   the only pending invite, or list the names if there are several.
 - **A player may refuse invites.** The preference `party_invites` (`on` by
-  default, `off`) is in `lode/util/prefs.lua`. With it off the inviter hears
-  "<name> is not taking party invites." and nothing is queued.
-- **A rate limit**: at most `invite_rate` invites a minute from one player,
-  counted in memory, so a player cannot flood another. A player who is
+  default, `off`) is in `lode/util/prefs.lua`. It is the opt-out of the
+  kinds `party_invite` and `party_request`. With it off, or when the target
+  ignores the inviter (ADR 0053), the inviter hears the same sentence,
+  "<name> is not taking party invites.", and nothing is queued.
+- **A rate limit**: the rate of `Requests` counts every invite and request
+  from one player, so a player cannot flood another. A player who is
   refused says nothing more than the sentence above.
 - Accepting joins the party if it is not full and the invite is still valid.
   If the party is full or gone, the player is told in one sentence.
@@ -153,20 +154,30 @@ It lives in memory only. It knows nothing of combat, rows, feet or quests.
     encounter owns, so a follow never takes a fighter out of one;
   - the hook `can_follow(party, who, dir)` agrees (default `true`).
 - **A follow is a walk.** The member calls the same `Living:go` that a typed
-  direction calls, as `Living:go(dir, { follow = true })`. This is a new
-  optional argument (ADR 0029 amendment). `Living:go` puts `follow = true` in
-  the `living_move` data, so every gate and hook of ADR 0029 and ADR 0020
+  direction calls, as `Living:go(dir, { follow = true, done = fn })`. This
+  is a new optional argument (ADR 0029 amendment). `Living:go` puts
+  `follow = true` in the `living_move` data and passes `done` to
+  `Events.run`, so every gate, hook and seal of ADR 0029 and ADR 0020
   runs. A member who fails a gate hears the usual refusal ("You cannot go
   up. You need flight.") and stays. It is never a teleport (`via` stays
   `"exit"`).
-- **The guide hears who stayed.** When one or more members fail to follow,
-  the guide hears one sentence after their own room: "Bo and Cy could not
-  follow." (`Text.list`, join order). A screen-reader leader cannot see who
-  is still behind, so this is not left to a look. A member who was not
-  meant to follow (option off, in another room) is not named.
-- Followers move in join order, after the guide's move has finished. A
-  follow never starts another follow, so there is no chain and no loop. The
-  cost is at most `party_max` moves.
+- **How a follow starts.** An `after` hook on `living_move` sees the
+  guide's walk. It calls `Living:go(dir, { follow = true, done = fn })` for
+  each member who is meant to follow, in join order. An `Events.run` made
+  in an `after` hook is queued (ADR 0020), so each follow is a follow-up
+  that runs after the guide's move has finished, in that order. The hook
+  skips a move that has `follow = true`, so a follow never starts another
+  follow: there is no chain and no loop. The cost is at most `party_max`
+  moves.
+- **The guide hears who stayed.** Each `done` notes whether its move landed
+  (not `cancelled`, `failed` or `dropped`). `done` is called exactly once
+  for each follow, before the guide's own `Events.run` returns (ADR 0020,
+  "Results of a follow-up"). When the last answer arrives, and one or more
+  members did not move, the guide hears one sentence after their own room:
+  "Bo and Cy could not follow." (`Text.list`, join order). A screen-reader
+  leader cannot see who is still behind, so this is not left to a look. A
+  member who was not meant to follow (option off, in another room) is not
+  named.
 - **Only a walk is followed.** A teleport, `recall` or a staff move of the
   guide is not. A member who was away when the guide left is not pulled along.
 - **Speaking.** One sentence to the follower: "You follow Ann north." The room
@@ -227,15 +238,17 @@ It lives in memory only. It knows nothing of combat, rows, feet or quests.
   is not listed.
 - **Asking to join.** `party request <leader>` sends the leader one sentence:
   "Bo asks to join your party. Type party invite Bo." The leader then
-  invites as in part 2. `party withdraw` cancels. A request has no timeout,
+  invites as in part 2. `party withdraw` cancels. A request is a request of
+  kind `party_request` through `Requests` (ADR 0055). It has no timeout,
   and ends when it is answered, withdrawn, or the asker joins a party.
   - Only a player in **no party** may ask. A member is told to leave first.
-  - A request honours `party_invites` as an invite does. A leader who has it
-    off gets no request, and the asker hears "<name> is not taking party
-    invites." So naming a leader directly cannot get round the opt-out that
-    hides them from search.
-  - At most `invites_waiting` wait for one party, one for each asker, and
-    the rate limit of part 2 counts them.
+  - A request honours `party_invites` and the ignore list as an invite
+    does. A leader who has it off, or who ignores the asker, gets no
+    request, and the asker hears "<name> is not taking party invites." So
+    naming a leader directly cannot get round the opt-out that hides them
+    from search.
+  - `Requests` limits them: one for each asker and leader, and the same
+    limits and rate as every other request.
 
 ### 7. The object and its calls
 
@@ -267,12 +280,15 @@ field `party` on the player object (never saved).
   `on_party_end(party)`. `reason` is `"left"`, `"kicked"`, `"quit"` (typed
   `quit`, or a held place whose grace ended), `"deleted"` or `"ended"` (the
   party ended under them).
-- **Events** (ADR 0020, when it exists): `party_join`, `party_leave`,
-  `party_lead` and `party_end`, one for each event hook, with
-  `data = { party, who, reason }` (`who` is `nil` for `party_end`). A follow
-  is a `living_move` with `data.follow = true`, not a party event. The write
-  is the `apply`. Until then the hooks above are the only seam (as ADR 0031
-  does for the map).
+- **Notices, not event kinds** (ADR 0020, "What earns a kind"): after each
+  event hook the party sends `party_join`, `party_leave`, `party_lead` or
+  `party_end` with `Events.notify`, with `data = { party, who, reason }`
+  (`who` is `nil` for `party_end`). No outside rule changes a join: a game
+  refuses one with the policy hooks above. The party's own write keeps the
+  size cap and the one-party rule, so no override can skip them. A follow
+  is a `living_move` with `data.follow = true`, not a party notice. Until
+  ADR 0020 is built the hooks above are the only seam (as ADR 0031 does
+  for the map).
 - **Position is not a party matter.** A party stores no row, formation or
   place. A member's default combat position is a personal preference (see
   "Consequences"), and rows and feet belong to the encounter.
@@ -308,7 +324,7 @@ player or party is a label (ADR 0027, metrics budget).
   `lib/lode/help/builder/party.md` for the hooks. Both are indexed. The
   builder topic ends with "See `doc/lib/party.md`".
 - **Repo doc:** `doc/lib/party.md` holds the contract: the rules of part 1,
-  the settings, the grace, the calls, the hooks, the events, following, the
+  the settings, the grace, the calls, the hooks, the notices, following, the
   emergency leader, recruiting and search, the roles config, the sentences
   and the metric. It is indexed in `doc/documentation_index.md` and
   `doc/README.md`.
@@ -327,11 +343,12 @@ player or party is a label (ADR 0027, metrics budget).
    builds kits.
    The grace needs one call in `Master:disconnect` and one in
    `Master:enter`, and a check on the heartbeat.
-   **Following** needs one call in `Living:go`, after a walk, to tell the
-   party (with ADR 0020, an `after` hook on `living_move`), and the optional
-   `opts` argument of `Living:go`. It is built after ADR 0029 changes
-   `Living:go`.
-3. **ADR 0020 events,** when they exist.
+   **Following** needs an `after` hook on `living_move` (ADR 0020), and the
+   optional `opts` argument of `Living:go`, with `follow` and `done`, that
+   passes `done` to `Events.run`. It is built after ADR 0020 and ADR 0029
+   change `Living:go`. Invites and requests need `Requests` (ADR 0055),
+   which needs nothing else.
+3. **ADR 0020 notices,** when they exist.
 4. **Consumers:** ADR 0032 (`Quests.party_of`) and the encounter (groups
    built from members who join).
 
@@ -348,7 +365,7 @@ player or party is a label (ADR 0027, metrics budget).
   they join later or the party's lead changes. R46 and R103 place members
   by their preference. The edge cases, S39 and S92 change to match.
 - **ADR 0029 is amended:** a follow is a walk, `Living:go` takes an optional
-  `opts` with `follow`, and `living_move` data gains `follow`.
+  `opts` with `follow` and `done`, and `living_move` data gains `follow`.
 - **ADR 0032** keeps its seam. `Quests.party_of` defaults to `Party.of`, and
   the warning "no party support" goes away once this is built.
 - **Laws** (lexlegis, run through `scripts/capped`). The model has players,
@@ -370,15 +387,18 @@ player or party is a label (ADR 0027, metrics budget).
   - a reboot leaves no party, and nothing is written to the store;
   - **following:** a member moves only if every condition of part 4 holds and
     only through a walk that passes the gates, never twice for one guide
-    move, and never as the result of another follow. The guide is told the
-    names of exactly the members who were meant to follow and did not;
+    move, and never as the result of another follow. The guide is told, in
+    one sentence after the last follow's `done`, the names of exactly the
+    members who were meant to follow and did not;
   - the guide is the leader unless down, then the emergency leader unless
     down, then nobody, and nobody follows when there is no guide;
   - the emergency leader is a member and never the leader, is cleared in the
     three cases of part 5, and gives no power to kick;
   - a party appears in a search only while recruiting, never when full, in a
     fixed order, with only known role words, and never with a room name;
-  - a request and an invite never make a player join by themselves;
+  - a request and an invite never make a player join by themselves, and
+    one from a player the receiver ignores gets the same sentence as
+    `party_invites` off;
   - with no kit there is no role word in Lode code, and the laws pass with
     both the `fantasy` kit and the fixture kit;
   - the roster text has the same order for the same state and never names a
@@ -400,8 +420,8 @@ player or party is a label (ADR 0027, metrics budget).
 - **Party chat** (`party say`) is decided in ADR 0053.
 - **Persisting a party** over a reboot, or across a logout. Parties are
   in-memory by decision.
-- **Invite from the same room only,** and a block list. The preference and
-  the rate limit cover the first version.
+- **Invite from the same room only.** The preference, the ignore list and
+  the rate of `Requests` (ADR 0055) cover the first version.
 - **Sharing experience, loot or a known map set** (ADR 0031) between
   members. Each is a rule of play or a separate ADR.
 - **Raids and guilds,** a party of parties.

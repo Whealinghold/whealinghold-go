@@ -81,8 +81,9 @@ Facts we checked:
 
 A door or a container is `open`, `closed` or `locked`, and may also be
 `broken`. `std` owns these and the events. `broken` means it was forced. It
-cannot be closed again, or locked, until a repair hook clears it. A game that
-wants a repair command writes one. `std` does not decide how.
+cannot be closed again, or locked, until a repair clears it (a
+`lockable_use` with `action = "repair"`). A game that wants a repair
+command writes one. `std` does not decide how.
 
 **Quantities are not in `std`.** Damage done by a bash, a jam, a trap's
 charge: the kit and the game keep these in an opaque `game` table on the
@@ -108,23 +109,31 @@ on a door (by its id words, or by a direction: `open north`) or on a
 container. `lock` and `unlock` use a key from the list above. They are
 neutral words, renamed through `texts` (ADR 0027).
 
-Five event kinds (ADR 0020): `lockable_open`, `lockable_close`,
-`lockable_lock`, `lockable_unlock`, `lockable_force`. Data:
-`{ who, thing, method, dir, key, tool, skill, chance }`. `thing` is the door
-or the container. `method` is the word of the way through, `"key"`,
-`"pick"`, `"bash"`, `"magic"`, `"remote"` or any a game registers. `apply`
-writes the state once.
+One event kind (ADR 0020), `lockable_use`. It is a kind because a rule
+from outside the lock (rain, a class, a festival) may change a pick or
+bash chance (ADR 0020, "What earns a kind"). Data:
+`{ who, thing, action, method, dir, key, tool, skill, chance }`. `thing`
+is the door or the container. `action` is the state change: `"open"`,
+`"close"`, `"lock"`, `"unlock"`, `"force"` or `"repair"`. `method` is the
+word of the way through, `"key"`, `"pick"`, `"bash"`, `"magic"`,
+`"remote"` or any a game registers. `apply` writes the state once. `who`,
+`thing`, `action`, `dir` and `key` are fixed fields (ADR 0020), so a hook
+cannot point the event at another door or key, or turn an unlock into an
+open.
 
-- **Core hooks,** which a game cannot remove: `lockable_open.state` cancels
-  when the thing is locked ("The gate is locked.") or broken-shut;
-  `lockable_lock.state` cancels when it is open or broken.
-- **Everything else is a hook** a game can add, replace or remove by name. A
-  `chance` field is set by the method and a `modify` hook changes it (rain,
-  a class, a festival). The rule of ADR 0020 holds: a change a hook made is
+- **Seals** (ADR 0020), keyed by `action`, which no game file can remove
+  or defeat: `open` cancels when the thing is locked ("The gate is
+  locked.") or broken-shut; `lock` cancels when it is open or broken.
+- **Everything else is a hook** a game can add, replace or remove by name.
+  A hook that cares about one action checks `ev.data.action`. A `chance`
+  field is set by the method and a `modify` hook changes it (rain, a
+  class, a festival). The rule of ADR 0020 holds: a change a hook made is
   never silent.
-- **Moving through a door.** A base core hook `living_move.door` (next to
-  ADR 0029's `living_move.needs`) runs when `via = "exit"`. It cancels with a
-  refusal if the exit has a door that is not open. Teleport, recall and staff
+- **Moving through a door.** The `living_move` seal (ADR 0029) also checks
+  the door when `via = "exit"`, after the exit rule. It cancels with a
+  refusal if the exit has a door that is not open. The builder list names
+  this check `living_move.door`. `to` and `dir` are fixed (ADR 0029), so a
+  hook cannot redirect a walk past a shut door. Teleport, recall and staff
   moves pass, as in ADR 0029.
 
 ### Ways through
@@ -137,10 +146,13 @@ A **method** is a named way to change a lock's state.
 | `pick` | fantasy kit | A timed action (ADR 0016). Needs a tool tag. May jam or trip a status (ADR 0028) on a bad fail. |
 | `bash` | fantasy kit | Forces a door open or a lid off. Adds damage to the thing. At its limit the thing is `broken`. Noisy. |
 | `magic` | the game | A spell calls `Lockable.try(who, thing, "magic", data)`. |
-| `remote` | the game | A lever, plate or NPC calls `Lockable.set(id, "open", { via = "remote" })`. |
+| `remote` | the game | A lever, plate or NPC calls `Lockable.try(lever, door, "remote", data)`. |
 
 `std` ships only `key`, because the rest have numbers and genre words. The
 kit ships `pick` and `bash` as samples that work out of the box.
+`Lockable.try(who, thing, method, data)` is the one way in. It emits the
+event of the change, so a lever runs the same hooks and seals as a key.
+Nothing writes a lock's state outside the pipeline.
 
 **A method is a file.** `lockmethods/<name>.lua` in `lode/kits/<kit>/` and
 `game/`. It is one `lock_method { }` call:
@@ -164,11 +176,13 @@ kit ships `pick` and `bash` as samples that work out of the box.
   difficulty **bands** (`trivial`, `easy`, `fair`, `hard`, `master`, each with
   a `from`), the ticks for a pick, the damage a bash does, and a base chance.
   A lock says `pick = "hard"` (a band) or `pick = 55` (a number). `false` says
-  "this way is impossible here". A method not listed is impossible.
+  "this way is impossible here". A method not listed is impossible, except
+  `key`: the lock's own `key` field says whether a key works (see "Keys"),
+  so the example above needs no `key` entry in `methods`.
 - **Skill is not ours.** `chance` starts from the kit's base chance. A method
   may name a `skill` id. Then the event's `data.skill` is
-  `who:skill_level(id)` if the game defines that method, and `nil` if not
-  (the one skill seam, ADR 0027). A game adds a `modify` hook that turns
+  `who:skill_level(id)`, the skill seam of ADR 0045, which answers 0 when
+  the game does not define it. A game adds a `modify` hook that turns
   `data.skill` into a change of `chance`. Lode ships no formula.
 
 ### Walking into a door (auto-open)
@@ -194,9 +208,12 @@ With the preference off, or without the key, the refusal is one sentence:
   - `"boot"`: the door returns to its file's `state` at every start.
   - `{ after = <seconds> }`: it returns to its file's `state` (and is no longer
     `broken`) that long after it last changed. The check is **lazy**, as in ADR
-    0017: it runs when something reads the door, with no timer, so nothing
-    changes while a listener is in the middle of a sentence, and no text is
-    sent when it happens.
+    0017: a read works out the state from the time and the file, with no
+    timer, so nothing changes while a listener is in the middle of a
+    sentence. A read never writes (ADR 0027, "Read does not write"), so a
+    seal or a preview may read a door. The saved key is rewritten at the
+    door's next change. No sentence is sent when the time passes: the next
+    `look`, exits line or refusal says the state in its usual words.
 - A container takes the same `reset` field and the same three values.
 
 ### Speaking
@@ -232,22 +249,22 @@ With the preference off, or without the key, the refusal is one sentence:
 
 - No driver change. The work is `lode/daemons/doors.lua`, `lode/std/lockable`
   (a trait, ADR 0007 style), the `door` field in the prelude, `Living:go`
-  (the auto-open and the `living_move.door` core hook), the five kinds, four
-  commands, the `door_auto` preference, a lint, the kit's `pick` and `bash`,
-  a guide in `doc/lib/`, and a builder help topic.
+  (the auto-open and the door check of the `living_move` seal), the one
+  kind `lockable_use`, four commands, the `door_auto` preference, a lint,
+  the kit's `pick` and `bash`, a guide in `doc/lib/`, and a builder help topic.
 - Amendments: ADR 0029 (the `door` field, and the "Not decided" line on doors
   and containers) and ADR 0031 (the deferred line on doors and locks).
 - Needs a lexlegis law with a model of rooms, doors and livings over: all
-  four state changes; a key that fits, a master key and a key that does not;
+  six actions; a key that fits, a master key and a key that does not;
   `key_use = "once"`; a method removed by `false`; a locked door and a walk
   (refused), a teleport (passes), a follower (no auto-open); auto-open with the
   preference on and off; `pick` with and without a tool, a jam, and an
-  interrupt; `bash` to `broken` and a repair hook; both faces of one door
+  interrupt; `bash` to `broken` and a repair; both faces of one door
   showing one state; a container with a `reset`; each of the three `reset`
   forms read after a long gap; a cancelled event says why; and the exits line
   before and after. It runs with no kit and with the fantasy kit. It is
   checked with mutation tests through `scripts/capped` (`AGENTS.md`).
-- Metrics: none new. Events count in `events{kind}` (ADR 0020).
+- Metrics: none new. Events count in `events{family}` (ADR 0020).
 - Accessibility: the state told before the walk, one sentence for each event,
   no countdown, no colour, no sound-only clue, and the fewest commands for the
   common case (auto-open). A reader can hear that a door is locked from the
@@ -261,8 +278,8 @@ With the preference off, or without the key, the refusal is one sentence:
   `door` and `conceal`.
 - **NPCs.** Whether a walking NPC auto-opens a door, and whether it needs the
   key in its inventory.
-- **`Map.route` and the helper** (ADR 0032): whether a locked door counts as
-  a block when the character has no key.
+- **`Map.route` and the helper.** Decided in ADR 0031: with `passable`, a
+  door counts as a block unless the walk would get through it.
 - **Doors on the map** (ADR 0031) and in `Room.Info` over GMCP: the state is
   not sent yet. The text carries it.
 - **Traps** on a lock, beyond a status that a `fail` function applies.

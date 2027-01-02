@@ -55,6 +55,7 @@ Facts we checked:
     return {
       default = "bank",
       keep_days = 60,                         -- the ledger; never below 60
+      ledger_cap = 2000,                      -- entries in the wallet document
       transfer_rate = 10,                     -- transfers a minute, each sender
       fee_currency = nil,                     -- default currency of ADR 0035
       fees = {                                -- the default for every bank
@@ -94,7 +95,8 @@ actions are `deposit`, `withdraw`, `transfer`, `exchange`, `balance` and
 
 - **Shape.** A fee is a number (a percent), or a table
   `{ percent = 1, flat = 5 }`. Either part may be left out. `flat` is a number
-  in the smallest unit of the default currency, or a table by currency id,
+  in the smallest unit of the currency of the action, or a table by currency
+  id,
   `{ coin = 5, scrip = 1 }`. A currency that is not listed has a flat fee of 0.
 - **Amount.** `fee = flat + ceil(amount * percent / 100)`, in the currency of
   the action. The percent part rounds up in the bank's favour, and is at
@@ -137,9 +139,10 @@ deposit or the first transfer in. There is no opening step and no cost.
 
 - **Amendment to ADR 0035, persistence.** The saved wallet document gains the
   accounts: `wallet/<name>` is
-  `{ v = 1, b = { coin = 12345 }, k = { bank = { coin = 900 } }, n = 17,
-  nl = 15 }`. `b` is the wallet, `k` the accounts, `n` the count of ledger
-  entries written (see "The ledger") and `nl` the count at the last logout.
+  `{ version = 1, b = { coin = 12345 }, k = { bank = { coin = 900 } },
+  n = 17, nl = 15, l = { ... } }`. `b` is the wallet, `k` the accounts, `n`
+  the count of bank actions written to the ledger, `nl` that count at the
+  last logout, and `l` the ledger itself (see "The ledger", phase 1).
   They are **one key on purpose.** A deposit, a withdrawal and a transfer to
   your own account at another bank move money from one number to another
   inside one document, so one save is the whole change, and a crash can
@@ -265,28 +268,41 @@ no sequence of calls and failed saves produces more money than it began with.
 
 ### Events
 
-Four kinds (ADR 0020). `apply` writes once.
+One kind (ADR 0020), `bank_action`. It is a kind because fees and limits
+come from outside rules (a tax, a closed bank) and the seal keeps the
+balance. `data.action` says which action it is. `apply` writes once.
 
-| Kind | Data |
+| `action` | Data |
 |------|------|
-| `bank_deposit` | `who, bank, point, currency, amount, fee` |
-| `bank_withdraw` | `who, bank, point, currency, amount, fee` |
-| `bank_transfer` | `who, to, to_bank, bank, point, currency, amount, fee` |
-| `bank_adjust` | `who, bank, currency, delta, reason` |
+| `deposit` | `who, bank, point, currency, amount, fee` |
+| `withdraw` | `who, bank, point, currency, amount, fee` |
+| `transfer` | `who, to, to_bank, bank, point, currency, amount, fee` |
+| `adjust` | `who, bank, currency, delta, reason` |
 
 `who` and `to` are character names. `to` is nil for a transfer to the
-player's own account, and then `to_bank` names the other bank.
+player's own account, and then `to_bank` names the other bank. A hook
+that cares about one action checks `ev.data.action`.
 
-- **Core hooks,** not removable: the source has `amount + fee`; the bank takes
-  the currency; the amount is whole and above 0; the result is under
-  `max_balance`; the point's `services` and `max`; the point's `needs`. A
-  failure cancels with one sentence that says what is wrong.
-- **`bank_adjust`** is the one way a hook or a staff command changes an
+- **Fixed fields** (ADR 0020): `action`, `who`, `to`, `to_bank`, `bank`,
+  `point` and `currency`, for every action that has them. A hook may
+  change an amount or a fee, never the action, whose account, which bank
+  or which point.
+- **The seal** is keyed by `action`. It checks the final data, after every
+  hook. For `deposit`, `withdraw` and `transfer`: the
+  source has `amount + fee`, with the fee as hooks left it; the fee is whole
+  and not below 0; the bank takes the currency; the amount is whole and
+  above 0; the result is under `max_balance`; the point's `services` and
+  `max`; the point's `needs`. A failure cancels with one sentence that says
+  what is wrong. So a hook that raises a fee can never overdraw an account.
+  The daemon may ask the same questions early, in `base`, for a quicker
+  refusal, but the guarantee is the seal's. For `adjust`: the `delta` is
+  whole, and the result is not below 0 and under `max_balance`.
+- **`adjust`** is the one way a hook or a staff command changes an
   account for any other reason: a refund, a fine, a death rule, a fix. It takes
   a `reason` word and a signed `delta`. It works on an away character.
 - **Everything else is a hook:** a limit each day, a closed bank, a level
-  rule, a tax. A hook may change `fee` (never below 0) and may cancel with a
-  sentence.
+  rule, a tax. A hook may change `fee` and may cancel with a sentence. The
+  seal then checks the fee and the balance again.
 - **API:** `Bank.balance(who, bank, currency)`, `Bank.deposit`,
   `Bank.withdraw`, `Bank.transfer`, `Bank.adjust`, `Bank.points(who)`. Author
   code uses the same calls. **Nothing else changes an account,** and each
@@ -301,7 +317,8 @@ owner asked for.
 - **What is logged:** deposit, withdraw, transfer out, transfer in, the move
   to or from the player's own account at another bank, the fee of each, an
   `exchange` at a point, a `fee` for `balance` or `statement`, an `adjust`
-  (with its `reason`), a `refund`, and a `recovered` entry (below). A refused
+  (with its `reason`), a `refund`, and a `recovered` entry (phase 2). A
+  refused
   action changes nothing and writes no entry. Staff reads are logged
   separately (see "Staff").
 - **An entry is plain data:**
@@ -318,35 +335,65 @@ owner asked for.
   the point. A `fw = 1` says the fee was paid from the carried wallet (a
   deposit). An entry holds no free text from a player, only ids and one
   validated name.
-- **Where it lives.** One key for each character for each real day:
+- **The running balance is stored, not worked out.** `bal` is written with
+  the entry, for that account (bank and currency). So the statement can be
+  read from any window without the entries before it, and a dropped entry
+  never breaks a balance.
+- **Retention is `keep_days`, 60 by default, and never below 60.** The lint
+  and the loader refuse a lower value. A game may raise it. No entry older
+  than the limit is ever read by a command.
+
+**Phase 1: a capped list in the wallet document.** This is what is built
+first.
+
+- **Where it lives.** The entries are a list, `l`, in the wallet document
+  (ADR 0035), oldest first. The balance and its entry are in **one key**,
+  so one save writes both. An action can never be missing from the ledger,
+  and an entry never lacks its money. No day key, no sweep and no reconcile
+  are needed.
+- **The cap.** The list holds at most `ledger_cap` entries (default 2000,
+  about 200 KB, well under the 1 MiB value limit). Each save first drops
+  the entries older than `keep_days`. A character who makes fewer than
+  about 33 bank actions a day keeps every entry for 60 days, which is most
+  players. An away character's list is cut at its next edit or login, so an
+  old entry may stay in the store, unread, until then.
+- **At the cap.** When the list is full and no entry is older than
+  `keep_days`, the oldest entry **merges** into the next entry of the same
+  account: `a` and `f` add up, a count `m` adds up (1 when absent), the
+  later `bal` and `t` stay, and `k` becomes `merged` when the kinds differ.
+  No change is lost, the running balance stays right, and only the detail
+  of the oldest entries is joined. The daemon logs once for the character.
+- `n` in the wallet document is the number of actions written, so it is the
+  last `s`, and `m` says how many actions a merged entry holds.
+
+**Phase 2: day keys.** Built only when a measure shows characters whose
+list would pass the cap, and used only for them.
+
+- **Where it lives.** One key for each such character for each real day:
   `bankled/<name>/<yyyymmdd>` (UTC), a list of entries, saved through the
   `chardoc` rules of ADR 0027. The lib computes the keys it needs from the
-  dates, so no scan is needed. A day document has at most 2000 entries. Past
-  that, a new entry of the same kind, bank and currency **merges** into the
-  last one (`a`, `f` and a count `m` add up, `bal` is the newest), so the
-  running balance is still right and the document stays under the value limit.
-- **Retention is `keep_days`, 60 by default, and never below 60.** The lint
-  and the loader refuse a lower value. A game may raise it. A day document is
-  deleted when its date is more than `keep_days` days old (ADR 0030). So an
-  entry lives at least 60 full days and at most 61.
-  - A daily sweep in the bank daemon deletes the one expired day for each
-    character, in slices of 20 characters for each `call_out` (a `call_out`
-    never repeats, so each slice arms the next). It remembers the last day it
-    finished in `state/banks`, so a server that was down for a week deletes the
-    missed days when it starts. A character who logs in is purged at once.
-  - No entry older than the limit is ever read by a command.
-- **The running balance is stored, not worked out.** `bal` is written with the
-  entry. So the statement can be read from any window of days without the
-  days before it, and a deleted day never breaks a balance.
-- **A ledger and a balance are two keys,** so rule 5 applies. The balance (the
-  wallet document) is saved **first** and the ledger **second**, so a crash
-  can leave an action missing from the ledger and never an entry without its
-  money. The wallet document keeps `n`, the number of entries the ledger
-  should hold. When a ledger is read and holds fewer, or its last `bal` does
-  not equal the account, the daemon adds one entry of kind `recovered` for
-  the difference, with a `reason`, and logs an error once. The statement shows
-  it. **A gap is never hidden.** An away character's entry is written the same
-  way, through `Chardoc.edit`.
+  dates, so no scan is needed. A day document has at most 2000 entries.
+  Past that, a new entry of the same kind, bank and currency merges into
+  the last one, as in phase 1 (`a`, `f` and `m` add up, `bal` is the
+  newest).
+- **Deletion.** A day document is deleted when its date is more than
+  `keep_days` days old (ADR 0030). So an entry lives at least 60 full days
+  and at most 61. A daily sweep in the bank daemon deletes the one expired
+  day for each such character, in slices of 20 characters for each
+  `call_out` (a `call_out` never repeats, so each slice arms the next). It
+  remembers the last day it finished in `state/banks`, so a server that was
+  down for a week deletes the missed days when it starts. A character who
+  logs in is purged at once.
+- **A ledger and a balance are then two keys,** so rule 5 applies. The
+  balance (the wallet document) is saved **first** and the ledger
+  **second**, so a crash can leave an action missing from the ledger and
+  never an entry without its money. When a ledger is read, the daemon
+  compares `n` with the **sum of `m`** over its entries (not the count of
+  entries, because a merged entry holds several actions). When the sum is
+  lower, or the last `bal` does not equal the account, it adds one entry of
+  kind `recovered` for the difference, with a `reason`, and logs an error
+  once. The statement shows it. **A gap is never hidden.** An away
+  character's entry is written the same way, through `Chardoc.edit`.
 - **A server log line** is also written for each action with `log`: the
   bank, the kind and the currency. It holds no name and no amount, because
   logs are shipped to outside services.
@@ -374,8 +421,8 @@ account.
   its spoken twin in `{reader}` (`doc/lib/conventions.md`). Wide tables wrap to
   the client's width through `Text.wrap_for`.
 - Amounts and balances are words (`Money.format`). A `recovered` entry says
-  "The bank could not record a change of 5 gold." A merged entry says "12 more
-  deposits, 6 gold in all."
+  "The bank could not record a change of 5 gold." A merged entry says "13
+  deposits, 6 gold in all.", or "13 actions" when the kinds differ.
 - **GMCP:** `Lode.Bank.Statement` with the rows as data, and the text above as
   the plain-text fallback (`doc/contracts/gmcp.md`). Not sent unless asked.
 
@@ -418,6 +465,7 @@ correction is an `adjust`, which is itself an entry.
   happened to them, and the fee is waived if they cannot pay);
 - a `max` that is not a whole number above 0;
 - a `keep_days` below 60, or one that is not a whole number (an error);
+- a `ledger_cap` that is not a whole number from 100 to 5000 (an error);
 - a `transfer_rate` that is not a whole number above 0;
 - a default bank that a layer removed;
 - a bank that no room or object uses (a warning);
@@ -430,22 +478,24 @@ services.
 ## Consequences
 
 - No driver change. The work is `lode/daemons/banks.lua` (registry, events,
-  fees, sweep), `lode/util/ledger.lua` (entries, day keys, merge, reconcile,
-  statement), `lode/std/bank_point` (a trait), the `bank`, `services`, `fee`,
-  `max` and `reach` fields in the schema, six commands and `/ledger`, the
-  change to the wallet document, the `bankled/` family, the permission
+  fees; the sweep in phase 2), `lode/util/ledger.lua` (entries, the cap,
+  merge and statement; day keys and reconcile in phase 2),
+  `lode/std/bank_point` (a trait), the `bank`, `services`, `fee`, `max` and
+  `reach` fields in the schema, six commands and `/ledger`, the change to
+  the wallet document, the `bankled/` family (phase 2), the permission
   `bank.audit`, the name check in the accounts daemon, the lint, a guide in
-  `doc/lib/`, and a builder help topic that shows a room, an ATM and a banker
-  NPC.
+  `doc/lib/`, and a builder help topic that shows a room, an ATM and a
+  banker NPC.
 - **Amendments to ADR 0027 (`chardoc`):**
-  - a family may hold several keys for one character
-    (`<prefix><name>/<part>`), and `Characters.forget` deletes every key of the
-    family it can compute, for the window `keep_days`;
+  - phase 2 only: a family may hold several keys for one character
+    (`<prefix><name>/<part>`), and `Characters.forget` deletes every key of
+    the family it can compute, for the window `keep_days`;
   - `Chardoc.edit(name, fn, done)` changes a character's document whether the
     character is online or not, one edit at a time for each name, with a login
     waiting behind the queue;
-  - the prefix `bankled/` is added to `PROTECTED`.
-- **Amendment to ADR 0035:** the saved document has `k`, `n` and `nl`, the bank
+  - phase 2 only: the prefix `bankled/` is added to `PROTECTED`.
+- **Amendment to ADR 0035:** the saved document has `k`, `n`, `nl` and `l`,
+  the bank
   item in "Not decided" is this ADR, and the bank's fee is a sink of reason
   `bank_fee`.
 - Needs a lexlegis law with a model of characters, banks, points and a clock
@@ -461,22 +511,25 @@ services.
   edit;** a full queue; a refused credit that refunds; a failed save between
   the halves of a transfer (money lost or kept, never copied); a fee on
   `balance` that is refused and a fee on `statement` that is waived; **every
-  balance change has exactly one ledger entry, and the sum of the entries'
-  `a` equals the balance;** each `bal` equals the one before plus `a`; a crash
-  between the wallet and the ledger gives one `recovered` entry; a day with
-  more than 2000 entries merges and keeps `bal`; **nothing older than
-  `keep_days` is readable or kept, and nothing newer is deleted,** through a
-  clock that jumps days and a server that was down; a statement of a window
+  balance change is in exactly one ledger entry, and the sum of the entries'
+  `a` equals the balance;** each `bal` equals the one before plus `a`; the
+  sum of `m` equals `n`; a full list merges its oldest entries and keeps
+  every `bal`; **nothing older than `keep_days` is readable, and nothing
+  newer is dropped,** through a clock that jumps days; in phase 2, a crash
+  between the wallet and the ledger gives one `recovered` entry, a day with
+  more than 2000 entries merges and keeps `bal`, and the sweep catches up
+  after a server that was down; a statement of a window
   that starts in the middle; staff read of an away character; and a model where
   theft never reaches an account. It runs with no kit, with the fantasy kit
   and with the cyber test kit, and is checked with mutation tests through
   `scripts/capped` (`AGENTS.md`).
-- Metrics: none new. Events count in `events{kind}` (ADR 0020).
+- Metrics: none new. Events count in `events{family}` (ADR 0020).
 - Accessibility: money and balance are spoken, one sentence for each action,
   the fee named before and after, a statement that reads in a fixed order with
   no table needed, no symbol, no colour and no timer.
-- Storage: about 100 bytes for each entry, 60 day documents for each active
-  character at most, and one deleted key for each character each day.
+- Storage: about 100 bytes for each entry, at most `ledger_cap` entries in
+  the wallet document in phase 1. In phase 2, 60 day documents for each
+  such character at most, and one deleted key for each of them each day.
 
 ## Not done on purpose
 

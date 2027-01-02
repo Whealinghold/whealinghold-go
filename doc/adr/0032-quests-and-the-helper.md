@@ -22,8 +22,9 @@ Facts we checked:
 - ADR 0029 owns one grammar, the **needs text**, with terms that systems
   register (`Needs.resolver`). Its terms are measures, `effect:`, `status:`
   and `tag:`. A quest needs to ask "is the player in this room", "is that
-  quest done", "has the player run this command" and "has the player set this
-  preference". It can do that with four more terms and no second grammar.
+  quest done", "is that quest step open now", "has the player run this
+  command" and "has the player set this preference". It can do that with
+  five more terms and no second grammar.
 - **Onboarding steps are mostly of that kind** ("type `look`", "turn on
   `/brief`"). If only a hook could finish them, an author would need Lua for a
   tutorial. So the terms below are part of this ADR.
@@ -131,18 +132,23 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
   is done. Two endings of one quest are two `finish` steps.
 - A step is **active** when its `after` steps are done, it is not done or
   closed, and the quest is accepted.
-- **Four new terms** register through `Needs.resolver` and amend ADR 0029.
-  The quest daemon owns `at:`, `quest:` and `did:`. The prefs system owns
+- **Five new terms** register through `Needs.resolver` and amend ADR 0029.
+  The quest daemon owns `at:`, `quest:`, `quest_active:` and `did:`. The
+  prefs system owns
   `pref:`. A term whose resolver is missing is a load error, as in ADR 0029.
 
   | Term | True when |
   |------|-----------|
   | `at:<room id>` | the character is in that room (the ADR 0031 id) |
-  | `quest:<id>` | the quest is done. `quest:<id>/<step>` is a step |
+  | `quest:<id>[/<step>]` | the quest (or that step) is done |
+  | `quest_active:<id>[/<step>]` | the quest (or that step) is active |
   | `did:<command>` | the character has run that command at least once |
   | `pref:<name>=<value>` | the character's preference has that value |
 
-  A room exit may then say `needs = "quest:welcome"`.
+  A room exit may then say `needs = "quest:welcome"`. An NPC that takes a
+  hand-in only while its step is open says
+  `needs = "quest_active:pelts/deliver"` (ADR 0055). `quest_active:` reads
+  the current run, so it is false again once the step or quest is done.
 - **`did:`** uses the command's own name, after aliases are resolved, so
   `did:look` is true for `l` too. The name matches `^[a-z][a-z0-9_-]{0,31}$`,
   and a slash command is written without its slash. An unknown command is a
@@ -223,8 +229,8 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
   - A `did:` term stays true, and `at:` and `pref:` read the present state, so
     a second run may finish such a step at once. Lint warns for a `did:` term
     in a repeatable quest (part 5). Use a hook and `Quests.complete` instead.
-  - `quest_finish` carries `times`, so a reward hook may give less on a later
-    run. The daemon gives no reward (part 3).
+  - `quest_finish` carries `times`, so a reward subscriber may give less on
+    a later run. The daemon gives no reward (part 3).
 - **Party quests.** A quest with `party` is offered to a party and is done by
   each member on their own document. There is no shared document, so delete,
   cap and "never lose progress" work as for any quest.
@@ -242,15 +248,16 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
     `"room"` is members in the same room as the member who did it, and
     `"party"` is every member. A step with no `shared` is done by each member
     for themselves. So a kill is `shared`, and walking to a room is not.
-  - A credit is written through `quest_step` with `data.via = "shared"`. It
-    is never credited onward, so there is no loop. Each member hears one
+  - A credit is written by the daemon's one write and sent as the notice
+    `quest_step` with `data.via = "shared"`. It is never credited
+    onward, so there is no loop. Each member hears one
     sentence (`texts`): "Done for the party: <text>".
   - Credit is never taken back. A member who leaves the party keeps it. A
     member who joins, or accepts, later starts where their own document is:
     there is no back credit.
-  - Each member finishes on their own document, so a reward hook runs once
-    for each member (`quest_finish` has `who`). A game that wants a leader
-    bonus reads the party in the hook.
+  - Each member finishes on their own document, so a reward subscriber runs
+    once for each member (`quest_finish` has `who`). A game that wants a
+    leader bonus reads the party in the subscriber.
   - `Quests.party_of(who)` answers a list of members (with `who` in it) or
     `nil`. The default is `Party.of(who)` and its `members()` (ADR 0033).
     A game may replace it in a hook file. With no party support the default
@@ -258,21 +265,33 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
 
 ### 3. Progress is written in one place
 
-Only the daemon writes quest state. It does so through two event kinds
-(ADR 0020): `quest_step` and `quest_finish`, with
-`data = { who, quest, step, via, times }` (`via` is `"own"` or `"shared"`,
-`times` is the count of finishes including this one, and `step` is absent on a
-finish) and `apply` as the write. This gives a game the hooks it needs without
+Only the daemon writes quest state, in one write function. It is the
+only code that may change the `quest/` document, and it keeps the rules
+that must hold: progress never goes backwards, a shared credit is never
+credited onward, and `times` counts each finish once. After the write it
+sends a notice (`Events.notify`, ADR 0020): `quest_step` or
+`quest_finish`, with `data = { who, quest, step, via, times }` (`via` is
+`"own"` or `"shared"`, `times` is the count of finishes including this
+one, and `step` is absent on a finish). They are notices, not event kinds:
+the step's rule is its `needs` text, and the reward is a reaction (ADR
+0020, "What earns a kind"). This gives a game what it needs without
 changing Lode:
 
-- A **reward** is an `after` hook on `quest_finish` or `quest_step` that
-  gives items, experience or reputation. The daemon gives none. It holds no
-  quantity, as `doc/lib/conventions.md` requires.
-- A game may `modify` or cancel a step ("not while the shop is closed") in
-  the usual way.
+- A **reward** is a subscriber of `quest_finish` or `quest_step`, a file
+  under `game/notices/<name>/`, that gives items, experience or
+  reputation. The daemon gives none. It holds no quantity, as
+  `doc/lib/conventions.md` requires.
+- A game may refuse a step ("not while the shop is closed") with a config
+  function, `can_step(who, quest, step)` in `game/config/quests.lua`,
+  merged by layer (ADR 0027). The daemon calls it before its write. A
+  refusal leaves the step active and is logged, not spoken.
 - **When `done` is read.** The daemon registers `after` hooks on a fixed list
-  of kinds (`watch`, default `living_move`, `item_take`, `item_drop`,
-  `item_equip` and `item_unequip`, ADR 0028). On each one it checks the
+  of kinds (`watch`, default `living_move`, `item_take`, `item_give` and
+  `item_equip`), and a subscriber of the notice `gear_change` (ADR 0028),
+  which an unequip sends. A drop is not watched: it is the room's `accept`
+  method (ADR 0047), and a step it finishes is found at the next check. A
+  game that needs it at once calls `Quests.check(who)` from that method.
+  On each one it checks the
   **active steps of that character** and no
   others. It also checks when the player types `quest`, when `Quests.ran`
   records a command, and when `Prefs.set` succeeds (part 1). The check needs
@@ -342,33 +361,20 @@ guided step in quest order:
 - One short sentence, at most 120 characters. No timer and no redraw.
 - A guided step is never spoken once its `done` is true.
 
-**The route.** The map daemon gains one call (this answers a "Not decided"
-item of ADR 0031):
-
-    Map.route(who, from_id, to_id, opts) -> steps | nil, reason
-
-- `steps` is a list of `{ command, to_id }`. `command` is built from
-  `lode/util/dirs.lua` and the link key, the same source the parser uses, so
-  it cannot drift from what the game accepts.
-- It is a breadth-first search, in the fixed order of ADR 0031 (directions in
-  table order, then links by key, then id), so the same state always gives the
-  same answer and a listener learns it.
-- `opts.through` is `"any"` (default, for the helper) or `"known"`.
-  `opts.passable = who` skips an exit that `Needs.check` refuses now, and
-  reads state only. `opts.limit` caps the rooms loaded (default 2000). A
-  search that hits the limit answers `nil, "far"`.
-- One-way exits, links and exits between areas work. A room with no id is not
-  on the graph (ADR 0031), so it can be neither a step nor a goal.
-- The graph of an area is cached and dropped when one of its rooms is updated,
-  as the layout is. If a measure later shows the search is too slow in Lua, it
-  is the one piece that may move to Go as a pure function of an edge list
-  (`AGENTS.md`, "Go or Lua").
+**The route.** The map daemon gains one call, `Map.route(who, from_id,
+to_id, opts)`. It is specified once, in ADR 0031 part 4 (this answers a
+"Not decided" item of ADR 0031): a breadth-first search in a fixed order,
+`through`, `passable` (exit rules and doors), `limit`, and no hidden exit
+the walker has not found. The helper asks with `through = "any"` and
+`passable = who` first. Only when that finds nothing does it ask again
+without `passable`, to learn what blocks the way.
 
 **When there is no route.**
 
 - If a route exists only through an exit the player cannot pass, the helper
-  says what is missing in the words of ADR 0029: "You need flight to go up."
-  It does not plan a side task. The quest author adds a step for that.
+  says what is missing in the words of ADR 0029 ("You need flight to go
+  up.") or of ADR 0034 ("The gate is locked."). It does not plan a side
+  task. The quest author adds a step for that.
 - If there is no route at all, or the player stands in a room with no id, the
   helper says so in one sentence and, if the guide has `rescue`, offers
   `quest rescue`. That command moves the player to the rescue room (`via =
@@ -460,13 +466,14 @@ touch any number of measures and factions, and an effect may be negative.
   ADR 0018. A game with no reputation daemon that sets `rep` gets a load
   error, as for a term with no resolver (ADR 0029).
 - **The bridge** is `lode/util/questrep.lua`, loaded only when both daemons
-  exist. It registers the fields and one `after` hook on `quest_step` and
-  `quest_finish` (ADR 0020). The hook reads `rep` for the step or quest in
+  exist. It registers the fields and one subscriber of the notices
+  `quest_step` and `quest_finish` (ADR 0020). It reads `rep` for the step
+  or quest in
   `data`, skips a repeat run when `rep_repeats` is `"none"`, and calls
   `Rep.act(who, act, { reason = "quest:<id>", tags = { "quest" } })`. Neither
   daemon imports the other, and a game may replace the bridge.
 - **Every member** of a party gets the effects of a step or quest they finish,
-  because each finish is their own `quest_step` (part 2). A `modify` hook on
+  because each finish sends their own `quest_step` (part 2). A `modify` hook on
   `living_act` may scale it, for example by party size.
 - **Amendment to ADR 0018, written.** `Rep.act` takes an inline effect list
   in place of an act name, and `Rep.effects_lint(list)` answers the problems
@@ -511,7 +518,7 @@ ends with "See `doc/lib/quests.md`". It holds:
   and `rep_repeats`;
 - how to make a party quest: `party`, `shared`, `Quests.offer_party`, and
   what a member who joins late sees;
-- how to give a reward with an `after` hook, in a few lines;
+- how to give a reward with a notice subscriber, in a few lines;
 - how to check it: `just check-game`, and what each quest error means;
 - the onboarding recipe: a chain of `exact` steps and a `rescue` room.
 
@@ -519,7 +526,7 @@ ends with "See `doc/lib/quests.md`". It holds:
 the code follows:
 
 - every field of a quest and a step, with limits and the load errors;
-- the four terms and what each one reads;
+- the five terms and what each one reads;
 - the states of a step, `after`, `excludes` and `finish`, with a worked
   branching example and the rule for two guided steps;
 - the saved document, the caps and what happens to an unknown id;
@@ -528,8 +535,8 @@ the code follows:
 - repeating (`times`, what resets, the `did:` trap) and the party rules
   (offer, `shared`, range, no back credit, `Quests.party_of`);
 - the journal and every command, and the `texts` keys that rename them;
-- the events `quest_step` and `quest_finish`, their `data`, and the hooks a
-  game may add;
+- the notices `quest_step` and `quest_finish`, their `data`, the
+  subscribers a game may add, and `can_step`;
 - `Map.route`, the helper's rules on what it may reveal, and the messages it
   can say;
 - the metric and its values;
@@ -542,8 +549,8 @@ the code follows:
 - `doc/lib/first-hour.md` gains a step that uses the `welcome` quest, and its
   test plays it, so the tutorial cannot rot.
 - `doc/contracts/` does not change, because no driver or efun contract does.
-  The `quest_step` and `quest_finish` kinds are listed with the other kinds
-  when ADR 0020 is built.
+  The `quest_step` and `quest_finish` notices are listed with the other
+  notices when ADR 0020 is built. They are not event kinds.
 - Each example in the docs is a file that `just check-game` loads in a test,
   so an example never goes out of date.
 - Lines are at most 80 characters (`doc/contributing.md`), and the new files
@@ -560,7 +567,7 @@ the code follows:
    is written in this step, before the code, and is the contract for it.
 2. **Quest core:** files, lint, `Quests.field` (the registry for fields that
    other systems own), state, journal, accept and track, the two
-   events and the metric, and the two calls: `Quests.ran` in
+   notices, `can_step` and the metric, and the two calls: `Quests.ran` in
    `Command:invoke` and `Quests.check` in `Prefs.set`. Needs ADR 0020 and
    `chardoc`, or the interim.
    The reputation link (part 7) comes after ADR 0018 and the amendment to it:
@@ -578,14 +585,14 @@ Steps 1 and 2 give a working quest system with a journal and no helper.
 
 - **A new daemon and a new file kind.** A game with no quests pays nothing:
   no file, no saved document, no hook.
-- **Amendments, written.** ADR 0029 gains four terms and a resolver form
+- **Amendments, written.** ADR 0029 gains five terms and a resolver form
   with `parse`. ADR 0031 gains `Map.route`. ADR 0018 gains an inline effect
   list for `Rep.act` and `Rep.effects_lint`. Each is marked "Amendment" in its
   own ADR, and they change before any code.
 - **An onboarding quest is data only.** Walking, running a command and
   setting a preference all have a term, so a first-hour quest needs no Lua. A
-  reward, an NPC offer and a step no state can show still need a small hook
-  file in `game/hooks/`. No author edits Lode.
+  reward, an NPC offer and a step no state can show still need a small
+  file in `game/notices/` or `game/hooks/`. No author edits Lode.
 - **Onboarding depends on room ids.** Every room a guided step names needs an
   `id` (ADR 0031, part 2).
 - **Loading.** A route loads the rooms it crosses (class data, not clones), up
@@ -594,7 +601,8 @@ Steps 1 and 2 give a working quest system with a journal and no helper.
   exits, links, gates, characters and quests:
   - progress never goes backwards, a closed step never becomes active, and
     the tracked quest is always an active one;
-  - **follow the helper:** from any start that has a route, doing what an
+  - **follow the helper:** from any start that has a passable route (ADR
+    0031, `passable`), doing what an
     `exact` guide says each time reaches the goal in at most the length of the
     shortest route, and every command it names is accepted and moves the
     player along that route, through gates, one-way exits and links;
@@ -606,7 +614,7 @@ Steps 1 and 2 give a working quest system with a journal and no helper.
   - a saved step id that no file defines is kept;
   - `did:` is recorded only for commands a loaded quest names, is never
     forgotten, and stays within its cap;
-  - `pref:` and `did:` read state and never write it;
+  - `pref:`, `did:` and `quest_active:` read state and never write it;
   - a `did:` or `pref:` step is done by the command or the write itself, with
     no move between, and the player is told once;
   - progress of a `count` step never falls and never passes `count`;

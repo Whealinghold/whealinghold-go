@@ -18,20 +18,24 @@ Facts we checked:
 
 - ADR 0047 (proposed): `Object:move(dest, opts)` asks `dest:accept` and
   `from:release`. `Living:give` is the one path for `give <item> to <who>`.
-  It checks that the other living is in the same room, runs the item's
-  `can_give`, then the move (where `accept` checks capacity, with no force),
-  then `on_give`. `item_give` wraps it (stages `base`, `modify`, `apply`,
-  `after`). Nothing asks the **receiver** whether it wants the item. The
+  Before the event it checks `fixed`, the item's `can_give` and that the
+  other living is in the same room. The `item_give` event wraps the move
+  (`modify` for game rules, `apply` the move, where `accept` checks
+  capacity with no force), then `on_give`. Nothing asks the **receiver**
+  whether it wants the item. The
   receiver's `accept` only checks weight and `holds`.
 - ADR 0032: a quest step that needs an item has no term. "A hook that sees the
   pickup calls `Quests.complete`." `Quests.complete(who, quest, step)` and
   `Quests.progress(who, quest, step, n)` are the calls an NPC or hook makes.
 - ADR 0038: an NPC is data (`npc { }`), and an NPC command goes through an
-  allow-list. ADR 0029: the `needs` grammar can say `quest:<id>/<step>`.
+  allow-list. ADR 0029: the `needs` grammar can say
+  `quest_active:<id>/<step>`, "that step is open now" (ADR 0032).
 - ADR 0023: `get 3 iron` splits `n` off a stack first and moves the new stack.
   ADR 0035: money is a wallet number, moved by `Money.pay`, never an item.
-- ADR 0053: an ignore gives the same sentence as an opt-out, and a seal keeps
-  an opt-out that no hook can remove. ADR 0050: a living you cannot see gets
+- ADR 0020: a check that a `modify` hook could defeat belongs in the seal,
+  and identity fields are fixed. ADR 0053: an ignore gives the same
+  sentence as an opt-out, and a seal keeps an opt-out that no hook can
+  remove. ADR 0050: a living you cannot see gets
   the refusal of a name that matches nothing.
 - ADR 0046 (shops) and ADR 0039 (loot) move items with `force`. They are
   not gifts and need no consent.
@@ -71,10 +75,11 @@ Alternatives we weighed:
 
 Three pieces, and no driver change, no efun and no saved key:
 
-1. a receiver gate, `can_receive`, in the core stage of `item_give`;
+1. a receiver gate, `can_receive`, checked by the seal of `item_give`;
 2. `wants` on an NPC, for hand-in to quests;
-3. `Offers`, a memory-only daemon for a player's consent, and `Transfer`, a
-   pure module for preflight and a batch commit (the seam for trade).
+3. `Requests`, one memory-only helper for every "do you agree?" between
+   players (gifts here, party invites in ADR 0033), and `Transfer`, a pure
+   module for preflight and a batch commit (the seam for trade).
 
 ### 1. The receiver gate
 
@@ -91,18 +96,27 @@ Three pieces, and no driver change, no efun and no saved key:
   takes nothing.
 - "Will you take it" and "can you carry it" are two questions with two
   sentences: "The hunter doesn't want that." and "Bo cannot carry that."
-- **The order in `item_give`.** In `base`: the item is not `fixed`, then
-  `can_give`, then the receiver is in the same room and the giver sees it
-  (`Vis.sees`, ADR 0050), then `can_receive`, then the consent of part 3.
-  `modify` is for game rules ("nothing changes hands in a sanctuary") and may
-  cancel. `apply` is the move, where `accept` checks capacity. Then
-  `on_give`, `on_receive`, and `after`.
-- **The seal.** `can_receive` and the consent are core hooks. A `modify` hook
-  may cancel, and can never add a receiver or overrule a refusal. `force`
-  skips them, and Lode uses `force` only for loot, shops, crafting and staff
-  (ADR 0047).
+- **The order.** `Living:give` checks `fixed` and `can_give` before the
+  event (ADR 0047), and that the receiver is in the same room and the giver
+  sees it (`Vis.sees`, ADR 0050). Then `item_give` runs: `base` sets
+  `consent` (part 3) and checks nothing; `modify` holds game rules
+  ("nothing changes hands in a sanctuary") and may cancel; the seal checks
+  `can_receive` and the consent; `apply` is the move, where `accept`
+  checks capacity. Then `on_give`, `on_receive`, and `after`.
+- **Fixed fields** (ADR 0020): the giver, `receiver`, `item`, the currency
+  of `money`, `via` and `consent`. A hook may change a count, never who
+  gives, who gets or what.
+- **The seal** asks `can_receive(item, from, count)` on the final data. For
+  a player receiver it also refuses unless `consent` is set and the count
+  is at most the one the receiver accepted. This
+  is the guarantee: it runs after every hook, so a `modify` hook may cancel
+  but can never add a receiver, raise the count past what was agreed to, or
+  overrule a refusal. `can_receive` is a pure ask, so a seal and a preview
+  may call it. `force` skips the seal's receiver checks, and Lode uses
+  `force` only for loot, shops, crafting and staff (ADR 0047).
 - **`item_give` data** gains `via`: `"give"`, `"offer"`, `"trade"` or
-  `"quest"`, and `receiver` (a living). ADR 0020's kinds do not grow.
+  `"quest"`, `receiver` (a living) and `consent`. ADR 0020's kinds do not
+  grow.
 
 ### 2. An NPC takes only what it wants
 
@@ -112,7 +126,8 @@ An NPC has an optional `wants` list:
       name = "the hunter",
       wants = {
         { match = { item = "game/items/bear_pelt" }, count = 2,
-          needs = "quest:pelts", quest = "pelts", step = "deliver",
+          needs = "quest_active:pelts/deliver", quest = "pelts",
+          step = "deliver",
           say = "The hunter nods. \"That will do.\"" },
         { match = { tag = "tail", from_tag = "animal" }, count = 3,
           quest = "tails", step = "deliver" },
@@ -172,7 +187,7 @@ hold** (they are joined by "and"). At least one is required.
 | Field | Holds when |
 |-------|------------|
 | `item` | the item's blueprint path is this one |
-| `tag` | the item has this tag (items carry opaque tags, ADR 0048) |
+| `tag` | the item has this tag (items carry opaque tags, ADR 0027) |
 | `material` | the item or stack is made of this material (ADR 0023) |
 | `from` | the item's origin is this NPC blueprint |
 | `from_tag` | the origin's creature had this tag when it died (ADR 0012) |
@@ -214,46 +229,84 @@ hold** (they are joined by "and"). At least one is required.
 
 ### 3. A player is asked first
 
-- **`give <item> to <name>` to a player makes an offer.** The item stays with
-  the giver. The giver hears "You offer a sword to Bo." The receiver hears
-  "Ann offers you a sword. Type accept or decline." once.
+#### One helper for requests
+
+A gift offer, a party invite and a request to join a party (ADR 0033) all
+ask another player "do you agree?". One memory-only helper, `Requests`
+(`lode/util/requests.lua`), holds every such request, so the limits, the
+opt-out and the ignore rule live in one place and cannot drift apart.
+
+- **A kind registers once:** `Requests.kind(name, { pref, refuse,
+  on_answer })`. `pref` is the one preference that opts a player out of the
+  kind (its value `off`). `refuse` is the kind's refusal sentence, from
+  `texts`. Lode's kinds are `gift` (preference `gifts`, "Bo is not taking
+  gifts."), and `party_invite` and `party_request` (preference
+  `party_invites`, ADR 0033).
+- **`Requests.ask(kind, from, to, payload)`** answers `true`, or `false` and
+  one sentence. When `to` has the kind's preference off, or ignores `from`
+  (`Comm.ignores`, ADR 0053, when built), the answer is the kind's
+  `refuse` sentence, the **same** in both cases, so a refusal never shows
+  an ignore. Nothing is queued.
+- **One pending request for each sender, receiver and kind.** A new one
+  replaces the old, and the sender is told once that the old one ended.
+- **Limits and rate, in one place:** `game/config/requests.lua` over
+  `lode/defaults/requests.lua`, with `per_receiver` (default 5) pending
+  for one receiver, `per_sender` (default 5) pending from one sender, and
+  `rate` (default 10) requests a minute from one sender, all kinds counted
+  together. Past a limit the sender hears "Bo has too many requests." or
+  "You are asking too often." A kind sets no limits of its own.
+- **Answering and ending.** `Requests.pending(to, kind)` lists them oldest
+  first. `Requests.answer(kind, to, from, yes)` removes one and calls the
+  kind's `on_answer`. `Requests.cancel(kind, from, to, why)` ends one, for
+  an end the kind owns (a giver who leaves the room, an inviter who leaves
+  the party). Every request from or to a character ends when they leave
+  the game. A request never ends by time.
+- Its table is a field of `lode/daemons/requests.lua`, so an `update` of
+  the module keeps pending requests. Nothing is saved.
+
+#### Gifts
+
+- **`give <item> to <name>` to a player makes an offer,** a request of kind
+  `gift`. The item stays with the giver. The giver hears "You offer a
+  sword to Bo." The receiver hears "Ann offers you a sword. Type accept or
+  decline." once.
 - **`accept [name]`** and **`decline [name]`** answer. With one pending offer
   the name is not needed. With several, the bare word names them in one
   sentence, oldest first: "Offers: a sword from Ann, a map from Cy. Type
   accept and a name." These are plain verbs. They do not clash with `quest
   accept` (ADR 0032), which is a subcommand.
 - **The end check.** On `accept`, the normal `item_give` runs with `via =
-  "offer"`. Everything is asked again, so the answer is true now: the giver
+  "offer"`, and `base` sets `consent` because `Requests` holds the accepted
+  answer. Everything is asked again, so the answer is true now: the giver
   still holds the item, the receiver is in the same room, `can_give`,
   `can_receive`, `accept` (capacity). A failure is one sentence to the
   accepter and one to the giver, and the offer ends.
 - **An offer ends by a change of state, never by time:** the receiver accepts
   or declines, either leaves the room, either logs out or is link dead, the
-  item moves or is destroyed, or the giver makes a new offer of the same item
-  to the same player. Each end tells the giver once ("Bo declines." or "The
-  offer to Bo ends."). The receiver is told only when they still hold a
-  pending offer that stops ("Ann's offer ends.").
-- **Limits.** One pending offer for each giver and receiver pair and item, at
-  most `offers.per_receiver` (default 5) pending for one receiver, and at most
-  `offers.per_giver` (default 5) for one giver. Past that the giver hears
-  "Bo has too many offers." The count is the same for a busy and an
-  ignoring receiver, so it shows nothing.
+  item moves or is destroyed, or the giver makes a new offer to the same
+  player (one pending for each pair and kind). Each end tells the giver
+  once ("Bo declines." or "The offer to Bo ends."). The receiver is told
+  only when they still hold a pending offer that stops ("Ann's offer
+  ends.").
+- **Limits** are those of `Requests`, above.
 - **The preference `gifts`** (`lode/util/prefs.lua`): `ask` (default), `auto`
-  (offers from party members are accepted at once, ADR 0033) or `off`. With
-  `off`, or when the receiver ignores the giver (ADR 0053), the giver hears
-  the **same** sentence, "Bo is not taking gifts." Nothing is queued. `auto`
-  still asks `can_receive` and `accept`, so it can never overload anyone.
+  (offers from party members are accepted at once, ADR 0033) or `off`. `off`
+  is the opt-out of `Requests`: with it, or when the receiver ignores the
+  giver (ADR 0053), the giver hears the **same** sentence, "Bo is not taking
+  gifts." `auto` sets `consent` for a party member and still asks
+  `can_receive` and `accept`, so it can never overload anyone.
 - **An NPC is not asked.** Part 2 decides. A player never needs `accept` for
   an NPC.
 - **Stacks and quantity.** `give 3 arrows to Bo` uses the grammar of ADR 0023:
   it splits `n` off the stack when the offer is accepted, not when it is made,
   so the giver can still use the rest. A count above what is there: "You have
   only 2."
-- **Money.** `give 50 gold to Bo` is a wallet change, not an item. It uses
-  `Money.pay(from, to, amount, currency, "gift")` (ADR 0035), and the same
-  consent, offer and sentences. The offer holds the number, and `accept`
-  checks the balance again. Lode adds no kind for it. It is `item_give` with
-  `item = nil` and `money = { currency, amount }`. A game that has no wallet
+- **Money.** `give 50 gold to Bo`, or `pay Bo 50 gold` (ADR 0035), is a
+  wallet change, not an item. It uses `Money.pay(from, to, amount, currency,
+  "gift")` (ADR 0035), and the same consent, offer and sentences. The offer
+  holds the number, and `accept` checks the balance again. Lode adds no
+  kind for it. It is `item_give` with `item = nil` and
+  `money = { currency, amount }`. A game that has no wallet
   (ADR 0035 not built) has no money give.
 - **What the listeners hear.** Bystanders hear nothing of an offer. A
   completed give is one `sight` line to the room: "Ann gives Bo a sword." (ADR
@@ -264,20 +317,40 @@ hold** (they are joined by "and"). At least one is required.
 
 A trade window is a later ADR. This one makes the piece that it needs.
 
-**`Transfer.batch(moves, opts)`**, in `lode/util/transfer.lua`. A move is `{
-item, to, count }`, or `{ money, from, to }`. The function:
+**`Transfer.batch(moves, opts, done)`**, in `lode/util/transfer.lua`. A move
+is `{ item, to, count }`, or `{ money, from, to }`, where `from` or `to`
+may be `nil` for money that comes from or goes to no one, as in
+`wallet_pay` (ADR 0035; a shop's infinite purse, ADR 0046). The function:
 
-1. **Preflights** every move with the asks only: `release`, `can_give`,
-   `can_receive`, and `accept` with the batch's own moves applied in order (so
-   two items into one pack are counted together). Nothing is written.
-2. If any ask refuses, answers `false, index, reason`, and nothing has moved.
-3. Otherwise **commits** in order through `item_give` (`via = opts.via`). The
-   loop is one thread, so no other apply runs between two moves. If a hook
-   raises in the middle, the completed moves are undone in reverse order and
-   the answer is `false, index, reason`.
+1. **Preflights** every move: the checks `Living:give` makes before the
+   event (ADR 0047), then `Events.preview` of its `item_give` (ADR 0020),
+   so every hook and the seal run, the receiver's consent included, and
+   `accept` is counted with the batch's own moves in order (so two items
+   into one pack are counted together). Nothing is written.
+2. If any check or preview refuses, answers `false, index, reason`, and
+   nothing has moved.
+3. Otherwise **commits** the moves in order, each through `Living:give`
+   and its `item_give` (`via = opts.via`).
 
-- `Transfer.batch` is pure apart from the moves. It holds no state, and
-  `Offers` (the daemon) holds the pending offers and, later, the sessions.
+- **There is no undo.** A move that landed stays: its `after` hooks have
+  run, and a move back could itself be refused. A move can still be
+  refused at commit, because a hook used `ev:chance` or state changed. Then
+  the later moves are not tried, and the answer is `false, index, reason,
+  landed`, where `landed` lists the moves that went through. The caller
+  tells each side, in one sentence, which moves landed.
+- **A timeout cannot be caught** (ADR 0020). It ends the command, and the
+  moves that landed before it stay, as for any command.
+- **From an `after` hook,** such as an NPC's `on_receive`, an `item_give` is
+  queued (ADR 0020), so the answer is not known at once. The batch then
+  queues each move from the `done` of the one before, so a refusal still
+  stops the rest, and calls the caller's `done(ok, index, reason, landed)`
+  when the last move has answered. Called anywhere else, `done` (if given)
+  runs before `Transfer.batch` returns, and the same values are returned.
+- A batch is not atomic. Both sides' moves landing or none is the trade
+  ADR's job: a session that holds what each side offers until one commit.
+- `Transfer.batch` is pure apart from the moves. It holds no state.
+  `Requests` holds the pending offers, and a later trade ADR holds its
+  sessions.
 - A later trade session keeps the items and money of both sides in memory,
   and commits with one `Transfer.batch`. Each side confirms a **version** of
   the whole contents, and any change resets both confirmations. That is a
@@ -307,17 +380,22 @@ item, to, count }`, or `{ money, from, to }`. The function:
 `game/config/give.lua` over `lode/defaults/give.lua`:
 
     return {
-      offers = { per_receiver = 5, per_giver = 5 },
       gifts_default = "ask",        -- ask, auto or off
       texts = { ... },              -- one sentence for each outcome
     }
 
-Each number is a whole number of 1 or more, and `gifts_default` is one of the
-three words, or the file fails to load with a message.
+`gifts_default` is one of the three words, or the file fails to load with a
+message. The limits of offers are in `game/config/requests.lua` over
+`lode/defaults/requests.lua` (part 3):
+
+    return { per_receiver = 5, per_sender = 5, rate = 10 }
+
+Each is a whole number of 1 or more, or the file fails to load with a
+message.
 
 ### 7. Persistence
 
-Nothing new is saved. Offers and trade sessions are in memory and end at
+Nothing new is saved. Requests and trade sessions are in memory and end at
 logout. `gifts` is a preference, saved with the others. An NPC's `wants` comes
 from its file, and the progress of a hand-in is in the quest journal (ADR
 0032).
@@ -334,13 +412,17 @@ from its file, and the progress of a hand-in is in the quest journal (ADR
 - an item file that sets `origin` (an error);
 - a `count` that is not a whole number of 1 or more, or a `quest` or `step`
   that does not exist (an error);
-- a `wants` entry with a `quest` but no `needs` that names it (a warning: the
-  NPC would take the item before the quest is open);
+- a `wants` entry with a `quest` but no `needs` term
+  `quest_active:<quest>/<step>` (a warning: the NPC would take the item
+  before the step is open, or after it is done);
+- a `wants` entry whose `count` does not agree with its quest step: a
+  `count` above 1 needs a `count` step (ADR 0032) with the same `count`,
+  and a `count` of 1 needs a step with none (an error);
 - a `wants` entry with `consume = false` on an NPC with `corpse` or `drops`
   (a note: a kept item may be looted);
 - a quest step that names an item in its text, and no NPC `wants` that item
   (a warning, a scan, so it can miss some);
-- a `gifts_default` or `offers` value out of range (an error).
+- a `gifts_default` or a `requests` value out of range (an error).
 
 ### 9. Metrics
 
@@ -367,28 +449,31 @@ so it has eight. No item, NPC, player or quest id is a label.
    `from_tag`, `Item.stamp`, the `_origin` key) needs ADR 0039 for the drop
    and ADR 0023 for the merge key. Without them `match` has the other fields.
 3. **Offers, `accept`, `decline`, `offers` and the `gifts` preference.** Needs
-   `lode/util/prefs.lua`. Uses ADR 0033 for `auto` and ADR 0053 for an ignore
-   only when built.
-4. **`Transfer.batch`.** Needs nothing. It is built with step 3, or by the
-   trade ADR.
+   `lode/util/prefs.lua` and `Requests`, which needs nothing else and is
+   built first, because ADR 0033 uses it too. Uses ADR 0033 for `auto` and
+   ADR 0053 for an ignore only when built.
+4. **`Transfer.batch`.** Needs ADR 0020 for `Events.preview`. It is built
+   with step 3, or by the trade ADR.
 
 Each step is shippable alone. A law runs with each soft dependency absent.
 
 ## Consequences
 
 - No driver change. The work is `can_receive` and `on_receive` on `Living`,
-  `wants` in the NPC schema, `lode/daemons/offers.lua`,
-  `lode/util/transfer.lua`, three commands, a preference, the lint, help and
-  texts.
+  `wants` in the NPC schema, `lode/util/requests.lua` and its daemon
+  `lode/daemons/requests.lua`, `lode/util/transfer.lua`, three commands, a
+  preference, the lint, help and texts.
 - **Contracts change first** (`AGENTS.md`). `doc/lib/npc.md` (N39) holds
   `wants`. The rest is in this ADR until built.
 - **Other ADRs are amended.** ADR 0047: the hook table and the order of
   `give` gain the receiver, `item_give` gains `via` and `receiver`, and
   `carry{event}` gains two values. ADR 0032: a step that needs an item uses
-  an NPC `wants` with `quest` and `step`. ADR 0038: `wants` on an NPC. ADR
-  0039: a drop entry may set `origin = true`. ADR 0023: the merge key gains the
-  origin. ADR 0048: item tags are what `match.tag` reads. ADR 0027: the build
-  order and the metric count.
+  an NPC `wants` with `quest` and `step`, and the term `quest_active:`. ADR
+  0038: `wants` on an NPC. ADR 0039: a drop entry may set `origin = true`.
+  ADR 0023: the merge key gains the origin. ADR 0033: invites and requests
+  to join are `Requests` kinds. ADR 0053: its ignore list is checked by
+  `Requests`. ADR 0035: `pay` is the money give. ADR 0027: the build order
+  and the metric count.
 - A game that writes its own `give` command and does not call `Living:give`
   has turned off consent. The guide says so.
 - **Privacy.** A hand-in and an offer are not audited beyond the command name
@@ -414,14 +499,19 @@ Each step is shippable alone. A law runs with each soft dependency absent.
     full pack, a raised `can_give`;
   - a hook or a `force`-less path never reaches a player with `gifts = off` or
     an ignore, and the giver hears the same sentence in both;
-  - the limits of `offers`, and the same answer whether or not the receiver
-    has room;
+  - the limits and rate of `Requests` over every kind, one pending for each
+    sender, receiver and kind (a new one replaces the old), and the same
+    answer whether or not the receiver has room;
+  - a `modify` hook that changes the receiver, the item or `consent` is
+    undone, and one that raises the count is refused by the seal;
   - `auto` accepts only a party member, and still asks `accept` (capacity);
   - a stack split happens at `accept`, and a count above the stack is refused;
   - money: the balance is checked at `accept`, and `Money.pay` is the only
     write;
-  - `Transfer.batch`: a refusal on move 2 changes nothing, two items into one
-    pack count together, and a hook that raises on move 2 undoes move 1;
+  - `Transfer.batch`: a refused preview on move 2 changes nothing, two items
+    into one pack count together, a refusal at commit on move 2 keeps move 1
+    and names it in `landed`, and a batch from an `after` hook answers
+    through `done` exactly once;
   - a giver who cannot see the receiver gets the refusal of no match;
   - no sentence tells a bystander about an offer.
   It runs with no kit, the fantasy kit and the cyber fixture kit, and it is
@@ -440,7 +530,8 @@ Each step is shippable alone. A law runs with each soft dependency absent.
 - **Give at range** (`throw`, ADR 0047) and **giving to a container** (`put`,
   ADR 0048). They use `can_receive` too, and need their own rules.
 - **An NPC that gives back** (a swap: a pelt for a key). It is `on_receive`
-  calling `Transfer.batch` from the NPC's own pack, a game rule for now.
+  calling `Transfer.batch` from the NPC's own pack, with `done` because
+  `on_receive` runs after the move, a game rule for now.
 - **A receiver who wants a reason:** "why is this gift refused" for a player.
   We say only "not taking gifts", on purpose.
 - **Three different animals.** A `distinct` count over origins. A function on
