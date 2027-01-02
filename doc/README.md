@@ -83,6 +83,7 @@ doc/
     0029-gated-exits.md         exits that need a band, an effect or a tag (proposed)
     0030-delete-object.md       a real delete efun for saved keys (proposed)
     0031-maps-and-room-ids.md   maps, room ids, fog of war, Mudlet and web (proposed)
+    0032-quests-and-the-helper.md  quests, and an optional helper that says the next command (proposed)
 ```
 
 ## Rules
