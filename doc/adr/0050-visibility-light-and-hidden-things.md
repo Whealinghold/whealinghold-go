@@ -286,7 +286,8 @@ It is used by:
   all, so there is no command that leaks. The match **skips** a thing the
   viewer does not see and goes on to the next one, so a hidden sword does
   not hide a seen sword of the same name. (Today `find_in` returns the
-  first match, `lode/std/living.lua`. It gains the viewer and the skip.);
+  first match, `lode/std/living.lua`. ADR 0060's `Target.find` replaces it:
+  it is the one central function, and it calls this gate first.);
 - one exception, **in a fight:** a fighter may name an opponent it is
   already fighting even when it does not see it (ADR 0040's steady
   names). The attack then has `sees = false` (ADR 0052). A fight line

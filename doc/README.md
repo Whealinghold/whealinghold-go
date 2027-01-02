@@ -115,6 +115,7 @@ doc/
     0057-pronouns-and-gender.md  pronoun sets, gender, player choice (proposed)
     0058-emotes.md              one emote command, groups, adverbs, targets, freeform (proposed)
     0059-who-titles-and-badges.md  who, fields, titles, badges, colour as decoration (proposed)
+    0060-object-targeting.md    all, numbers, except, tags as target words (proposed)
 ```
 
 ## Rules

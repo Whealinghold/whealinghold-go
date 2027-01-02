@@ -176,6 +176,7 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Pronouns and gender | 0057 | lib |
 | Emotes: groups, adverbs, targets, freeform | 0058 | lib |
 | Who list, titles and badges | 0059 | lib |
+| Object targeting: all, counts, except, tags | 0060 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |
