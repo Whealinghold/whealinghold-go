@@ -25,9 +25,10 @@ Facts we checked:
 - `doc/contracts/object-model.md` already lists `state/...` (saved by
   `lode/std/persistent.lua`) as the place for "singleton state such as a
   door".
-- There is no container class in `lode/std`. Any object can hold others, and
-  `Living` looks inside a container for a word. A chest is an item that uses
-  the lock trait below.
+- There is no container class in `lode/std` yet (ADR 0048 adds the
+  `container` form, which uses this lock trait). Any object can hold
+  others, and `Living` looks inside a container for a word. A chest is an
+  item that uses the lock trait below.
 - `std` owns relationships and events. The game owns quantities
   (`doc/lib/conventions.md`). Difficulty, hp and skill are quantities.
 - A game file cannot replace a Lode code file (`doc/lib/layout.md`). An

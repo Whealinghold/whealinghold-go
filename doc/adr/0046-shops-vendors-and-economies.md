@@ -123,6 +123,9 @@ smallest unit of the default currency. Lode never guesses one. An item with no
   vendor's with the `rate` of ADR 0035. It rounds for the vendor (below) and
   takes no changer's fee. A vendor whose currency has `exchange = false`
   (a token) prices with a fixed `price` on each line.
+- **Partly used things.** The base step multiplies the worth by
+  `item:worth_fraction()`. The default is 1. A consumable returns its
+  portions left over its portions (ADR 0049).
 - **Condition.** If ADR 0022 is built, the base hook scales the worth by
   `shop.condition_worth[band]`, a percent that defaults to 100 for a band not
   named. A game may set a broken item to 10 or to 0. If it is not built, the
@@ -254,15 +257,17 @@ stock, and pays the seller.
   - the two are in the same room and both are living, and the vendor is not
     down and not in a fight (ADR 0040);
   - the count is a whole number above 0, and the stock has that many;
-  - the buyer can pay, and the result is under `max_balance`;
+  - the buyer can pay, the result is under `max_balance`, and the buyer can
+    carry the goods (`Weight.fits`, ADR 0047), checked before any money
+    moves;
   - a seller carries the item, does not wear it, and it is not a container
     with things in it ("Empty it first."), so a bag is never sold by mistake;
   - the float (if any) can pay.
 - **Everything else is a hook** (ADR 0020): who may buy (a faction, a level,
   a guild), who may sell, a tax, a thanks. A `modify` hook may cancel with one
   sentence. An `after` hook may call `Rep.act`, `Stats.add` or `Quests.check`.
-- **Carrying.** Lode has no capacity rule (ADR 0035). A game adds a `modify`
-  hook that cancels a buy that is too heavy.
+- **Carrying.** ADR 0047 owns the rule. A buy that does not fit is refused
+  with its sentence and never forced. A sale also asks the item's `can_drop`.
 - **A stale price.** A player's last heard price for a line is kept in
   memory for that player and vendor. At `buy`, the quote is made again. If it
   is not higher than what the player heard, the trade goes on at the new

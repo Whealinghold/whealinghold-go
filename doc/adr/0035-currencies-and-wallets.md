@@ -26,7 +26,8 @@ Facts we checked:
   about 9e15. `math.floor` keeps a rule whole.
 - `take` and `drop` match one word only. ADR 0023 notes that there is no
   quantity grammar.
-- No weight or carrying capacity exists in Lode. It is a rule of play.
+- No weight or carrying capacity existed in Lode when this ADR was written.
+  ADR 0047 adds them.
 
 Alternatives we weighed:
 
@@ -69,10 +70,10 @@ to change, because a balance has no denominations.
         coin = {
           show  = "all",                      -- all | top2 | base
           units = {
-            { id = "copper",   value = 1,       weight = 0.02 },
-            { id = "silver",   value = 100,     weight = 0.02, short = "sp" },
-            { id = "gold",     value = 10000,   weight = 0.02, short = "gp" },
-            { id = "platinum", value = 1000000, weight = 0.02, short = "pp" },
+            { id = "copper",   value = 1,       weight = 20 },
+            { id = "silver",   value = 100,     weight = 20, short = "sp" },
+            { id = "gold",     value = 10000,   weight = 20, short = "gp" },
+            { id = "platinum", value = 1000000, weight = 20, short = "pp" },
           },
         },
         scrip = { rate = 50, fee = 2, units = { { id = "scrip", value = 1 } } },
@@ -157,7 +158,7 @@ leaves half a trade.
 
 ### Weight
 
-Lode holds no capacity rule. It answers one question: how heavy is this
+Capacity is ADR 0047's. This ADR answers one question: how heavy is this
 money?
 
 - `Money.weight(holder)` is the sum over units of `count * weight`, where
@@ -167,7 +168,7 @@ money?
   the world.
 - The same function weighs a **money item** (below), so a dropped purse is
   as heavy as the same money carried.
-- A game's carry rule calls `Money.weight(who)`. A game that wants all
+- `Weight.load` (ADR 0047) calls `Money.weight(who)`. A game that wants all
   money counted in the smallest unit replaces the breakdown with a `modify`
   hook named `money_weight`. A currency with no `weight` on any unit weighs 0.
 - The lint warns when some units of a currency have a weight and others do
@@ -287,7 +288,8 @@ currency. Each word is in `texts`. No other command is needed for money.
 - **Banks** are ADR 0036. Lode has no interest on accounts.
 - **Shops.** ADR 0046 gives vendors, prices and economy modules. They call
   `Money.pay`, `Money.grant` and `Money.charge` with `reason = "shop"`.
-- **Carry capacity.** A game rule that reads `Money.weight`.
+- **Carry capacity.** ADR 0047. Its `Weight.load` adds `Money.weight`. Weights
+  are whole numbers (ADR 0047), so a unit's `weight` is whole.
 - **An NPC changer with a float,** so that it can run out of a currency.
   ADR 0046 gives a vendor a purse (`float`). A changer is not built on it yet.
 - **Splitting loot in a party** (ADR 0033). A game rule that calls

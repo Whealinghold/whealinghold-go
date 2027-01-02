@@ -164,6 +164,9 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Damage pipeline, mitigation hooks and helpers | 0044 | lib |
 | Skills and spells: phases, target modes, effect verbs | 0045 | lib |
 | Shops, vendors and economy modules | 0046 | lib |
+| Weight, capacity, fixed items, interaction hooks | 0047 | lib |
+| Item forms: equippable, wearable, wieldable, and the container trait | 0048 | lib |
+| Consumables: food, drink, one-use items | 0049 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |

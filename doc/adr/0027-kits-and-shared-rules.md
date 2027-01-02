@@ -103,6 +103,7 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **grant** | a passive effect id that a source carries (ADR 0028) | a timed effect |
 | **status** | a source that a living has for a while, with an end time (ADR 0028) | a grant, or a condition |
 | **type** | a damage type id such as `fire` or `electric` (ADR 0042) | a slot kind, an item kind or an event kind |
+| **form** | which `std` item class an item file builds: consumable, equippable, wearable, wieldable, and container as a plain form (ADR 0048, ADR 0049) | kind, type or a character class |
 | **meter** | a named bounded number on a living, such as life (ADR 0040) | a stat, a band or a counter (ADR 0015) |
 
 - **`from` always means the low end of a band,** and each ADR says what it
@@ -121,9 +122,10 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 
 `doc/lib/conventions.md` says std holds no quantities. A few numbers are
 mechanism, not game rules, and they are allowed: an item's **level**, its
-**durability** and **condition**, a stack's **count**, a material's
-**properties**, a living's **vitals** (ADR 0040) and a wallet's **balance**
-(ADR 0035, which Lode changes only when a game rule calls it). Lode stores
+**durability** and **condition**, a stack's **count**, an item's
+**weight** (ADR 0047), a material's **properties**, a living's **vitals**
+(ADR 0040) and a wallet's **balance** (ADR 0035, which Lode changes only
+when a game rule calls it). Lode stores
 them, saves them and shows their band. It never compares one to a stat,
 never spends one on its own, and never decides what it does.
 What it does is a hook that a game writes. The conventions list is updated
@@ -234,8 +236,11 @@ the commands. So:
 - **One exception:** `events{kind}` (ADR 0020) has one value for each Lode
   event kind, plus `game`. Lode fixes that list, so no game can grow it.
   About 54 kinds are proposed (ADRs 0040 to 0043 add nine: seven `living_`
-  kinds, `limb_down` and `status_tick`). The list must stay below 64, and the
-  law test of ADR 0020 checks it.
+  kinds, `limb_down` and `status_tick`). ADRs 0045 to 0049 add about nine
+  more (`skill_start`, `skill_finish`, `shop_quote`, `shop_buy`, `shop_sell`,
+  `item_give`, `living_burden`, `item_put`, `item_consume`), so recount
+  before building. The list must stay below 64, and the law test of ADR 0020
+  checks it.
 - **Hook order conventions** (ADR 0044): 20 to 49 the game's conversion, 50
   the world, 60 to 66 the shipped defenses, 68 absorbing layers, 70 and above
   see the final number. They are not enforced.
@@ -250,12 +255,13 @@ the commands. So:
   others). ADRs 0034 to 0036 must name theirs in the same way. ADR 0040 adds
   `combat{event}` ADR 0041 adds `limb{event}` and ADR 0042 adds
   `defense{event}` ADR 0043 adds `dot{event}` and ADR 0044 adds
-  `damage{event}`. ADR 0046 adds `shop{event}`.
+  `damage{event}`. ADR 0046 adds `shop{event}` and ADR 0047 adds `carry{event}`.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
   about 38 of the 64 names, before the names of ADRs 0034 to 0036. ADRs 0040 to
-  0044 add five more (`combat`, `limb`, `defense`, `dot`, `damage`). Past 64
+  0044 add five more (`combat`, `limb`, `defense`, `dot`, `damage`), and ADRs
+  0046 and 0047 add `shop` and `carry`, about 45 in all. Past 64
   names or 512 series `metric_count` raises, and the lib's `pcall` wrappers
   would then drop metrics without a word, so the budget is checked, not
   hoped for.
@@ -290,6 +296,9 @@ The ADRs were not written in the order they must be built. The order is:
 | with 0040 | ADR 0044 (one door for damage, `ev:write`, `ev:absorb`, `ev.result`, the trace, the mitigation helpers) | it completes 0040, so build it with 0040 |
 | after 0016, 0020, 0028, 0040; with 0044 | ADR 0045 (skills: the five phases, target modes, effect verbs, `skill_start` and `skill_finish`) | it completes the `use_skill` seam of 0038 and calls the one door of 0044 |
 | after 0020, 0035; soft 0022, 0023, 0038 | ADR 0046 (shops: vendors, the `shop_quote` event, economy files, `list`, `buy`, `sell`, `value`) | money moves through events, and the quote is a pipeline kind |
+| after 0020; soft 0023, 0035 | ADR 0047 (weight, capacity, `fixed`, interaction hooks, `item_take`, `item_drop`, `item_give`, `living_burden`) | the hooks and `fixed` need nothing; the events need the pipeline; 0046 uses its gate |
+| after 0012; soft 0020, 0028, 0034, 0047 | ADR 0048 (item forms: the `form` field, equippable, wearable, wieldable, container, `put`, `wield`) | it widens the wearing of ADR 0012, and containers use the lock trait and `holds` when built |
+| after 0045, 0048; soft 0023, 0028, 0046, 0047 | ADR 0049 (consumables: the `consumable` form, `consume`, `item_consume`, `Skills.use_spec`) | an item use is an inline skill, so it needs the skill phases and the form tree |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

@@ -49,6 +49,8 @@ Facts we checked:
   one object with a `count` from 1 to `max`.
 - Two stacks **merge** when they have the same class, the same material and
   **exactly equal property numbers** (see "Quality travels with the stack").
+  ADR 0049 adds one more part of the key, `portions_left`, for a started
+  consumable.
   Merging fills the first stack up to `max`. Any rest stays as a second stack.
   `Stack.split(item, n)` makes a new stack of `n` from one.
 - A stack is one line, built by `label(item)` (ADR 0027): "3 iron (fine)".
@@ -246,8 +248,8 @@ An unknown kit is reported by the kit layer (ADR 0027).
 - **Per-property band words,** such as `mass` reading "light" and "heavy".
 - **Exact batches.** Some games want every gathered lot kept apart. `step = 1`
   gets close. A flag to force it is not decided.
-- **Weight and capacity.** A pack that fills up is a rule Lode does not have
-  yet. Stacks make it matter, and it needs its own ADR.
+- **Weight and capacity.** ADR 0047 gives item weight, a capacity gate and
+  the rule for a part of a stack that does not fit.
 - **Gathering.** Mining and harvesting are the game's. NPC drops are ADR
   0039, and a material file may carry an optional `level` there.
 - **A material that is itself made of others,** such as an alloy. A recipe

@@ -139,6 +139,11 @@ phase 4, so a refusal costs nothing.
 
 Rules:
 
+- **An item may run a skill.** `Skills.use_spec(caster, spec, args)` runs the
+  same phases for an inline spec that is not in the registry (ADR 0049's
+  consumables). A spec with `source` (the item) skips `knows_skill` and
+  `can_pay` in phase 3, and `ctx.source` is set so a rule can tell an item use
+  from a learned skill. The events are the same.
 - **An NPC skips phase 1.** `use_skill(id, target)` of ADR 0038 calls
   `Skills.use(who, id, { target = target })` with `ctx.args` already set.
   `can_use_skill(id, target)` runs phases 2 and 3 and stops. It pays nothing.
