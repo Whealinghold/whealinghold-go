@@ -79,9 +79,9 @@ listener to its own words (the seam for languages).
 - C13. Overhearing is `ev:overhear(who, "full" | "part")` in a `modify`
   hook. `Comm.partial(text, n)` keeps every n-th word and marks gaps.
   The same input always gives the same output.
-- C14. `tell`: the name matches an online character, exact, else a unique
-  prefix. No match and link dead give the same sentence. `tells off` and
-  an ignore give the same sentence.
+- C14. `tell`: the name matches an online character (`Who.reachable`, ADR
+  0059), exact, else a unique prefix. No match and link dead give the same
+  sentence. `tells off` and an ignore give the same sentence.
 - C15. Channel: on when chosen on, or nothing chosen and `default`, and the
   speaker may join. Only choices are saved. A speaker with it off is told.
   A channel the character may not join does not exist for them: not

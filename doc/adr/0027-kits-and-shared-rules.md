@@ -123,6 +123,9 @@ shipped verb and take it (ADRs 0050, 0051 and 0053 amend
 | **gender** | an opaque string on an NPC or species that a config map turns into a pronoun set (ADR 0057) | a pronoun set, or a field Lode asks a player for |
 | **emote** | a line about what a character does: a canned file or freeform text (ADR 0058) | a social command, a pose or a skill |
 | **adverb** | a word from a closed list that an emote may take (ADR 0058) | freeform text |
+| **who field** | a file that adds one piece of text to each line of `who`, such as a level or a title (ADR 0059) | a stat, or a species tag |
+| **badge** | a file whose words show next to a name in `who` while its `needs` hold (ADR 0059) | a tag (an opaque string on a species or an item) |
+| **title** | words a player shows in `who`, from an author's list or written by the player (ADR 0059) | a reputation title, which one may unlock |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -374,6 +377,7 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0031 parts 1 to 4; soft 0038, 0050, 0052 | ADR 0056 (virtual room servers: rooms built from a path, a grid and symbols, `World:path_of`, region fog bitmaps, the "around you" sentence) | ids, cells and the fog bitmap live in 0031's rules and map document; spawns, ambient senses and the sight gate are used only when built |
 | after 0012; soft 0050 | ADR 0057 (pronoun sets, `Pron`, `gender`, `/pronouns`) | it needs only the species field; the viewer rule uses the sight gate when built |
 | after 0053, 0057; soft 0038, 0050, 0051, 0052, 0054 | ADR 0058 (emotes: the `emote` mode of `Comm`, groups, adverbs, `emote info`, freeform) | it needs the `Comm` daemon and pronouns; the senses, hiding, NPC routines and the typo suggestion are used only when built |
+| after 0053; soft 0018, 0029 | ADR 0059 (`who`, fields, titles, badges, `Who.reachable`) | it needs the `tell` name match; reputation and the needs parser are used only when built |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

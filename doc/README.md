@@ -50,6 +50,7 @@ doc/
     npc.md               NPC contract: spawn, reset, routines, packs, loadout, loot points, corpses, attention (proposed)
     vis.md               light, sight, hidden things, stealth and blind/deaf senses: the contract (proposed)
     comm.md              say, whisper, tell, channels, voices: the contract (proposed)
+    who.md               who, titles, badges: the contract (proposed)
     objects.md           builder guide: rooms, items and NPCs in the `room { ... }` style (designed)
   prd/                   product requirements: what a feature should do for its users
     tactical-combat.md   optional ranged and tactical combat (draft)
@@ -113,6 +114,7 @@ doc/
     0056-virtual-room-servers.md  wilderness rooms from a grid and symbols (proposed)
     0057-pronouns-and-gender.md  pronoun sets, gender, player choice (proposed)
     0058-emotes.md              one emote command, groups, adverbs, targets, freeform (proposed)
+    0059-who-titles-and-badges.md  who, fields, titles, badges, colour as decoration (proposed)
 ```
 
 ## Rules

@@ -264,7 +264,8 @@ A **voice** is a file, `voices/<id>.lua`, in the style of ADR 0007:
 
 ### 5. Tell
 
-- `tell <name> <text>`. The name is matched against **online** characters: the
+- `tell <name> <text>`. The name is matched against **online** characters,
+  through `Who.reachable` (ADR 0059), so `who` and `tell` agree: the
   exact name, else a unique prefix, case ignored. More than one match lists the
   names in one sentence. No match, and a character who is link dead (kept
   only for a fight, so they cannot read), both answer "No one by that name is

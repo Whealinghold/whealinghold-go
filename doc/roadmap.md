@@ -136,7 +136,7 @@ survives a restart.
 These live in `lib/`, built on the efuns above.
 
 - **Bug reports, not done.** LLM or System One triage of reports, a retention sweep, and a `/bugs mine` command.
-- **Communications.** Channels, tell, say, whisper and party chat are designed in ADR 0053 (proposed). Still open: who, mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
+- **Communications.** Channels, tell, say, whisper and party chat are designed in ADR 0053 (proposed). Who, titles and badges are designed in ADR 0059 (proposed). Still open: mail and boards, with GMCP `Comm.Channel` for clients that show channel windows. Moderation tools (mute, filters) and a Discord bridge once the API exists.
 - **Moderation and support.** Reports on players, an audit trail, and session transcripts (snoop) for wizards if we decide privacy allows it. Needs a policy first.
 - **LLM-backed content.** NPC dialogue, help search, moderation assistance. The efun and `lode/daemons/llm.lua` exist (see `lib/llm.md`); no feature uses them yet.
 - Standard rooms, items and NPCs now that the object model is built.
@@ -175,6 +175,7 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Giving and receiving: NPC hand-in for quests, offers between players | 0055 | lib |
 | Pronouns and gender | 0057 | lib |
 | Emotes: groups, adverbs, targets, freeform | 0058 | lib |
+| Who list, titles and badges | 0059 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |
