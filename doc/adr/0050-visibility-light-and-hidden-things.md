@@ -6,8 +6,8 @@ A room has a light level, a number from -100 to 100. A species sees a range of
 that scale. A thing, such as an exit or an item, may be hidden until a
 character notices it. One gate, `Vis.sees`, answers "can this viewer perceive
 this?" for every list and every name a player can type. Lode supplies the
-numbers, the gate and the events. The game supplies what makes a character
-notice more, and every rule of stealth.
+numbers, the gate, one find method and one notice. The game supplies what makes
+a character notice more, and every rule of stealth.
 
 Words such as vampire, torch and darkvision are example words only. Lode
 names none of them (ADR 0027, vocabulary).
@@ -83,7 +83,8 @@ change.
   default `true`. A source counts when it is in the room, or carried by a
   living in the room, and not inside a closed holder (ADR 0048,
   `can_see_in`). An item with `light` and `lit = false` counts for nothing.
-  Putting a flame out is a game rule that sets `lit`. Lode has no fuel.
+  Putting a flame out is a game rule. It sets `lit` with `Vis.set_lit(item,
+  bool)`, which also runs `Vis.touch` (below). Lode has no fuel.
 - **`Vis.light(room)`** is `Room:light()` plus the `light` of every counting
   source, clamped to -100..100. It visits at most `vis.walk_cap` objects
   (default 200). Past that it stops and uses what it has, and the cap is
@@ -140,8 +141,22 @@ defaults, each kit, then the game, merged by id (ADR 0027):
   weight modifiers: the end of a skill effect (ADR 0045) or of a status
   (ADR 0028). Modifiers on a player belong to the status that set them and
   are not saved on their own. An NPC's are not saved.
-- A call to `mod` or `unmod` runs `Vis.touch(who)`, so the outcome is right
-  before the next command.
+- **`Vis.touch(who)`** works out the living's outcome again and, if it
+  changed, says the one sentence (below) and sends the notice
+  `sense_change`. It is the **one owner** of `sense_change`: nothing else
+  sends it (ADR 0052
+  adds hearing to the same call). It runs:
+  - on a call to `Sight.mod`, `Sight.unmod` or `Vis.set_lit`;
+  - for each living in the room, when an item with `light` enters or
+    leaves the room, or enters or leaves a holder there (`Room:_enter`
+    and `_leave`, and the holder's);
+  - from `Gear.changed` (ADR 0028), so a status or a worn item that
+    starts or ends a grant is covered;
+  - for a room whose `Room:light()` follows a clock, from the game's
+    clock subscriber (`Vis.touch_room(room)` touches each living in it).
+    A game that does not call it is still right at the next `look` or
+    move, which works the outcome out again.
+  So the outcome is right before the next command.
 
 ### The outcome and the detail
 
@@ -184,6 +199,9 @@ defaults, each kit, then the game, merged by id (ADR 0027):
   The changes that get a sentence are `seen` to `dark`, `seen` to `dazzled`,
   to or from `blind`, and back to `seen`. A change between `partial` and
   `full` is quiet. An NPC hears nothing.
+- **One sentence, not two.** When the change comes from a status that has
+  its own start or stop text (ADR 0052, "You are blinded for 3 rounds."),
+  that text is the one sentence and the outcome's sentence is not sent.
 - `look` with an outcome other than `seen` gives the sentence and the exits
   line. Reader mode says the same. No output relies on being redrawn.
 - Darkness and brightness block no command by a rule of their own. A name is
@@ -207,8 +225,13 @@ item and (as the seam for stealth) a living.
 - **`search`** is a command. It notices everything in the room whose
   `conceal` is at most `notice() + vis.search_bonus` (default 25). It takes
   one action and uses no timer. It is the same number on each try, so a
-  second `search` finds nothing more. A game that wants a roll writes a
-  `modify` hook on `vis_find`.
+  second `search` finds nothing more. A game that wants a roll adds a find
+  rule (see "Finding and the notice").
+  - **Its word is data** (ADR 0027, words come from `texts`): the verb is
+    `texts.verbs.search` in `game/config/vis.lua`. A game renames it, or
+    sets it to `false` to ship no verb and write its own command. This
+    needs the change to `doc/lib/commands.md` and `Cmd` named in
+    Consequences.
   - **With an outcome other than `seen`,** `search` can find hidden exits
     only, and no item and no living, because the gate hides them.
   - **When it finds nothing,** the sentence is `texts.vis.nothing` ("You find
@@ -228,6 +251,10 @@ item and (as the seam for stealth) a living.
   - For an **item** or a **living**, it is kept in memory until the
     character leaves the game. Objects have no stable id across a restart
     (see "Not decided here").
+  - **A living that hides again is not found any more.** A call to
+    `Vis.conceal` on a living (a new hide, ADR 0051) clears every found
+    entry about that living, for every viewer. So a re-hide gets a fresh
+    test, and the found set never outlasts the hide it was about.
 - **The sentence.** "You find a narrow door to the north." or "You find a
   small key." It is one short sentence from `texts.vis.found`.
 - **Not told apart from absent.** A name that matches only a thing the
@@ -251,9 +278,22 @@ It is used by:
 
 - `Room:describe` and the exits line (and `Room.Info`, ADR 0031);
 - the item and living lists of a room, and of a holder (ADR 0048);
+- room lines about an actor ("Bo arrives.", "Bo takes a sword."):
+  `Room:tell_room` asks the gate for each listener (ADR 0052), so a line
+  never names a living the listener does not see;
 - name matching in `take`, `drop`, `examine`, `look`, `give`, and every
   command that finds something by word. It is the same matching function for
-  all, so there is no command that leaks;
+  all, so there is no command that leaks. The match **skips** a thing the
+  viewer does not see and goes on to the next one, so a hidden sword does
+  not hide a seen sword of the same name. (Today `find_in` returns the
+  first match, `lode/std/living.lua`. It gains the viewer and the skip.);
+- one exception, **in a fight:** a fighter may name an opponent it is
+  already fighting even when it does not see it (ADR 0040's steady
+  names). The attack then has `sees = false` (ADR 0052). A fight line
+  about an actor the listener does not see uses the "Someone" form of
+  `Room:tell_room` (ADR 0052);
+- `Map.route` (ADR 0031), which never routes through an exit the walker does
+  not see;
 - `who` and `tell` are **not** filtered. Presence on the server is not the
   same as being in the room.
 
@@ -270,28 +310,36 @@ Stealth is not decided here. This ADR gives the seam:
 
 - A **living** has `conceal` like any thing. `Vis.conceal(who, id, n)`
   and `Vis.unconceal(who, id)` set and remove a modifier, which adds to the
-  living's own `conceal`. The gate reads it. A game can already hide a
+  living's own `conceal`. The gate reads it. `Vis.conceal` clears the found
+  entries about that living (above). A game can already hide a
   character with it, and can end it when the character attacks.
 - Lode ships no way to break it, no sounds, no opposed roll and no
   "you are spotted" rule. Those are ADR 0051's: cover spots, a watcher's
   attention state and `case`. It uses this seam and adds no second gate.
-- The `vis_find` event (below) is the one place a detection is decided.
+- `Vis.find` (below) is the one place a detection is decided.
 
-### Events
+### Finding and the notice
 
-| Kind | Stages | Data | Emitted |
-|------|--------|------|---------|
-| `sense_change` | `after` | `who`, `sense` (`sight`), `from`, `to` (outcomes), `room`, `light` | when a viewer's outcome changes (ADR 0052 adds `hearing`) |
-| `vis_find` | `base`, `modify`, `apply`, `after` | `who`, `thing`, `how` (`passive` or `search`), `reasons` | when a hidden thing would be found |
+This ADR adds no event kind (ADR 0020, "What earns a kind", and the list
+in ADR 0027). A find is decided by the one viewer, so it is a method. A
+change of outcome is only heard by others, so it is a notice.
 
-- `vis_find.base` checks `conceal` against `notice`. `modify` is for game
-  rules and may cancel with a sentence (a trap, a fog). `apply` is the one
-  write of the found set. Nothing else writes it.
-- `sense_change.after` is for a game: fear of the dark, a fumble, a quest
-  step. Lode ships no penalty. The outcome is in memory and is worked out
-  again at login.
-- ADR 0020's kinds grow by two (`sense_change` and `vis_find`). The count is
-  an open decision in ADR 0027.
+| Name | What it is | Data | When |
+|------|------------|------|------|
+| `Vis.find(who, thing, how)` | the one write of the found set | `how` is `passive` or `search` | when a hidden thing would be found |
+| `sense_change` | a notice (`Events.notify`) | `who`, `sense` (`sight`), `from`, `to` (outcomes), `room`, `light` | by `Vis.touch` only, when a viewer's outcome changes (ADR 0052 adds `hearing`) |
+
+- `Vis.find` asks the method `who:can_find(thing, how)`. The default
+  checks `conceal` against `notice`, then calls each config function in
+  `vis.find_rules` (merged by layer, ADR 0027). A rule may refuse with a
+  sentence (a trap, a fog) or add a roll. A game class may override the
+  method. `Vis.find` is the one write that adds to the found set. Nothing
+  else adds to it. The one other change is the clearing by `Vis.conceal`
+  (Hidden things). After the write it sends the notice `vis_find` with
+  `who`, `thing` and `how`, for a quest or a counter.
+- A subscriber of `sense_change` is for a game: fear of the dark, a
+  fumble, a quest step. Lode ships no penalty. The outcome is in memory
+  and is worked out again at login.
 
 ### Configuration
 
@@ -310,6 +358,7 @@ Stealth is not decided here. This ADR gives the seam:
         blind = "You cannot see.",
         found = "You find {thing}.",
         nothing = "You find nothing.",
+        verbs = { search = "search" },   -- false ships no verb
       },
     }
 
@@ -356,7 +405,9 @@ values (ADR 0052 adds `deaf`). No room, item or band id is a label.
   `outcome`, `sees`, modifiers and bands), `Room:light`, `Living:sight` and
   `notice`, the `light`, `lit` and `conceal` fields and the `sight` and
   `notice` species fields in the schema, the gate in the listing and the
-  naming paths, the `search` command, the events, the `vis` document, the
+  naming paths, the `search` command, `Vis.find`, the config list
+  `find_rules`, the notices `sense_change` and `vis_find`, the `vis`
+  document, the
   lint, a guide `doc/lib/vis.md`, and a builder help topic.
 - **Contracts change first** (`AGENTS.md`). The fields and calls are in
   `doc/lib/vis.md` (proposed). They move into `doc/contracts/object-model.md`
@@ -367,10 +418,18 @@ values (ADR 0052 adds `deaf`). No room, item or band id is a label.
   and a found hidden exit is a known exit. ADR 0034: a secret door is a
   door with `conceal`. ADR 0027: the vocabulary, the quantity list, the
   metric name and the build order. ADR 0012: the two species fields. ADR
-  0038: an NPC uses the gate.
-- **Soft dependencies.** Light, sight and the gate need nothing. The events
-  need ADR 0020. A timed light needs ADR 0013 and ADR 0017 only if a game
-  builds it. A saved found set needs `chardoc` (ADR 0027). A closed holder
+  0038: an NPC uses the gate. ADR 0040: in a fight, a fighter may name an
+  opponent it does not see (The gate).
+- **Shipped verbs take their word from `texts`.** `doc/lib/commands.md`
+  says a game file with a shipped verb is skipped, and `Cmd.add` raises for
+  one, so a shipped `search` could not be renamed or removed. This ADR
+  needs the rule of ADR 0027 there first: a shipped command whose word
+  comes from a system's `texts` is registered under that word, or not at
+  all when the word is `false`, and a game file may then take the freed
+  verb. ADRs 0051 and 0053 need the same.
+- **Soft dependencies.** Light, sight and the gate need nothing. The
+  notices need ADR 0020. A timed light needs ADR 0013 and ADR 0017 only if a
+  game builds it. A saved found set needs `chardoc` (ADR 0027). A closed holder
   hides a lit source only when ADR 0048 is built. A law runs with each
   absent.
 - A game that writes its own listing and does not call `Vis.sees` has turned
@@ -381,15 +440,19 @@ values (ADR 0052 adds `deaf`). No room, item or band id is a label.
   range, including an empty overlap; the detail at `edge` and for a range
   narrower than `2 * edge`; a modifier that widens and one that narrows;
   `blind`; one `sense_change` for each change of outcome and none inside
-  one; `sees` for a hidden exit, item and living, found and not found;
+  one, from a torch carried in or out, `Vis.set_lit` and a modifier;
+  one sentence, not two, for a status that blinds; a re-hide that clears
+  the found entries about a living; a name that skips a hidden thing and
+  matches a seen one of the same name; `sees` for a hidden exit, item and
+  living, found and not found;
   passive find and `search`, and the same result from a second `search`;
   a name that matches only a hidden thing refused as it is for no thing;
   a hidden exit in neither `exits` nor `stubs`, and in `exits` once found;
-  a found exit that survives save and load; a `vis_find` `modify` that
-  cancels; a `can_see` that refuses; and a viewer with a range that covers
-  none of the rooms. It runs with no kit, with the fantasy kit and with the
-  cyber test kit. It is checked with mutation tests through `scripts/capped`
-  (`AGENTS.md`).
+  a found exit that survives save and load; a find rule that refuses and
+  an override of `can_find`; a `can_see` that refuses; and a viewer with a range
+  that covers none of the rooms. It runs with no kit, with the fantasy kit and
+  with the cyber test kit. It is checked with mutation tests through
+  `scripts/capped` (`AGENTS.md`).
 - Accessibility: the sentence comes once, when the outcome changes. Every
   outcome still says the exits. A hidden thing and an absent one sound the
   same. A found thing is one short sentence. No timer, no colour, and no
@@ -398,7 +461,7 @@ values (ADR 0052 adds `deaf`). No room, item or band id is a label.
 ## Not decided here
 
 - **Stealth and detection.** ADR 0051 (cover, attention, casing). This ADR
-  gives the seam (`conceal` on a living and `vis_find`).
+  gives the seam (`conceal` on a living and `Vis.find`).
 - **Stable ids for items.** A found hidden item is forgotten at logout,
   because clones have none. A blueprint path plus a room id may work for
   fixed scenery.

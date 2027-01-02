@@ -30,9 +30,10 @@ Facts we checked:
 - ADR 0040: `Combat.attack` emits `living_attack`. Its `modify` stage is where
   "cover, range, line of sight" go. `Combat.preview` runs the same hooks so a
   refusal is told at choice time. Lode knows no damage formula.
-- `Room:tell_room(text, except)` sends a line to every living in a room. It
-  has no idea what sense a line needs. "X arrives", "X takes a sword" are
-  sights. Speech is a sound.
+- `Room:tell_room(text, except)` sends a line to every living in a room but
+  one. It has no idea what sense a line needs, and it names the actor to
+  every listener (`lode/std/room.lua`, `lode/std/living.lua`). "X
+  arrives", "X takes a sword" are sights. Speech is a sound.
 - `conventions.md`: `std` owns relationships and events, the game owns
   quantities and rules of play.
 
@@ -47,9 +48,14 @@ What a screen-reader player needs:
 
 - One sentence when a sense goes, with how long it lasts, and one when it
   returns.
-- A blind player is not told what only sight shows. A deaf player is not told
-  what only hearing gives. Neither is told that something was left out,
-  because that would give away what they cannot perceive (ADR 0050).
+- A blinded character is not told what only sight shows. A deafened
+  character is not told what only hearing gives. Neither is told that
+  something was left out, because that would give away what they cannot
+  perceive (ADR 0050).
+- Reader mode (`doc/driver/output.md`) is a setting of the player's client
+  and is independent of the `blind` grant, which is a fact about the
+  character. No accommodation changes a game rule, and a blinded
+  character's lines work in reader mode like any others.
 - Speech cannot be glanced at twice, so a status that ends says so once.
 
 Alternatives we weighed:
@@ -109,47 +115,69 @@ Nothing new is decided here. ADR 0050 already does it: the outcome is
 
 ### What a deaf living gets
 
-- **Room lines have a sense.** `Room:tell_room(text, except, sense)` takes an
-  optional third argument, `"sight"` or `"sound"`. With none, the line goes
-  to everyone, as now. A blind living does not receive a `sight` line and a
-  deaf one does not receive a `sound` line. Lode marks its own lines: an
-  arrival, a departure, a take and a drop are `sight`. `say`, `whisper` and an
-  NPC's speech (ADR 0038, idle lines and reactions) are `sound`. An emote is
-  `sight` unless its author says otherwise. A game marks its own lines the
-  same way. `say` and `whisper` are sent by `Comm` (ADR 0053), which
-  asks the same `Senses.hears` test because each listener may get other words.
+- **Room lines have a sense and an actor.**
+  `Room:tell_room(text, except, sense, opts)`:
+  - `except` is one living or a list of livings that get nothing (a
+    whisper's notice leaves out both the speaker and the target).
+  - `sense` is `"sight"`, `"sound"` or nil. With none, the line goes to
+    everyone, as now. A blind living does not receive a `sight` line and a
+    deaf one does not receive a `sound` line.
+  - `opts.actor` is the living the line is about, and `opts.someone` is
+    the same line with "Someone" in place of its name. For each listener,
+    `Vis.sees(listener, actor)` (ADR 0050) decides: seen, the line as it
+    is; not seen, the `someone` line if the line is not a `sight` line and
+    `opts.someone` is given; else no line. So "Bo arrives." never reaches
+    a listener in the dark, or one that Bo is hidden from (ADR 0050, ADR
+    0051), and a sound from a living nobody sees is "Someone ...". With no
+    `Vis` built, every listener sees the actor.
+  Lode marks its own lines: an arrival, a departure, a take and a drop are
+  `sight`, with the moving or taking living as `actor`. `say`, `whisper` and
+  an NPC's speech (ADR 0038, idle lines and reactions) are `sound`. When
+  emotes exist, an emote is `sight` unless its author says otherwise. A game
+  marks its own lines the same way. `say` and `whisper` are sent by `Comm`
+  (ADR 0053), because each listener may get other words. `Comm` uses the
+  same two tests, `Senses.hears` and the actor rule above, so a `sound` line
+  and a say agree.
 - **A private line is never filtered.** `tell`, the channels, a status
-  sentence and a system message are not room sounds. A deaf player may still
-  read `tell` and `who`, as a blind player may (ADR 0050).
-- **Nothing says what was left out.** A deaf player is not told that someone
-  spoke. The line is not sent.
+  sentence and a system message are not room sounds. A deafened character
+  may still read `tell` and `who`, as a blinded one may (ADR 0050).
+- **Nothing says what was left out.** A deafened character is not told that
+  someone spoke. The line is not sent.
 - **The status says it.** The one sentence on gaining or losing a sense is
   the status's own text, or `texts.senses` when the status has none: "You
   cannot hear." and "You can hear again.", "You cannot see." (ADR 0050) and
-  "You can see again."
+  "You can see again." It is one sentence: a status text **replaces** the
+  outcome sentence of ADR 0050, and the two are never both sent.
 - **An NPC that is deaf** notices no noise. `Stealth.noise` (ADR 0051) skips
   it, and a `noise` cause never raises its attention. What it can see it still
   sees. **An NPC that is blind** sees nothing by ADR 0050's gate, so it gets
   no `seen` cause and no `near` cause. Its routine goes on.
 - A deaf living still speaks. Nothing here stops a command.
 
-### Events
+### The notice
 
-No new kind. ADR 0050's `sense_change` is the one event for every sense.
-It gains the value `hearing` in its `sense` field:
+No new kind. ADR 0050's notice `sense_change` (`Events.notify`, ADR 0020)
+is the one notice for every sense. It gains the value `hearing` in its
+`sense` field:
 
-| `sense` | `from` and `to` | Emitted |
+| `sense` | `from` and `to` | Sent |
 |---------|-----------------|---------|
 | `sight` | outcomes (ADR 0050) | when a viewer's outcome changes |
 | `hearing` | booleans: can hear | when a living's `deaf` turns true or false |
 
-- One kind for all senses keeps ADR 0020's list short, and a later sense
-  (smell) is a new value, not a new kind. It is `after`: a game reads it, and
-  a hook may speak one sentence or start a follow-up. Lode ships no penalty
-  and no fear.
-- It is emitted from `Gear.changed` (ADR 0028), which runs when a status
-  starts or ends or an item is worn, so the event is true at the time.
-- ADR 0020's kinds do not grow. Only ADR 0050's `sense_change` is touched.
+- One notice for all senses keeps the names few, and a later sense
+  (smell) is a new value, not a new notice. A game's subscriber reads it
+  and may speak one sentence or start a follow-up, with the rights of an
+  `after` hook. Lode ships no penalty and no fear.
+- It has **one owner**, `Vis.touch(who)` (ADR 0050), which now works out
+  hearing as well as sight and sends `sense_change` whenever either
+  changes. `Gear.changed` (ADR 0028) calls it, and `Gear.changed` runs when
+  a status starts or ends or an item is worn or removed, so the notice is
+  true at the time. A worn source that is destroyed (`destruct`) must also
+  reach `Gear.changed`: ADR 0028 says today that it emits nothing, and is
+  amended (see Consequences).
+- ADR 0027's list of kinds does not grow. Only ADR 0050's notice
+  `sense_change` is touched.
 
 ### Exposing it to the combat system
 
@@ -163,13 +191,18 @@ gives them in three ways and ships no penalty in any:
      when the target is hidden from it, or when `can_see` refuses.
    - `seen` is `Senses.sees(target, attacker)`, the same from the other side.
    `Combat.preview` computes the same two, so a hook's penalty is told at
-   choice time.
+   choice time. `base` runs before `apply`, where an attack ends a hide
+   (ADR 0051), so `seen` is false for an attacker that was hidden.
+   `sees = false` is reached when a fighter names an opponent it is
+   already fighting and does not see (ADR 0050, The gate), or by
+   auto-target. A fight line about an actor a listener does not see uses
+   the "Someone" form of `tell_room`.
 2. **The calls.** A hook or a method may call `Senses.blind`, `Senses.deaf`,
    `Senses.sees` and `Senses.hears` on any living, and read the grants with
    `Effects.has`. The armour, the chance and the damage rules stay the game's.
-3. **The event.** `sense_change` (`sense` is `sight` or `hearing`) is an
-   `after` event. A game that keeps a combat state (a "flustered" status on
-   the first blow, a free attack against a blind fighter) hangs it there.
+3. **The notice.** `sense_change` (`sense` is `sight` or `hearing`). A
+   game that keeps a combat state (a "flustered" status on the first blow,
+   a free attack against a blind fighter) subscribes to it.
 
 What the fantasy kit ships are **samples**, and only samples. One hook,
 `living_attack.blind_penalty`, is in the kit's files. It reads
@@ -227,8 +260,8 @@ the caster or on another, player or NPC.
 - **`Senses.cure(who, sense, opts)`** takes `sense` as `"sight"` or
   `"hearing"`. It removes every **dispellable** status on `who` that grants
   `blind` (for `"sight"`) or `deaf` (for `"hearing"`), through the normal
-  status end (ADR 0028), so the `stop` sentence, `sense_change` and
-  every hook run as for a natural end. `opts.max` limits
+  status end (ADR 0028), so the `stop` sentence, `sense_change` and the
+  `status_end` notice run as for a natural end. `opts.max` limits
   how many are removed, oldest first. It answers the number removed and
   `still`, true if the living still cannot see or hear.
 - **It is found by the grant, not by a tag.** An author need not tag a status
@@ -318,27 +351,33 @@ hearing), so the label has seven values. No new name.
 
 ## Consequences
 
-- No driver change. The work is `lode/util/senses.lua`, the two-line change
-  to `Room:tell_room` and the calls that should mark a sense, a `can_hear`
+- No driver change. The work is `lode/util/senses.lua`, the change to
+  `Room:tell_room` (a sense, an actor, a list for `except`) and the calls
+  that should mark a sense and an actor, a `can_hear`
   default on `Living`, the two `living_attack` fields, the `hearing` value of
   `sense_change`, the lint, the kit samples, a guide and a builder help topic.
 - **Contracts change first** (`AGENTS.md`). The grants, `Senses`, the room
   line sense, the `living_attack` fields and the cure are in
   `doc/lib/vis.md` (proposed). `doc/lib/npc.md` holds one line: a deaf NPC
   ignores noise. The fields move into the built guides when they are built.
-- **Other ADRs are amended.** ADR 0028: Lode reads two grants. ADR 0050: a
+- **Other ADRs are amended.** ADR 0028: Lode reads two grants, and a worn
+  source that is destroyed reaches `Gear.changed`, so `Vis.touch` runs and
+  `sense_change` is sent (today that ADR says it sends nothing). ADR
+  0050: a
   `blind` grant counts as the modifier, `Room:tell_room` has a sense, the
   `vis{event}` value `deaf`, and the "sound" item of "Not decided here"
   points here for hearing. ADR 0051: a deaf NPC ignores `Stealth.noise`, a
   blind NPC gets no causes. ADR 0040: `living_attack` data gains `sees` and
-  `seen`. ADR 0027: the vocabulary (`sense`), the event count and the build
-  order.
+  `seen`. ADR 0027: the vocabulary (`sense`) and the build order.
 - **Soft dependencies.** Grants and statuses need ADR 0028. Sight needs ADR
   0050. The skill samples need ADR 0045. The combat fields need ADR 0040. The
   hearing filter of `tell_room` needs only the lib. A law runs with each
   absent.
 - Needs a lexlegis law with a model of livings with grants, a room and lines
   with each sense: a `sight` line reaches a deaf living and not a blind one;
+  a line with an actor reaches a listener that sees the actor as it is, a
+  `sound` line gives the "Someone" form to one that does not, and a `sight`
+  line gives it nothing; an `except` list leaves out each living in it;
   a `sound` line reaches a blind living and not a deaf one; a line with no
   sense reaches both; a private line reaches both; `Senses.blind` for a
   grant, a modifier and both; a status that ends restores the sense and
@@ -357,8 +396,9 @@ hearing), so the label has seven values. No new name.
 - Accessibility: one sentence when a sense goes, with how long it lasts,
   and one when it returns. The time is said once and is never counted down.
   A filtered line is not replaced by a note that it was filtered. A cure
-  says what it did, and when it could not. A blind and a deaf player
-  still read `tell` and every private line. No timer text and no colour.
+  says what it did, and when it could not. A blinded and a deafened
+  character still read `tell` and every private line. Reader mode is
+  independent of the `blind` grant. No timer text and no colour.
 
 ## Not decided here
 

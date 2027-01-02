@@ -35,7 +35,8 @@ Facts we checked:
   `after`). A seal may only **tighten**. A core hook cannot be removed.
 - ADR 0027: one metric name for each system, one `event` label of at most 8
   values. Per-character documents go through `chardoc`, and deleted with the
-  character. The event kinds already exceed the law (about 70 against 63).
+  character. ADR 0027 keeps a closed list of 22 Lode kinds, and
+  `comm_send` is on it.
 - ADR 0038: NPCs `say` in idle lines and routines, under a speech floor.
 - `doc/lib/commands.md`: the audit log holds who and which command,
   **never the arguments**. A word that may start a chat line is a slash
@@ -103,7 +104,7 @@ list.
 
 - **Voiced** means the species voice (part 2) gives the line its verb and its
   respelling. `tell` and a channel are **telepathic**: no voice, no sound, so a
-  deaf or mute player may still use them. That a mode is voiced is
+  deafened or mute character may still use them. That a mode is voiced is
   `comm.modes.<mode>.voiced` in config, so a game may change it.
 - `tell` needs no skill and has no range. The policy `Living:can_tell(to)`
   has a dull default of `true`, so a game may gate it (a skill, a ward, a
@@ -111,7 +112,16 @@ list.
 - **A bare line is not speech.** A line that is not a command goes to the
   unknown-input reply (ADR 0054): it may be a typo, and it is never said to
   anyone. To speak a player types `say <text>` or `'<text>`. A game that
-  wants chat on a typo names the shipped handler `lode/cmds/unknown_say`.
+  wants chat on a typo names the shipped handler `lode/cmds/unknown_say`,
+  which says the line to the room. Today's bare line goes to the whole
+  server (`Master:input`), so this is not the old behaviour: the old one
+  is the `ooc` channel.
+- **Words are data** (ADR 0027): each verb this ADR adds (`say`,
+  `whisper`, `tell`, `reply`, `/channels`, `/ignore`, `/history`) is
+  `texts.verbs.<name>` in `game/config/comm.lua`. A game renames one, or
+  sets it to `false` to ship no verb and write its own command. This
+  needs the `Cmd` change named in Consequences. `'` is not a word and
+  stays.
 - NPCs use the same `say`. An NPC's idle line and a routine's `say` call
   `Comm.say(npc, text)`, so its species voice and a listener's deafness
   apply, and ADR 0038's speech floor still decides whether it may speak.
@@ -145,11 +155,12 @@ A **voice** is a file, `voices/<id>.lua`, in the style of ADR 0007:
   voice, else `normal`. A game overrides the method for a status or an item
   (a mask, a polymorph). A drunk is one hook that changes `ev.data.heard`.
   An unknown id is `normal`, and `check-game` reports it.
-- **The speaker hears themselves plain.** "You say, ..." has the words as
-  typed. Everyone else gets the respelled words. Nobody gets a voice they did
-  not ask for on a `tell`.
+- **The speaker hears themselves plain.** "You say, ..." has the cleaned
+  words (`plain`, part 8). Everyone else gets the respelled words. Nobody
+  gets a voice they did not ask for on a `tell`.
 - **What a listener gets.** The line has two halves that markup already
-  splits, and the text is escaped after the respelling:
+  splits. Every text is escaped **once**, in `apply`, after the respelling
+  and after every hook:
 
       Ann hisses, "{visual}Yessss, I ssee.{/visual}{reader}Yes, I see.{/reader}"
 
@@ -160,32 +171,41 @@ A **voice** is a file, `voices/<id>.lua`, in the style of ADR 0007:
   can opt out. Respelling may at most double the text and never adds a
   newline, a brace or a control character: the seal (part 8) checks.
 - **Language** (understanding a voice) is **not decided here**. The seam is
-  the `apply` stage, which builds the line for each listener. A later
-  language system sets what a listener gets there, and the speaker's text
-  never changes.
+  `ev.data.lines`, a table from a listener to the words that listener
+  gets. A `modify` hook may set an entry (a later language system is such
+  a hook, and hooks may not run at `apply`, ADR 0020). The seal checks each
+  entry as it checks `heard`, and `apply` gives a listener its entry, else
+  `heard`. The speaker's text never changes.
 
 ### 3. Say
 
 - `say <text>` reaches every living in the room except the speaker. A listener
   who is deaf gets nothing, and is not told (`Senses.hears`, ADR 0052). With
   no `Senses` built the room hears all. `Room:tell_room` is **not** used for
-  speech, because each listener may get different words (part 2). `Comm` asks
-  the same `Senses.hears` test, so a `sound` line and a say agree.
-- **Who said it.** A listener who cannot see the speaker (`Vis.sees`, ADR
-  0050: a dark room, a hidden speaker, a blind listener) hears "Someone
-  says, ..." (`texts.someone`) and never the name. Lode has no second rule for
-  this. The same test names the speaker in a whisper and in its notice.
-- **Speaking ends a hide.** Aloud, a hidden speaker is no longer hidden. With
-  `comm.breaks_hide.say` true (default), `Stealth.break(speaker, "speech")`
-  runs before the line is delivered, so no one hears "Someone says" from a
-  place that the room says is empty (ADR 0050: a hidden thing cannot be told
-  from an absent one). `whisper` does not break a hide by default.
+  speech, because each listener may get different words (part 2). `Comm`
+  uses the same two tests as `tell_room` with an actor (ADR 0052), so a
+  `sound` line and a say agree.
+- **Who said it.** The actor rule of `tell_room` (ADR 0052): a listener who
+  cannot see the speaker (`Vis.sees`, ADR 0050: a dark room, a hidden
+  speaker, a blind listener) hears "Someone says, ..." (`texts.someone`)
+  and never the name. Lode has no second rule for this. The same test names
+  the speaker in a whisper and in its notice.
+- **Speaking ends a hide.** Aloud, a hidden speaker is no longer hidden. The
+  tunable default hook `comm_send.breaks_hide` (ADR 0020), at `base`, sets
+  `ev.data.break_hide` from `comm.breaks_hide.<mode>` (`say` true, `whisper`
+  false). `apply` then runs `Stealth.break(speaker, "speech")` first, and
+  only after it works out, for each listener, whether the speaker is seen.
+  So no one hears "Someone says" from a place that the room says is empty
+  (ADR 0050: a hidden thing cannot be told from an absent one). A game that
+  lets a hidden character speak unheard of removes or replaces the hook.
 - **Noise.** After the line, `Stealth.noise(room, amount, "speech", {who =
   speaker})` runs with `comm.noise.say` (default 0: Lode has no opinion, a kit
   sets it). A whisper uses `comm.noise.whisper` (default 0).
 - **A reaction.** Every living in the room that hears gets the call
-  `who:on_hear(ev.data)`, default nothing. `ev.data.plain` is what was typed,
-  never the respelled text, so an NPC that matches a word matches it. It is
+  `who:on_hear(ev.data)`, default nothing. `ev.data.plain` is the cleaned
+  words (part 8: control characters gone, spaces joined, emoji expanded),
+  not escaped and never respelled, so an NPC that matches a word matches
+  it. Code that shows it escapes it first. It is
   the seam for NPC dialogue (ADR 0038, ADR 0008). It is a hook on a living,
   not a command, so it does not change the speech floor.
 - **Directed speech** (`say to Bo ...`) is not decided here.
@@ -203,7 +223,10 @@ A **voice** is a file, `voices/<id>.lua`, in the style of ADR 0007:
 - **A notice for the room.** By default the room sees that a whisper
   happened, never what: `Ann whispers to Bo.`, a `sight` line, so a blind
   listener does not get it and a deaf one does. It goes only to those who can
-  see the speaker (`Vis.sees`). It is the social fact that a secret was passed.
+  see the speaker: it is `tell_room(line, { speaker, target }, "sight",
+  { actor = speaker })` (ADR 0052), which leaves out both and gives no
+  "Someone" form to a `sight` line. It is the social fact that a secret was
+  passed.
   `comm.whisper_notice` (default `true`) turns it off.
   **Design question for Andy:** "audible only to the person" holds, but a
   room still learns that a whisper took place. Off is one line of config.
@@ -284,31 +307,39 @@ A **channel** is a file, `channels/<id>.lua`:
 | `can_join(who)` | optional function: a game rule on top of `join` |
 | `audience` | `"all"` (default), `"party"`, or `function(speaker) -> list` |
 | `history` | lines kept for each listener, up to the global cap |
-| `rate` | lines a minute one speaker may send on it |
 
 - **Lode ships two channels:** `ooc` (`default = true`, for everyone) and
   `staff` (`join = "moderator"`, `default = true` for those who may). Both are
   neutral. A game adds its own files, or removes one with `false` (ADR 0027,
   merge by id). Lode ships `party` too, which exists when ADR 0033 does.
+- **A channel a character may not join does not exist for them.** It is not
+  in `/channels`, the unknown-input reply never suggests its id (ADR 0054),
+  and `<id> <text>` or `/channels on <id>` gets the unknown-input reply, as
+  a word that is not a command does. So `staff` is never shown to a player,
+  and "Staff is off." is said only to someone who may join it.
 - **On and off.** A channel is on for a character if they chose on, or they
   chose nothing and it is `default`, and they may join it. Only the
   **choices** are saved, so a new default channel turns on for everyone who
   never chose, and a character whose `join` rises stops getting it with no
   migration. `/channels` says it in one sentence: "Channels: OOC on, Staff
   off, Party on." (`Text.list`). `/channels on <id>` and `/channels off <id>`
-  each answer one sentence: "OOC is off."
+  each answer one sentence: "OOC is off." Only a channel the character may
+  join is listed or answered (above).
 - **Speaking.** `<id> <text>`, for example `ooc hello`:
   "OOC, Ann: Hello." The speaker's own copy is
   "OOC, you: Hello." A character speaks only on a channel they have **on**:
   with it off they hear "OOC is off. Type /channels on ooc." This keeps
   a player from talking into a channel they cannot hear. A channel id is
   a **plain verb**, because speaking is something a character does (the rule
-  of ADR 0054). `Comm` registers each id with `Cmd.add(id, fn)`, and again
-  after `Cmd.reload()`, which forgets added verbs. `Cmd.add` makes a verb
-  for every role, with no audit, which suits a channel (the audit never holds
-  text). It sets `needs_room`, so a player still arriving cannot speak. An
-  optional `opts` argument of `Cmd.add` with `needs_room = false` is a small
-  change to `lode/cmds/cmd.lua` that this needs. **A sentence that starts
+  of ADR 0054). `Comm` registers each id with `Cmd.add(id, fn)`. `Cmd.add`
+  makes a verb for every role, with no audit, which suits a channel (the
+  audit never holds text); `fn` checks `join` and `can_join` and gives the
+  unknown-input reply to anyone else (above). `Cmd.add` already sets
+  `needs_room = true`, so a player still arriving cannot speak, and no
+  change is needed for that. **`Cmd.reload()` forgets added verbs** and
+  gives no way to add them again (`lode/cmds/cmd.lua`), so this needs an
+  amendment to `Cmd` first: verbs added with `Cmd.add` are kept across
+  `Cmd.reload()` (see Consequences). **A sentence that starts
   with a channel id goes to the channel**, so an author picks ids that are not
   sentence starters (`ooc`, not `chat`). The speaker hears their own line
   back, so a mistake is heard at once. The lint warns on an id that is a
@@ -355,7 +386,12 @@ A **channel** is a file, `channels/<id>.lua`:
   list, one sentence). It holds at most `comm.ignore_max` names (default 50),
   by **character name**, saved in the `comm/` document. An ignored character's
   `say`, `whisper`, `tell`, channel and party lines are not delivered to the
-  one who ignores, and the speaker is **never told**. Speaking to an ignorer
+  one who ignores, and the speaker is **never told**. The list is also read
+  by `Requests` (ADR 0055, `lode/util/requests.lua`): a party invite, a
+  party request or a gift offer from an ignored name is refused with the
+  same sentence as an opt-out, so the sender learns nothing. This ADR owns
+  the list, and `Comm.ignores(who, name)` is the one way to read it.
+  Speaking to an ignorer
   looks like speaking to anyone: the line is sent, and an ignorer does not
   hear it. A `tell` is the one mode that answers, and it gives the same
   sentence as `tells off` (part 5).
@@ -373,18 +409,20 @@ A **channel** is a file, `channels/<id>.lua`:
 
 `comm_send` is the one new kind. `ev.data` is:
 
-    { mode, speaker, plain, heard, target, channel, room, audience,
-      voice, overheard, notice }
+    { mode, speaker, plain, heard, lines, target, channel, room,
+      audience, voice, overheard, notice, break_hide }
 
-`plain` is the words as typed, cleaned. `heard` is the voiced text.
+`plain` is the words as typed, cleaned (below), not escaped. `heard` is
+the voiced text. `lines` maps a listener to its own words (part 2), empty
+by default. Nothing is escaped until `apply`.
 
 | Stage | Lode does | A hook may |
 |-------|-----------|------------|
-| `base` | finds the audience, the room, the voice, `plain` | set a fact (for example a game's own audience) |
-| `modify` | respells `heard` by the voice (`comm_send.voice`, a tunable default) | change `heard`, add an overhearer, add a listener |
-| `cap` | cuts `heard` to twice `max_len` | tighten |
+| `base` | finds the audience, the room, the voice, `plain`; `comm_send.breaks_hide` (a tunable default) sets `break_hide` | set a fact (for example a game's own audience) |
+| `modify` | respells `heard` by the voice (`comm_send.voice`, a tunable default) | change `heard`, set `lines`, add an overhearer, add a listener |
+| `cap` | nothing | tighten |
 | `seal` | see below | cancel only |
-| `apply` | delivers, writes history, sets the `reply` target, sends GMCP | nothing |
+| `apply` | `Stealth.break` if `break_hide`; then for each listener the name or "Someone", escapes, delivers, writes history, sets the `reply` target, sends GMCP | nothing |
 | `after` | noise, the `on_hear` calls, the metric | react |
 
 - **Before the event,** every call of part 10 first checks what needs no
@@ -397,17 +435,22 @@ A **channel** is a file, `channels/<id>.lua`:
   talking too fast." with no wait time, so nothing is timed for a listener.
   The driver's input flood control runs before all this.
 - **Cleaning.** `plain` has its control characters and newlines removed, its
-  ends trimmed, runs of spaces made one, then `Emoji.expand` (`emoji.md`)
-  and `escape`. Nothing a player types can inject markup.
+  ends trimmed, runs of spaces made one, then `Emoji.expand` (`emoji.md`).
+  It is not escaped here. `apply` escapes every text it sends once, after
+  the respelling and every hook, so nothing a player types, and nothing a
+  voice or a hook writes, can inject markup, and nothing is escaped twice.
 - **The seal is Lode code that only tightens.** After every hook, it:
   1. removes every audience member who ignores the speaker, who has a
      `tells` or channel opt-out for this line, or who is deaf when the mode
      has a sound sense;
   2. removes the speaker from their own audience (the speaker's copy is
      built separately);
-  3. checks `heard` has no control characters, no newline, and is not over
-     twice `max_len`, and on a failure uses `plain`;
-  4. clears `overheard` for anyone removed by 1.
+  3. checks `heard`, each entry of `lines` and each string in `overheard`:
+     no control character, no newline, no more `{` or `}` than `plain`
+     has, and not over twice `max_len`. On a failure `heard` becomes
+     `plain`, and a bad entry is dropped (the listener gets `heard`). This
+     is the one length limit: `cap` cuts nothing;
+  4. clears `overheard` and `lines` for anyone removed by 1.
   So **no hook, kit or game file can route a line to someone who opted out**,
   and a voice can never inject markup or grow without end.
 - `hooks/comm_send/voice.lua` is the tunable default that respells. A game
@@ -423,13 +466,14 @@ A **channel** is a file, `channels/<id>.lua`:
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `max_len` | 240 | longest `plain`, in characters |
-| `rate` | `{ say = 30, whisper = 20, tell = 20, channel = 12 }` | lines a minute, per speaker and per mode |
+| `rate` | `{ say = 30, whisper = 20, tell = 20, channel = 12 }` | lines a minute, per speaker and per mode (one value for every channel) |
 | `history` | 50 | lines kept for each player (at most 200) |
 | `ignore_max` | 50 | names on an ignore list |
 | `whisper_notice` | `true` | the room sees that a whisper happened |
 | `breaks_hide` | `{ say = true, whisper = false }` | speech ends a hide |
 | `noise` | `{ say = 0, whisper = 0 }` | `Stealth.noise` amounts |
 | `modes` | see part 1 | `voiced` for each mode |
+| `texts.verbs` | the plain words | each verb's word, or `false` for none |
 
 Each number must be a whole number of 1 or more (`breaks_hide` and `noise`
 take 0), or the file fails to load with a message.
@@ -443,7 +487,7 @@ take 0), or the file fails to load with a message.
   an ignore) and `filtered` (removed by the seal for another reason). No
   speaker, listener, channel id or voice is a label. The `command` metric
   counts each verb already, so a channel's use is not counted again.
-  `events{kind}` gains one value, `comm_send`.
+  `comm_send` counts in `events{family}` under the noun `comm` (ADR 0020).
 
 ### 10. Calls
 
@@ -520,8 +564,8 @@ Each step is shippable alone.
   opaque `voice` field. ADR 0033: `party say` is decided here, and a held
   member is skipped. ADR 0027: the vocabulary gets **channel** (a named chat
   line with members) and **voice** (a species' way of speaking); `comm_send`
-  is one more event kind, **about 70, still over the 63** of ADR 0020's law
-  until the open decision in ADR 0027 is made; the metric name `comm{event}`;
+  is on its closed list of kinds (ignore, deafness, languages and hiding are
+  rules from outside the speaker); the metric name `comm{event}`;
   and a row in the build order. ADR 0052: a `say` is a `sound` line sent by
   `Comm`, not by `tell_room`, with the same `Senses.hears` test. ADR 0038:
   an NPC's `say` goes through `Comm.say`.
@@ -533,6 +577,10 @@ Each step is shippable alone.
   and gone at disconnect. A moderation log, a snoop and a mute need a policy
   first (`doc/roadmap.md`), and nothing here blocks one: the `comm_send`
   `after` stage is the place, and it sees `plain`.
+- **`Cmd` changes first** (`doc/lib/commands.md`, `lode/cmds/cmd.lua`):
+  shipped verbs take their word from `texts` and may be `false` (ADR 0050,
+  Consequences), and verbs added with `Cmd.add` are kept across
+  `Cmd.reload()`, so channel verbs survive a reload.
 - Needs a lexlegis law with a model of players, a room, ignores, opt-outs,
   deafness, hiding and a party:
   - a `say` reaches exactly the livings in the room who can hear, and the
@@ -551,8 +599,16 @@ Each step is shippable alone.
   - a reader-mode client gets `plain`, and the verb, in every voiced line;
   - `tell` to a link-dead or absent character gives one sentence, and to an
     ignorer gives the same sentence as `tells off`;
-  - a hidden speaker is not heard as "Someone" (the hide ends first), and a
-    dark room gives "Someone" and never a name;
+  - a hidden speaker is not heard as "Someone" (the hide ends first, in
+    `apply`, before the names are chosen), and a dark room gives "Someone"
+    and never a name;
+  - a `lines` entry reaches only its listener, and a bad one is dropped by
+    the seal; a voice that adds a brace falls back to `plain`; every text
+    is escaped exactly once;
+  - a channel the character may not join is not listed, not suggested,
+    and answers with the unknown-input reply;
+  - a party invite or gift offer from an ignored name is refused with the
+    opt-out sentence (ADR 0055);
   - a party line reaches the other present members, never the speaker and never
     a held member, and holds no room name;
   - the rate limit refuses the line after the limit, without a wait time, and
@@ -575,8 +631,8 @@ Each step is shippable alone.
 
 ## Not decided here
 
-- **Languages.** Whether a listener understands a voice. The seam is the
-  `apply` stage, which builds each listener's line.
+- **Languages.** Whether a listener understands a voice. The seam is
+  `ev.data.lines`, set by a `modify` hook and checked by the seal (part 2).
 - **Shout, yell and distance.** A sound in the next room. ADR 0052 has the
   same gap. `Comm` is one room for `say`.
 - **Directed say** (`say to Bo ...`), **emotes** and **poses**.

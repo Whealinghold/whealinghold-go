@@ -16,7 +16,8 @@ Facts we checked:
   same way (`doc/lib/commands.md`, "Rules"). So `lokk` is shouted to the
   server, and the player gets no sign that it was a typo.
 - `Master:input` tries, in order: `Cmd.run` for commands that work during a
-  question, a leading `'`, `Cmd.run`, then the game's slash table
+  question, an open question (`lode/util/modal.lua`, which takes the line
+  before any command), a leading `'`, `Cmd.run`, then the game's slash table
   (`Master:command("/name", fn)`, kept in `self.slash`), and last chat. A
   slash verb is a command file with `slash = true`, found as `/name`. A plain
   game verb is `Cmd.add(verb, fn)`. `self.slash` verbs are not in the command
@@ -36,7 +37,7 @@ What a player needs: to know at once that the line did nothing, that it was
 not said to anyone, and what to try next.
 
 What the owner needs: their own words and their own rules, with no edit to
-Lode. A game with a chatty world wants the old behaviour. A game for
+Lode. A game with a chatty world wants a typo said aloud. A game for
 newcomers wants a link to its own start topic.
 
 Alternatives we weighed:
@@ -86,10 +87,13 @@ Up to three sentences, always in this order:
   logged.
 - **Commands** are the verbs the player may run now: their role and below, no
   verb above it. They come from the command index (files, aliases and `Cmd.add`
-  verbs) and from `self.slash`. A slash word is matched only against slash
-  verbs, and a plain word only against plain verbs. A player is never told that
-  a command they may not use exists. The match is an edit distance of at most 2
-  (`Suggest.distance`), or a prefix of at least 3 letters. The list is the
+  verbs) and from `self.slash`. A channel id (a `Cmd.add` verb, ADR 0053)
+  counts only for a character who may join the channel, so a restricted
+  channel is never suggested to anyone else. A slash word is matched only
+  against slash verbs, and a plain word only against plain verbs. A player
+  is never told that a command they may not use exists. The match is an
+  edit distance of at most 2 (`Suggest.distance`), or a prefix of at least
+  3 letters. The list is the
   nearest first, then in alphabetical order, at most `suggest_max` (default 3),
   and joined with `Text.list` using "or".
 - **Topics** are the help topics the player may read, matched the same way,
@@ -120,8 +124,10 @@ From small to large, as ADR 0020 does for hooks:
    - `info(who, line)` builds the table `{ word, known, verbs, topics }`;
    - `verbs(who, word)` and `topics(who, word)` find the candidates;
    - `reply(who, info)` builds the text and shows it.
-   A game that wants the old chat behaviour names the shipped
-   `lode/cmds/unknown_say`, which calls `Comm.say(who, line)`. A game that
+   A game that wants a line said aloud names the shipped
+   `lode/cmds/unknown_say`, which calls `Comm.say(who, line)`. That goes to
+   the room, not to the whole server as today's bare line does (the
+   server-wide line is now the `ooc` channel of ADR 0053). A game that
    wants a typo counted or an LLM suggestion (ADR 0008) does it in `reply`.
 - A handler that raises an error is caught. The default reply is shown
   and the error is logged once for that handler, so a typo in the owner's
@@ -190,8 +196,8 @@ the bare line as chat. A game that has not built 0053 can still use it.
   cannot leak. The help, the `first-hour` tutorial and ADR 0053's text say
   so. ADR 0053 has no setting for a bare line: the choice is this handler.
 - **ADR 0053 already says so.** A bare line gets this ADR's reply. `say` and
-  `'` are the ways to speak. A game wanting a chat-on-typo world names
-  `lode/cmds/unknown_say`.
+  `'` are the ways to speak. A game wanting a chat-on-typo world (to the
+  room) names `lode/cmds/unknown_say`.
 - **`doc/lib/commands.md`** changes first, as `AGENTS.md` asks, when this is
   built.
 - Needs a lexlegis law with a model of a player, roles, verbs and topics:
