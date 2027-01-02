@@ -171,6 +171,9 @@ One file for each quest, `game/quests/<id>.lua` (Lode may ship examples under
   parser of ADR 0029 must take `=` inside a `pref:` term.
 - A step that needs an item has no term here. The lib has no item id today
   (see "Not decided"). A hook that sees the pickup calls `Quests.complete`.
+  **Amendment (ADR 0055):** a hand-in to an NPC is data on the NPC, `wants`
+  with `quest` and `step`. Lode then calls `Quests.progress` or
+  `Quests.complete` after the give. The daemon moves no item.
 
 ### 2. State, accepting and tracking
 

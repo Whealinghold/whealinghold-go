@@ -1,8 +1,8 @@
 # NPCs: the contract
 
 Status: proposed. Nothing in this file is built. Decisions: ADR 0038 (spawn,
-reset and behaviour), ADR 0039 (loadout, loot points, drops and corpses) and
-ADR 0051 (attention, for stealth).
+reset and behaviour), ADR 0039 (loadout, loot points, drops and corpses),
+ADR 0051 (attention, for stealth) and ADR 0055 (`wants`, for hand-in).
 This file holds the rules and the field lists. The ADRs hold the reasons.
 When they differ, change this file first, then the code.
 
@@ -65,6 +65,7 @@ Added by ADRs 0038, 0039 and 0051. The fields that exist today (`name`, `ids`,
 | `loadout` | list, or `false` | N20 |
 | `money` | `{ coin = 500 }` or `{ coin = { 20, 80 } }` | N23 |
 | `drops` | list of drop entries | N34 |
+| `wants` | list of hand-in entries | N39 |
 | `corpse` | `false`, or `{ name, desc }` | N36 |
 
 An unknown field is an error with a did-you-mean hint, as for `room { }`.
@@ -259,6 +260,33 @@ return behaviour {
   has not defined it, `check-game` says a pack names skills that nothing can
   use, and the NPC takes the default action.
 
+### 3.6 Receiving items
+
+ADR 0055. An NPC does not take what it is given unless its data says so.
+
+- **N39. `wants`.**
+  ```lua
+  wants = {
+    { match = { item = "game/items/bear_pelt" }, count = 2,
+      needs = "quest:pelts", quest = "pelts", step = "deliver" },
+    { match = { tag = "tail", from_tag = "animal" }, count = 3,
+      quest = "tails", step = "deliver" },
+  },
+  ```
+  - `match` fields (all must hold): `item`, `tag`, `material`, `from` (the
+    NPC path in the item's origin), `from_tag` (a tag in the origin) and
+    `level_min`. `item = "..."` alone is a short form. An item with no origin
+    never matches `from` or `from_tag`.
+  - `count` (default 1) is units. `consume` (default `true`) destroys the
+    item, and `false` keeps it in the NPC. `needs` is a needs text (ADR
+    0029). `quest` and `step` call `Quests.progress` or `Quests.complete`
+    after the give. `say` is one sentence.
+  - With no entry that matches and whose `needs` hold, the NPC's
+    `can_receive` is false: "<name> doesn't want that." Nothing moves.
+  - A give of more than is needed moves only what is needed.
+  - Progress is in the quest journal, not on the NPC, so a reset loses
+    nothing. A `consume = false` item is cleared by a reset.
+
 ## 4. Loadout
 
 - **N20. The field.**
@@ -416,6 +444,10 @@ return behaviour {
   - `count` is a whole number or a range. `chance` defaults to 100. Each
     entry is rolled by itself. A material is made with `Stack.new`
     (ADR 0023). A pool is rolled as in N22.
+  - An entry may set `origin = true` (ADR 0055). The drop is then stamped
+    with `origin = { path, tags }` (the NPC's path and its tags at death),
+    and stacks with different origins do not merge. Without it nothing is
+    stamped.
   - A material file may set `level` (an item level). The cap of N32 applies
     to it as it does to an item.
   - **Carried things** also drop. An item worn or carried drops when the NPC

@@ -106,6 +106,9 @@ Facts we checked:
     pauses and resumes at the same step, and idle lines are silent from
     `curious`. `on_attention` is a list of commands under N10 and the same
     allow-list. Its speech shares `idle_min_gap` and `idle_room_max`.
+16. **Amendment (ADR 0055): an NPC takes only what it wants.** An NPC may
+    have `wants`, a list of items it accepts, for hand-in to quests. With
+    none, or with no match, it refuses a give and nothing moves.
 
 ## Consequences
 

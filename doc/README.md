@@ -109,6 +109,7 @@ doc/
     0052-blinding-and-deafening.md  blind and deaf grants, senses, combat exposure (proposed)
     0053-communication.md       say, whisper, tell, channels, voices, ignore (proposed)
     0054-unknown-input.md       a typo reply for a line no command takes (proposed)
+    0055-giving-and-receiving.md  give to NPCs and players, wants, origin, offers (proposed)
 ```
 
 ## Rules

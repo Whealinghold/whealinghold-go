@@ -165,7 +165,10 @@ per-currency or per-area scale. The scale can grow that later.
   uses item levels, and `level` is needed on gear for it to bite), ADR 0023
   (a material may carry `level`), ADR 0025 (the corpse's `origin()` is the
   hook for looting a corpse for parts), ADR 0035 (money ranges, the scale and
-  reason `loot`). Each gets a line that points here.
+  reason `loot`). Each gets a line that points here. **Amendment (ADR
+  0055):** a drop entry may set `origin = true`, and the drop is then stamped
+  with the NPC's path and tags, so a quest can ask for "the head of the
+  pirate king" or "a tail from any animal".
 - **The cap depends on ADR 0021.** A game without item levels sets
   `enforce = "off"` or has no bands, and the rest still works.
 - A new `std` file class, `corpse`, which is a plain container holding an

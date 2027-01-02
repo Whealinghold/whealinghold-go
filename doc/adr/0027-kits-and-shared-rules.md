@@ -110,6 +110,7 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **attention** | how alert an NPC is to one subject, 0 to 100, shown as a band (ADR 0051) | a stat, a mood or a skill |
 | **conceal** | how hard a thing is to notice, 0 to 100 (ADR 0050) | a lock, a trap or a status |
 | **notice** | how much a living notices, 0 to 100 (ADR 0050) | a skill or a stat |
+| **origin** | where a stamped item came from: an NPC path and its tags at death (ADR 0055) | a quest, a material or a stat |
 | **meter** | a named bounded number on a living, such as life (ADR 0040) | a stat, a band or a counter (ADR 0015) |
 | **channel** | a named chat line with members who turn it on or off, as data (ADR 0053) | a room, a party or a command |
 | **voice** | how a species or a status makes a speaker sound: a spoken verb and an optional respelling (ADR 0053) | a language, a skill or a stat |
@@ -276,7 +277,8 @@ the commands. So:
   `damage{event}`. ADR 0046 adds `shop{event}` and ADR 0047 adds
   `carry{event}`. ADR 0050 adds `vis{event}`, ADR 0051 adds
   `stealth{event}` and ADR 0053 adds `comm{event}`. ADR 0054 adds a plain
-  counter, `command_unknown`, with no label.
+  counter, `command_unknown`, with no label. ADR 0055 adds no name: it adds
+  two values to `carry{event}`.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
@@ -326,6 +328,7 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0028, 0050; soft 0040, 0045 | ADR 0052 (blind and deaf grants, `Senses`, a sense on `tell_room`, the `hearing` value of `sense_change`, `sees` and `seen` on `living_attack`) | it reads grants (0028) and the gate (0050); the combat fields need 0040 |
 | after 0012; soft 0020, 0033, 0050, 0051, 0052 | ADR 0053 (communication: `say`, `whisper`, `tell`, channels, the party channel, voices, ignore, `/history`, `comm_send`) | it needs `chardoc` for opt-outs; the pipeline, parties, the gate and the senses are used only when built |
 | with 0053 | ADR 0054 (unknown-input reply, `unknown_say`, `command_unknown`) | it needs nothing, and ADR 0053 removes the bare line as chat |
+| after 0047; soft 0032, 0038, 0039, 0023, 0033, 0053 | ADR 0055 (giving and receiving: `can_receive`, NPC `wants` and `match`, origin, offers, `accept`, `decline`, `Transfer.batch`) | the receiver gate needs only `Living:give`; `wants` needs the NPC and quest files; origin needs the drops and stacks |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

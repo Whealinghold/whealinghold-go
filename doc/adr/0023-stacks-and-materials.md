@@ -50,7 +50,8 @@ Facts we checked:
 - Two stacks **merge** when they have the same class, the same material and
   **exactly equal property numbers** (see "Quality travels with the stack").
   ADR 0049 adds one more part of the key, `portions_left`, for a started
-  consumable.
+  consumable. ADR 0055 adds the `origin` of a stamped drop (its path and
+  sorted tags), so only stamped drops pay for it.
   Merging fills the first stack up to `max`. Any rest stays as a second stack.
   `Stack.split(item, n)` makes a new stack of `n` from one.
 - A stack is one line, built by `label(item)` (ADR 0027): "3 iron (fine)".

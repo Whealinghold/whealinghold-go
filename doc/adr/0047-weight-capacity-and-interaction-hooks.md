@@ -221,6 +221,7 @@ fields in an `item { }` or
 | `can_take` | ask | `who` | `Living:take`, before the move | `true` |
 | `can_drop` | ask | `who` | `Living:drop`, before the move | `true` |
 | `can_give` | ask | `who`, `to` | `Living:give`, before the move | `true` |
+| `can_receive` | ask | `item`, `from`, `count` | `Living:give`, on the receiver (ADR 0055) | a player `true`, an NPC `false` |
 | `on_take` | notify | `who`, `from`, `count` | after a successful take | nothing |
 | `on_drop` | notify | `who`, `to`, `count` | after a successful drop | nothing |
 | `on_give` | notify | `who`, `to`, `count` | after a successful give | nothing |
@@ -254,7 +255,10 @@ fields in an `item { }` or
   `after` stage. A game with no hooks pays one event for each take.
 - `give <item> to <who>` is a command. It uses `Living:give`, which checks
   that the other living is in the same room. The receiver's capacity is
-  checked by `accept`, with no force.
+  checked by `accept`, with no force. **Amendment (ADR 0055):** the receiver
+  is asked first (`can_receive`), an NPC takes only what its `wants` lists,
+  and a give to a player is an offer that the player accepts. `item_give`
+  data gains `via` and `receiver`.
 
 ### Commands and what the player hears
 
@@ -315,7 +319,8 @@ Lode's defaults give no capacity, so a game with no file sees no change.
 
 One name, `carry{event}` (ADR 0027), with a fixed `event` label:
 `refused_weight`, `refused_holds`, `refused_fixed`, `refused_hook`, `burden`
-and `walk_cap`. Six values. No item or hook id is a label.
+and `walk_cap`. Six values (ADR 0055 adds `refused_receiver` and `offer`).
+No item or hook id is a label.
 
 ## Consequences
 
@@ -387,3 +392,4 @@ and `walk_cap`. Six values. No item or hook id is a label.
   may follow.
 - **A `put` or a `throw` that moves an item between livings at range,** and
   the hooks for it. They use `item_give` and `can_give` or a new kind.
+  ADR 0055 adds `can_receive`, which they will ask too.
