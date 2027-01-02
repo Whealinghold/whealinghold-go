@@ -85,6 +85,7 @@ doc/
     0031-maps-and-room-ids.md   maps, room ids, fog of war, Mudlet and web (proposed)
     0032-quests-and-the-helper.md  quests, and an optional helper that says the next command (proposed)
     0033-parties.md             parties: invite, kick, leader succession, memory only (proposed)
+    0034-doors-locks-and-keys.md  doors on exits, locks, keys and ways through (proposed)
 ```
 
 ## Rules

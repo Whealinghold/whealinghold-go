@@ -411,7 +411,8 @@ Step 5 is a driver change, and the rest is lib.
 - **Multi-word link commands** ("pull rope"), as Mudlet allows.
 - **Hidden exits** (ADR 0029 leaves them open). The rule here is only that a
   hidden exit is never sent.
-- **Doors and locks** on the map, and room colours or symbols by terrain.
+- **Doors and locks** on the map (the doors themselves are ADR 0034, which
+  puts their state in the exits line), and room colours or symbols by terrain.
 - **Clients that are not Mudlet or the web client** (MUSHclient, Blightmud).
   They get the GMCP packages and text. Scripts for them are not planned.
 - **Sharing a known set** between characters of one account.

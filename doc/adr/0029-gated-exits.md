@@ -202,8 +202,10 @@ An exit is a path, or a table:
   "flying or a key" is a `modify` hook until we see how often it is asked.
 - **A hidden exit.** A gated exit still shows. Hiding one is a rule about
   what a player may see, and needs its own design.
-- **Gating other things:** doors with locks, containers, and a room that
-  refuses entry. A later ADR may add `needs` to them with this grammar.
+- **Gating other things:** a room that refuses entry. A later ADR may add
+  `needs` to it with this grammar. **Amendment (ADR 0034):** doors, locks and
+  containers are in ADR 0034. An exit gains a `door` field, and `needs` stays
+  on the exit.
 - **Tags of carried items in `tag:`.** Today `tag:` reads the living's own
   tags.
 - **Pets.** Whether a pet may pass when its owner may. A party follower
