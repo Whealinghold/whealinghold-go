@@ -44,6 +44,9 @@ Facts from the code:
     daemon present.
   - In a fight (the registry from R55 says so), the encounter's resolve
     `call_out` ticks it once per round. The heartbeat does not tick it then.
+    It ticks a busy fighter's action at that fighter's turn, in the clock's
+    order, and an action that completes runs its effect there, before the
+    settle (ADR 0040).
   - **A tick that crosses the switch.** When a fighter joins a fight, or the
     fight ends, the action keeps its ticks left. The next tick is given by the
     new owner. No tick is skipped and none is doubled, because the action
@@ -54,28 +57,48 @@ Facts from the code:
   Its effect happens at the end of the Nth tick after the start. In between,
   the fighter is busy. An action of 0 ticks happens at once, as an ordinary
   action.
-- **Interrupts.** Std raises these by itself: the living moves to another
-  place, starts another timed action, runs a command that declares
-  `busy = true`, is destroyed, or **goes linkdead**. Any other code can raise
+- **Starting.** The caller passes a spec: the kind, the name, the target, the
+  ticks, the `data` value, the completion object and method, and optionally
+  `when = "world"` (the field of ADR 0045). The timed action itself spends
+  nothing. A caller may pay a cost before it starts the action (ADR 0045
+  pays at the start), and then a refund, if any, is the caller's choice.
+- **Interrupts.** Std raises these by itself, each with a built-in reason:
+  the living moves to another place (`move`), starts another timed action
+  (`action`), runs a command that declares `busy = true` (`command`), is
+  destroyed (`destroyed`), **goes linkdead** (`linkdead`), or joins a fight
+  while its action says `when = "world"` (`fight`). An action without that
+  field keeps its ticks across the switch (above). Any other code can raise
   one: `interrupt(living, reason, source)`, where `reason` is an opaque word
   such as `stun` or `hit`. Two hooks give the game control:
   - `interrupts(living, reason, source)` says whether this interrupt
     works. The default is yes. A game can add a concentration roll here.
   - `on_interrupt(living, reason, source)` runs when it works.
+
+  When an interrupt works, std first calls the action's own callback: if the
+  completion object has `on_interrupt`, std calls
+  `obj:on_interrupt(data, reason)`. The skills daemon of ADR 0045 passes its
+  `ctx` as `data` and forwards the call to the skill's
+  `on_interrupt(ctx, reason)`. Then std calls the living's `on_interrupt`.
 - **What counts as "an ordinary action".** The default is dull. Only movement,
   starting another timed action and a command that declares `busy = true`
   interrupt. `look`, `say`, `score`, `help` and `report` never do. A hook,
   `interrupts_on_command(living, cmd)`, lets a game change that for one
-  command. In a fight, choosing an action with `/choose` is also an ordinary
-  action and interrupts (PRD R22).
+  command. In a fight, choosing `attack` or `flee` interrupts (ADR 0040),
+  and so does a choice that starts another timed action. Any other choice
+  leaves the action running.
 - **Linkdead.** A linkdead character stays alive for `linkdead_seconds` and
   stays in the fight as `f.linkdead` (`doc/lib/encounter.md`). Its timed
   action is interrupted at once, with reason `linkdead`. In a fight this is
   tied to `Enc:present` and `on_absent`: the same moment the fighter stops
   being present. A character that returns does not get the action back.
 - **Hooks with dull defaults.** `can_start`, `on_start`, `on_tick`, `on_done`,
-  `interrupts`, `on_interrupt`, `interrupts_on_command`. Costs, success
-  chances and effects are the game's, in the completion call.
+  `interrupts`, `on_interrupt`, `interrupts_on_command`. Each is a method on
+  the living, called through `lode/util/hooks.lua`: `can_start`, `on_done`,
+  `interrupts` and `interrupts_on_command` with `ask` (true allows, false and
+  a sentence refuses), and `on_start`, `on_tick` and `on_interrupt` with
+  `notify`. A missing method allows, as `hooks.lua` does. They are not event
+  kinds of ADR 0020. Costs, success chances and effects are the game's, in
+  the completion call.
 - **Speech is short and silent between.** The default `on_start` and the end
   (done or interrupted, with the reason) each say one short sentence. The
   default `on_tick` is **silent**, so nothing speaks a count each tick (PRD
@@ -99,7 +122,8 @@ Facts from the code:
 ## Consequences
 
 - One trait on `Living`, one tick daemon, two small calls in the encounter
-  (tick each round, and an `interrupt` when a fighter chooses something else).
+  (tick each round, and an `interrupt` when a fighter chooses `attack` or
+  `flee`).
 - The encounter already treats a chosen action as the fighter's one action.
   A busy fighter's default action becomes "continue". R22, R23 and R68 in the
   PRD must say so.

@@ -25,13 +25,27 @@ Lode ships the mechanism and no patron. A boon is data the game reads.
 What exists or is proposed:
 
 - **Favor** is standing with a faction. A pantheon, a patron and a temple are a
-  tree of factions (ADR 0018).
+  tree of factions (ADR 0018, phase 2; in phase 1 each is a flat faction).
 - **Grace**, the pool a rite spends, is a measure with `decay.toward = "max"`
   (ADR 0018), so it refills by itself.
 - **Tenets** are acts (`living_act`, ADR 0018).
 - **Rites** are timed actions (ADR 0016). **Avatars** are NPCs.
 
 Most of this is still proposed. This ADR comes last in the build order.
+
+## Phases
+
+This ADR is built in two phases, as ADR 0018 is.
+
+- **Phase 1** needs only ADR 0018's phase 1: patrons, favor and grace as
+  measures for each patron's faction, following, tenets, boons, rites,
+  ranks, wrath, abandonment and the saved document.
+- **Phase 2 of this ADR:** avatars, echo, and the ordination cost and
+  cooldown that limit ordination by alts. Each is marked "(phase 2)" below.
+- **Needs ADR 0018's phase 2:** a pantheon as the parent faction of its
+  patrons, so that favor bubbles from a patron to its pantheon (the faction
+  tree). In phase 1 a pantheon groups patrons for relations only
+  (`allies`, `opposes`, `within`), and favor is kept for each patron alone.
 
 ## Decision
 
@@ -109,7 +123,8 @@ rank, follow, leave, ordain, excommunicate, wrath, avatar and manifest.
 - **Conversion cycling is limited, now.** Follow, take a benefit, leave and
   follow again must cost something:
   - **Leaving caps the favor.** `leave` sets favor with that patron to at most
-    its `start`, through `Rep.set`, and applies the patron's own leave
+    its `start`, through `Rep.set` with `via = "leave"`, so it is not logged
+    or counted as a staff set (ADR 0018), and applies the patron's own leave
     effects. Earned favor is lost.
   - **A re-follow delay.** The character cannot follow the same patron for
     `refollow_delay` seconds after leaving (default 86400, wall-clock). The
@@ -122,15 +137,17 @@ rank, follow, leave, ordain, excommunicate, wrath, avatar and manifest.
 
 - A patron lists `tenets`: an act id or a tag (ADR 0018) and the favor it is
   worth. `tenets = { heal = 2, war = -3, slay_sleeper = -10 }`.
-- A tenet is a **`modify` hook on `living_act`** (ADR 0020), a Lode default
-  that is core. For each followed patron whose tenets match the act, it adds
-  an effect `{ "favor", n, faction = patron }` to `ev.data.effects`, with a
-  reason. It applies to followers only.
-- **Echo.** When favor with a patron rises, favor with its allies rises by a
-  share (default 0.25) and with its opposed patrons falls by a share (default
-  0.5), each cut toward zero. It is an `after` hook on `reputation_change`
-  that emits a change with `via = "echo"`. Echo applies to gains only and
-  goes one hop, because an `echo` change does not echo.
+- A tenet is a **`modify` hook on `living_act`** (ADR 0020), a tunable Lode
+  default (`living_act.tenets`). It is not core, because it guards no
+  invariant, so a game may replace tenets with its own rule without touching
+  the rest of `living_act`. For each followed patron whose tenets match the
+  act, it adds an effect `{ "favor", n, faction = patron }` to
+  `ev.data.effects`, with a reason. It applies to followers only.
+- **Echo (phase 2).** When favor with a patron rises, favor with its allies
+  rises by a share (default 0.25) and with its opposed patrons falls by a
+  share (default 0.5), each cut toward zero. It is an `after` hook on
+  `reputation_change` that emits a change with `via = "echo"`. Echo applies
+  to gains only and goes one hop, because an `echo` change does not echo.
 
 ### Boons and rites
 
@@ -156,9 +173,9 @@ rank, follow, leave, ordain, excommunicate, wrath, avatar and manifest.
     `Rep.spend`, which needs a loaded document. **Grace is checked again at
     completion**: if it is gone (another rite used it), the rite fails with
     one sentence and costs nothing. An interrupted rite costs nothing.
-  - The effect is an `after` hook on `patron_rite` (a file under
-    `game/hooks/patron_rite/`). An answer is **deterministic**. An author may
-    roll in the hook with `ev:chance`.
+  - The effect is a subscriber of the notice `patron_rite` (a file under
+    `game/notices/patron_rite/`, see "Events"). An answer is
+    **deterministic**. An author may roll in the subscriber.
 
 ### Ranks
 
@@ -170,7 +187,7 @@ rank, follow, leave, ordain, excommunicate, wrath, avatar and manifest.
   that `by` holds the needed rank, that `target` follows the patron and has
   followed for `min_follow`, and that the rank is above the current one.
   `Patron.revoke` works the same way and may subtract favor.
-- **Ordination by alts is limited.** Every ordination costs the giver
+- **Ordination by alts is limited (phase 2).** Every ordination costs the giver
   `ordain_cost` favor (default 5) and starts a saved cooldown for the giver,
   `ordain_cooldown` seconds (default 3600). A refusal says which.
 - Lode ships the API and not the skill. The skill is a timed action (ADR 0016)
@@ -189,17 +206,30 @@ rank, follow, leave, ordain, excommunicate, wrath, avatar and manifest.
 - A follower whose favor falls below `wrath` is **in wrath**. Their boons from
   that patron are withdrawn at once. This state is **computed** from favor,
   never stored. `Patron.wrath(who, id)` answers it.
-- Entry and exit are events. An `after` hook on `reputation_change` for the
-  favor measure compares the state before and after and emits `patron_wrath`
-  with `entered = true` or `false`. A game adds an `after` hook on
-  `patron_wrath` to lay a curse (entry) or lift it (appeased). Lode's default
-  tells the player one sentence.
+- Entry and exit are notices, not event kinds: wrath is computed from
+  favor, so no outside rule can change it. An `after` hook on
+  `reputation_change` for the favor measure compares the state before and
+  after and sends the notice `patron_wrath` (`Events.notify`, ADR 0020)
+  with `entered = true` or `false` and the change's `via`. A game adds a
+  subscriber, a file under `game/notices/patron_wrath/`, to lay a curse
+  (entry) or lift it (appeased).
+- **The wrath sentence.** A notice carries no line. The favor measure
+  names a `phrase` function (ADR 0018, "Bands crossed in one act"): when a
+  favor change crosses the patron's `wrath` band, it gives the wrath
+  sentence in place of the band sentence and puts it first. So when the
+  change ran inside an act (`via = "direct"`), the wrath sentence is part
+  of the act's one line (see "Output"). For any other `via` (decay, a set,
+  echo) there is no act line, and Lode's default subscriber of
+  `patron_wrath` tells the player the one sentence.
 - Below `abandon`, the patron leaves the follower: `patron_leave` with
   `via = "abandoned"`.
-- Wrath that **decay** caused is told **at login only**, as one line. Decay is
+- Wrath that **decay** caused is found when ADR 0018 writes the decay: at
+  load (login) or just before the next change to favor. That write is a
+  `reputation_change` with `via = "decay"`, so the same `after` hook sends
+  `patron_wrath`, and the player hears one line then. Other decay is
   silent, as in ADR 0018.
 
-### Avatars
+### Avatars (phase 2)
 
 A patron may name `avatar = "<npc file>"`. `Patron.manifest(id, where, opts)`
 clones it, marks it `avatar_of`, and allows one live avatar for each patron by
@@ -212,21 +242,33 @@ still holds. The cooldown resets at a restart. We accept that.
 ### Events
 
 ADR 0020 replaces the first draft's `on_*` functions, and god-file `on_*`
-functions are not a third hook style. The kinds are `patron_follow`,
-`patron_leave`, `patron_rite`, `patron_ordain`, `patron_revoke`,
-`patron_wrath` and `patron_manifest`, with `living_act` and
-`reputation_change` from ADR 0018. Rules that refuse or change an outcome are
-`modify` hooks. What used to be `on_rite`, `on_wrath`, `on_appeased`,
-`on_abandoned`, `on_ordained` and `on_revoked` is an `after` hook, a file under
-`game/hooks/<kind>/`. A hook that belongs to one patron checks `ev.data.patron`.
-Every hook that changes something says why with `ev:say`.
+functions are not a third hook style. This ADR adds **no event kind**. The
+only kinds it uses are `living_act` and `reputation_change` from ADR 0018.
+
+- **Notices.** `patron_follow`, `patron_leave`, `patron_rite`,
+  `patron_ordain`, `patron_revoke`, `patron_wrath` and `patron_manifest`
+  are notices (`Events.notify`, ADR 0020, "What earns a kind"). What used
+  to be `on_rite`, `on_wrath`, `on_appeased`, `on_abandoned`,
+  `on_ordained` and `on_revoked` is a subscriber, a file under
+  `game/notices/<name>/`. A subscriber that belongs to one patron checks
+  `data.patron`.
+- **Refusals are config functions.** A rule that refuses a follow, a rite
+  or an ordination is a function in `game/config/faith.lua` (`can_follow`,
+  `can_rite`, `can_ordain`), merged by layer (ADR 0027), which
+  `Patron.can_follow` and the other checks call. A refusal is one sentence.
+- **The invariants live in the one write.** `Patron.follow`, `leave`,
+  `ordain` and `revoke` are the only code that writes the `faith/`
+  document (`chardoc`, ADR 0027). Each checks the relations,
+  `max_patrons`, the re-follow delay, the leave cap on favor and the rank
+  rules itself, after the config functions, so no game rule can skip
+  them.
 
 ### The saved document
 
 Key `faith/<character>`, by `chardoc` (ADR 0027), registered with
 `Characters.register("faith/")`:
 
-    { v = 1, f = { sun = 1780000000 }, rank = { sun = "..." },
+    { version = 1, f = { sun = 1780000000 }, rank = { sun = "..." },
       left = { night = 1780000000 }, ord = 1780000000, q = { ... } }
 
 - **Only choices are stored:** `f` (patron to the time it was followed),
@@ -241,7 +283,7 @@ Key `faith/<character>`, by `chardoc` (ADR 0027), registered with
 - **A patron removed from data is quarantined, not dropped.** It stays in `f`
   and `q`, still counts toward `max_patrons`, and gives no boon. It returns if
   the id returns.
-- A read does not write, and a newer `v` is never overwritten (`chardoc`).
+- A read does not write, and a newer `version` is never overwritten (`chardoc`).
 - Deleting a character deletes this key (ADR 0030, see "Consequences").
 
 ### Output
@@ -251,8 +293,9 @@ Every message is one sentence that names the patron, in a steady order (by
 player's command lists the patrons followed, the band and the rank, one line
 each. A refusal says why. **The act's one spoken line** (ADR 0018) carries
 faith text too: a wrath entry wins over a band change, and a faith line and a
-reputation line never both speak for one act. A boon that acts in a fight is a
-line in the round report (PRD U8).
+reputation line never both speak for one act. The wrath sentence reaches the
+join through the favor measure's `phrase` function (see "Wrath"). A boon
+that acts in a fight is a line in the round report (PRD U8).
 
 ## Author API
 
@@ -271,7 +314,8 @@ collision.
 - No driver change. One daemon, one `Characters.register` call, a command, a
   guide in `doc/lib/`, a builder help topic and a contract for the document.
 - ADR 0018 provides `Rep.spend`, `decay.toward` of `"max"` or `"min"`, tags on
-  acts and the `living_act` kind. Nothing more is asked of it.
+  acts, `Rep.set` with a `via`, and the `living_act` kind, all in its phase
+  1. Only the faction tree needs its phase 2.
 - It adds `patron { }` to the builder layer (ADR 0007), the folder
   `game/faith/patrons/` (`doc/lib/layout.md`) and kit data in
   `lode/kits/fantasy/`.
@@ -303,8 +347,8 @@ collision.
   consecrated and defiled ground, and a saved world document. Second phase.
 - **Feast and fast days** tied to the calendar (ADR 0013).
 - **Repeated wrath.** A curse that keeps acting is a status with a tick hook
-  (ADR 0028), which the game applies from an `after` hook on `patron_wrath`.
-  Lode fires the entry and exit events only.
+  (ADR 0028), which the game applies from a subscriber of `patron_wrath`.
+  Lode sends the entry and exit notices only.
 - **An avatar's death.** The kind is `living_die` (ADR 0040).
 - **Relations across three or more pantheons** beyond the rules above.
 - **Patrons that grant power to non-followers,** such as a shrine blessing.

@@ -61,10 +61,22 @@ queue gets under load.
   access rule, and a flush does not rewrite the inventory. The owner of the
   character is the character, not the account (ADR 0006). Account totals are
   a later view.
-- **Only the daemon may touch `stats/`.** Add `stats/` to `PROTECTED` in
-  `lode/master.lua`. The daemon is the only caller that `valid_save`,
-  `valid_restore` and `valid_list` accept for it. Builder code reads copies
-  through the daemon and cannot write, so a stat cannot be forged.
+- **Only the family's own files may touch `stats/`.** Add `stats/` to
+  `PROTECTED` in `lode/master.lua`. Today an entry names one owner file, and
+  the caller is the nearest Lua file on the stack
+  (`doc/contracts/master-object.md`). A character family has three callers
+  (ADR 0027): the daemon, `lode/util/chardoc.lua`, which saves and restores,
+  and `lode/daemons/characters.lua`, which deletes. So an entry may name a
+  list of owner files:
+
+      ["stats/"] = { "lode/daemons/stats.lua", "lode/util/chardoc.lua",
+                     "lode/daemons/characters.lua" },
+
+  The list is written in `master.lua` and never changes at run time.
+  `doc/contracts/master-object.md` changes first. `valid_save`,
+  `valid_restore`, `valid_list` and `valid_delete` (ADR 0030) accept only
+  those files for the prefix. Builder code reads copies through the daemon
+  and cannot write, so a stat cannot be forged.
 - **Memory first, flushed in batches, by the shared helper.** The daemon
   uses `lode/util/chardoc.lua` (ADR 0027) and does not write its own loader.
   - Counters live in memory. A changed character goes in a dirty set.
@@ -80,9 +92,15 @@ queue gets under load.
     and it is retried.
 - **Achievements are data over counters.** The game lists them in
   `game/config/achievements.lua`: an id, a counter name and a threshold.
-  The daemon checks them when a counter changes, awards each one once,
-  stores the ids in the same document, and calls a hook. Anything more
-  complex is game code in that hook.
+  The daemon checks them when a counter changes and awards each one once.
+  Its own write stores the id in the same document, so no override can
+  give an award twice or skip storing it. Then it sends the notice
+  `stats_award` (`Events.notify`, ADR 0020) with `data = { who, id }`.
+  No outside rule changes an award, so it is not an event kind. The game
+  reacts with a subscriber, a file under `game/notices/stats_award/`.
+  Anything more complex is game code in that file. A counter usually
+  changes inside another event's `after` hook, so the notice is queued
+  like a follow-up of that event (ADR 0020).
 - **Output is plain and short.** An award is one sentence. `/stats` uses
   `Text.pair` and `Text.list`, no tables of symbols, so it reads well aloud
   (`doc/lib/conventions.md`, accessibility checklist).
@@ -91,8 +109,9 @@ queue gets under load.
 
 ## Consequences
 
-- No driver change. Work is one daemon, one `PROTECTED` entry, a command, a
-  guide in `doc/lib/`, and a contract for the saved document.
+- No driver change. Work is one daemon, one `PROTECTED` entry, the
+  `stats_award` notice, a command, a guide in `doc/lib/`, and a contract
+  for the saved document. It adds no event kind.
 - The document has a `v` field. Lode still has no migration runner for its
   saved data (`doc/roadmap.md`), so the reader must accept older versions.
 - The daemon calls `Characters.register("stats/")` (ADR 0027). The flush

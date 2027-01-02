@@ -104,6 +104,12 @@ Authors never call the efuns. They use `Dt`, which is `require`d like `Text`.
     Dt.to_instant(parts, who)    -- local time to instant, plus "ok"|"gap"|"overlap"
     Dt.day_key(t)                -- "20270102": the UTC day, for a storage key
 
+- **`Dt.parts` maps the names.** `time_parts` uses short names (`min`,
+  `sec`, `wday`), and `lode/util/timefmt.lua` reads `minute`, `second` and
+  `weekday`. `Dt.parts` copies the table and renames those three, so
+  `Timefmt.render` gets the names it already knows. The efun keeps its own
+  names.
+
 - **`who` is a player, a zone id, or `nil`.** A player gives their zone. A zone
   id gives that zone. `nil` gives the game's zone. So `Dt.format(entry.t, p)`
   is the one line a typical author writes.
@@ -138,8 +144,8 @@ Authors never call the efuns. They use `Dt`, which is `require`d like `Text`.
 
 ### The player's zone: a preference
 
-One new preference, `timezone`, in `lode/util/prefs.lua` (ADR 0013's prefs rules
-apply). It is a string, the zone id, with a check.
+One new preference, `timezone`, in `lode/util/prefs.lua` (the rules of
+`doc/lib/prefs.md` apply). It is a string, the zone id, with a check.
 
 - **Order of values (`prefs.md`):** the player's saved zone; the game's
   default, `zone` in `game/config/time.lua` (Lode's default is `UTC`);
@@ -157,10 +163,10 @@ apply). It is a string, the zone id, with a check.
   - A saved value is the canonical id, so a typo never reaches the store.
 - **`/pref timezone off`** is not a value. The zone is never empty. `/pref
   timezone reset` returns to the game's default.
-- **Prefs gain `check`.** `Prefs.define(name, { type = "text", check = fn })`
-  refuses a value that `check` rejects, with its sentence. This is how the
-  prompt template is already checked. It is an amendment to `doc/lib/prefs.md`,
-  made first.
+- **Prefs `check` is built.** `Prefs.define(name, { type = "text", check =
+  fn })` refuses a value that `check` rejects, with its sentence. The prompt
+  template already uses it (`lib/lode/util/prefs.lua`). Only
+  `doc/lib/prefs.md` changes, to describe the field.
 - **Per character.** Prefs are per character, so a player with several
   characters sets the zone on each. A copy (as `/colour` does) is a later step.
 - **The client may suggest, never decide.** A GMCP package `Lode.Client.Zone`
@@ -197,9 +203,9 @@ apply). It is a string, the zone id, with a check.
   contract, the `vm/fake` binding and laws. The binary grows by about 450 KB
   for the embedded database.
 - The lib work is `lode/util/datetime.lua`, `texts.datetime`, the `timezone`
-  preference with `Prefs` `check`, the `/pref` wording, `game/config/time.lua`,
-  the GMCP hint, a lint, a guide in `doc/lib/` and a builder help topic that
-  shows the one-line use.
+  preference (with the `check` that `Prefs` already has), the `/pref`
+  wording, `game/config/time.lua`, the GMCP hint, a lint, a guide in
+  `doc/lib/` and a builder help topic that shows the one-line use.
 - Amendments: `doc/contracts/efuns.md`, `doc/contracts/gmcp.md`,
   `doc/lib/prefs.md`, ADR 0036 (statement dates), and ADR 0013's "Not decided"
   gains a pointer.

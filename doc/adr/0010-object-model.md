@@ -1,6 +1,10 @@
 # ADR 0010: The driver owns identity and containment, the lib owns everything else
 
-Status: accepted as a design. Nothing is built. Details are in `contracts/object-model.md`.
+Status: accepted, and largely built: the object registry with tombstones,
+`get_object`, `objectp`, `destruct` with `valid_destruct`, the caps and the
+per-file `prelude(path)` (`driver/internal/vm/luart/objmodel.go`,
+`lib/lode/master.lua`). Details are in `contracts/object-model.md`, whose
+own status line still says "not built".
 
 ## Context
 

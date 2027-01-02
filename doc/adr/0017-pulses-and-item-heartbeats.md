@@ -45,9 +45,10 @@ Facts from the code and docs:
 
   `every` is a whole number of heartbeats, 1 or more, with an upper cap.
   `spread` is a whole number from 1 to `every`, and defaults to `every`.
-  The default config has two pulses: `gear = { every = 1, spread = 1 }` for
-  gear and status tick hooks (ADR 0028), and `npc = { every = 2, spread = 2 }`
-  for NPC routines and idle lines (ADR 0038). Nothing subscribes until a worn
+  The default config has two pulses, both with `catchup = false` (below):
+  `gear = { every = 1, spread = 1 }` for gear and status tick hooks
+  (ADR 0028), and `npc = { every = 2, spread = 2 }` for NPC routines and
+  idle lines (ADR 0038). Nothing subscribes until a worn
   item, a status or an NPC needs one, so a game that does nothing is
   unchanged. The `npc` pulse is not the `npc` group below: the group caps how
   many NPCs subscribe to any pulse. A bad value logs a clear error and the
@@ -67,6 +68,12 @@ Facts from the code and docs:
   last one: 1 when on time, more when it ran late or was caught up. The
   author awards `rate * ticks_due`, so no regen is lost. The default does
   nothing, so Lode never names a resource.
+- **Catch-up is a setting of each pulse.** `catchup = true` (the default)
+  gives the lateness above. `catchup = false` skips late beats: the hook
+  always gets `ticks_due = 1`, and `Pulse.catchup` does nothing for that
+  pulse. The default `gear` and `npc` pulses set `catchup = false`, because
+  gear pays nothing for a past beat (ADR 0028, ADR 0043) and an NPC routine
+  needs no catch-up (ADR 0038).
 - **A work cap and a cursor for each heartbeat.** The daemon processes at most
   a set number of subscribers per heartbeat (a setting). The rest carry to the
   next beat, oldest due first. A timeout cannot be caught, so the daemon
@@ -80,7 +87,10 @@ Facts from the code and docs:
     daemon resumes after it.
   - **Strikes.** A timeout and an error each count one strike. Three strikes
     drop the subscriber, and the daemon logs why. `pcall` handles errors, but
-    it is not the guard against a timeout.
+    it is not the guard against a timeout. The in-flight record and the
+    strike count are the same machinery as the events daemon's (ADR 0020,
+    "Timeouts"). Both daemons use one shared helper,
+    `lode/util/strikes.lua`, and neither keeps its own copy.
   - The daemon logs and counts when the worst lateness reaches a full cycle.
 - **Who receives it.** Any live object may subscribe with
   `Pulse.subscribe(name, obj)` and leave with `Pulse.unsubscribe`. **Dead
@@ -93,10 +103,14 @@ Facts from the code and docs:
   `npc` or `item` by default. `limits = { npc = 500, item = 2000 }` caps how
   many of a group are subscribed to one pulse. Over the cap an object is
   simply not ticked.
-- **Lazy catch-up.** An object keeps the beat of its last tick in its own
-  field. `Pulse.catchup(obj)` gives it one `on_pulse(name, ticks_due)` for the
+- **Lazy catch-up.** An object keeps the beat of its last tick for each
+  pulse it is subscribed to, in one field keyed by pulse name, because an
+  object may be in several pulses. `Pulse.catchup(obj)` gives it one
+  `on_pulse(name, ticks_due)` for each pulse with `catchup = true`, for the
   ticks it missed. Std calls it when a player enters an NPC's room and when
-  an NPC joins an encounter. The game may call it elsewhere.
+  an NPC joins an encounter, as a guarded call: when no pulse daemon is
+  loaded, std skips it, because `std` works with no pulse daemon (ADR 0016).
+  The game may call it elsewhere.
 - **Items receive pulses.** An item may declare `pulse = { "regen" }`. Push is
   for behaviour such as a torch that burns down or a cursed ring (example
   words). It is subscribed while a living carries it. Whether an item is
@@ -106,9 +120,10 @@ Facts from the code and docs:
   cap. Subscriptions are not saved. A restore must subscribe again, and a
   law tests it, including a player restored through `move_object`.
 - **Gear that acts on its wearer is ADR 0028.** The `contributions` and
-  `gives` pull of an earlier draft is gone. Gear ticks are one subscriber
-  kind, `gear_tick`, emitted once for each living that has a due tick hook.
-  The pulse keeps the caps, lateness and strikes for it.
+  `gives` pull of an earlier draft is gone. Gear ticks are one pulse
+  subscriber that sends the notice `gear_tick` (`Events.notify`, ADR 0020)
+  once for each living that has a due tick. It is not an event kind. The
+  pulse keeps the caps, lateness and strikes for it.
 - **Regen is not in `std`.** The reference kit (PRD unit U6) may ship an
   example. It is optional and not part of `std`.
 - **Clocks.** `Master:heartbeat` does its own sweep first. Then the pulse
@@ -133,7 +148,8 @@ Facts from the code and docs:
 - Needs a lexlegis law, `PulseLaw`, with a model of the buckets. Its actions
   cover every value of `every` and `spread` from 1 up, shared and spread
   ticks, subscribe, unsubscribe, destroying a subscriber, a config change at
-  run time, a work cap that causes lateness, catch-up, group caps, items that
+  run time, a work cap that causes lateness, catch-up on and off for each
+  pulse, an object in two pulses, no pulse daemon, group caps, items that
   move between inventories, a restore, a hook that raises, and the cursor
   after a timed-out call. A timeout cannot be tested in a law. It needs a
   driver-level test that a looping subscriber is counted as a strike and then

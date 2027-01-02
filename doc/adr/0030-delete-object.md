@@ -41,10 +41,11 @@ Facts we checked:
   a string or is too long, a queue that is full, and a `valid_delete` that
   refuses.
 - **The optional callback** works as for `restore_object`: when the delete has
-  run, the driver calls `obj:method(err)` in a later apply, with `err` empty on
-  success. The object is checked when the call runs, as for the other
-  callbacks. A system that must be sure the data is gone (a character
-  deletion) uses it.
+  run, the driver calls `obj:method(key, err)` in a later apply, with `err`
+  `nil` on success and a string on failure (the shape of `restore_object`'s
+  callback, without `data`). The object is checked when the call runs, as
+  for the other callbacks. A system that must be sure the data is gone (a
+  character deletion) uses it.
 - **Deleting a key that does not exist is not an error.** The call is
   idempotent, so a retry after a crash is safe.
 - It is **ordered with saves and loads** on the same queue. A save queued
@@ -59,10 +60,16 @@ Facts we checked:
 
 - It is called at queue time, as `valid_save` is. A refusal raises in
   `delete_object`.
-- **The default rule is the rule of `valid_save`** for the same key: the code
-  that may save a prefix may delete it, and nothing else may. A builder file
-  cannot delete a protected family. The lib's `Characters` daemon is on the
-  list for every character family (ADR 0027).
+- **The default rule is the rule of `valid_save`** for the same key: the
+  files that may save a prefix may delete it, and nothing else may. A builder
+  file cannot delete a protected family.
+- **A prefix may have several owner files.** Today a `PROTECTED` entry names
+  one file. For a character family it names a list, fixed in `master.lua`
+  and never changed at run time: the family's daemon,
+  `lode/util/chardoc.lua` and `lode/daemons/characters.lua` (ADR 0015 shows
+  the form). So `Characters` may delete every character family because it
+  is on each list, and the `valid_save` rule is unchanged.
+  `doc/contracts/master-object.md` changes first.
 - The master may add rules. It cannot widen the default for a protected
   prefix without a change to `PROTECTED`.
 
@@ -77,14 +84,24 @@ Facts we checked:
 
 ### What the lib does (ADR 0027)
 
-- `Characters.forget(name)` calls `delete_object` for every registered family
-  and waits for the callbacks. A character is marked deleted only after every
-  family has answered. If one fails, the daemon logs it and retries later.
-- **Before it deletes,** `forget` **drops the name from every dirty set** and
-  makes each `chardoc` refuse to save that name until the character logs in
-  again. Otherwise a flush after the delete would make the key again. The
-  order is: stop saves, delete, then allow a new character with that name to
-  start blank.
+- **The flow is ADR 0027's** ("Deleting"): `Characters.forget(name)` stops
+  saves of the name, calls `delete_object` for every registered family, and
+  waits for the callbacks. If one fails, it logs and retries. This ADR only
+  adds the efun it needs. A character is marked deleted only after every
+  delete has answered, and only then may a new character take the name.
+- **A prerequisite: a character-delete flow.** `accounts.lua` has no way to
+  delete a character today. The accounts contract
+  (`doc/contracts/accounts.md`) gains one first, and that flow calls
+  `Characters.forget`. **Decision for the owner.**
+- **`forget` covers the keys outside the families too.** A character also
+  has `player/<name>`, `name/<name>` and its preferences at
+  `state/lode/util/prefstore/<name>` (`doc/lib/prefs.md`; the time zone of
+  ADR 0037 is one of them). The accounts daemon deletes `name/<name>`,
+  because it owns `name/`. `lode/daemons/characters.lua` is added, in
+  `master.lua`, to the owner lists of `player/` and `state/`, so `forget`
+  deletes the other two. This gives `Characters` the right to save those
+  prefixes too. It is lib code that no builder can replace (ADR 0011).
+  **Decision for the owner.**
 - The `{deleted = stamp}` marker and the wording "cleared" of the first draft
   of ADR 0027 are dropped. A new character with the same name simply finds no
   document.
