@@ -21,6 +21,14 @@ Treat it as a requirement of every feature that sends text to a player:
 - A feature whose PRD or contract has a conflict between speed, looks and
   accessibility is a design question. Raise it. Do not settle it silently.
 
+## Go or Lua
+
+Code goes in Go (the driver) only if it is a pure function of plain data, a
+security boundary, or too costly for the loop's execution limit. If it calls a
+hook, touches objects or decides a rule of play, it stays in Lua (the lib).
+Measure the Lua version before you move it. Every new efun is a contract that
+each future VM must bind.
+
 ## Mandatory Documents
 
 Read ALL of these, in full, before any task:

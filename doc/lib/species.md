@@ -26,6 +26,7 @@ an inline table on an NPC. Lode's own files are plain tables.
 | `add`, `remove` | Same entry form. Counts to add or take away. |
 | `tags` | Tags to add. |
 | `remove_tags` | Tags of the base to drop. |
+| `voice` | Voice id (ADR 0053, proposed). Opaque to `std`, inherited from the base, and a new value replaces it. Optional. |
 | `game` | Plain data: strings, numbers, booleans and tables of them. Depth at most 4, at most 64 entries. Never objects or functions. |
 
 ## Composition rules

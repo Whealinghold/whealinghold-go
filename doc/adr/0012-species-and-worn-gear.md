@@ -1,5 +1,9 @@
 # ADR 0012: Species, tags and worn gear in `std`
 
+Amended by ADR 0050 (proposed): `sight` and `notice`, below. Amended by ADR
+0053 (proposed): a species may set an optional `voice`, an opaque id composed
+like `tags` and never read by `std`.
+
 Status: built. Guides: `doc/lib/species.md` and
 `doc/lib/slots.md`. Contract: `doc/contracts/object-model.md` (L18).
 
@@ -41,6 +45,10 @@ rules of play.
   packs, never in `std` code. A test scans `std` and `util` for a banned-word
   list, and a non-fantasy fixture runs through the same tests as the fantasy
   one.
+- **Amendment (ADR 0050): sight and notice.** A species may set `sight`
+  (`{ from, to }`, whole numbers in -100..100) and `notice` (0 to 100). They
+  are read by `Living:sight()` and `Living:notice()`, and `std` compares no
+  quantity with a stat.
 - **Player species is saved by name only.** The record `player/<name>` gains
   `species`. The resolved body is rebuilt from it at login.
 
@@ -64,7 +72,8 @@ rules of play.
 - O2: where a new character gets a species. There is no character creation
   hook yet. This is a product and accounts decision and needs its own ADR.
   Until then a player has the configured default species, which is empty.
+- Losing a slot at run time, in memory only, for a monster (ADR 0041).
 - Tags that change at run time (a curse). A game can override `has_tag`.
 - Per-slot layer narrowing in a species.
-- NPC equipment loadouts, and auto-removing a worn item on drop (it is
-  refused instead).
+- NPC equipment loadouts (now ADR 0039), and auto-removing a worn item on
+  drop (it is refused instead).

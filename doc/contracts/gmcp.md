@@ -71,6 +71,7 @@ Standard packages the std lib will send, all subscription checked:
 | `Room.Players` | `[{"name": "Alice"}, {"name": "Bob"}]` | After `Room.Info`, when who is in the room changes. Only players this one can see. |
 | `Comm.Channel.Text` | `{"channel": "gossip", "talker": "Alice", "text": "hello"}` | A line on a channel, sent beside the plain text. `text` has markup stripped. |
 | `Comm.Channel.List` | `[{"name": "gossip", "caption": "Gossip"}]` | Login, and when the player's channels change. |
+| `Who.List` | `[{"name": "Alice", "fields": {"level": "level 12", "title": "Wanderer"}}]` | When the player types `who`. Never pushed on login or logout. Each value is plain text, markup stripped. |
 
 Unlisted packages are not part of the std lib. Builders that add one use the `Lode.`
 prefix and document it next to the code that sends it.
@@ -92,6 +93,7 @@ no text meaning (map coordinates). Use `gmcp()`'s result only to skip work, neve
 | `Room.Players` | The "Also here: ..." line of the room text. |
 | `Comm.Channel.Text` | The channel line itself. The package is a copy for client-side logs and panels. |
 | `Comm.Channel.List` | The `channels` command lists them as text. |
+| `Who.List` | The `who` lines themselves. |
 
 Status: this is the rule the std lib will follow when it sends these packages. The `/map` demo
 in `lode/master.lua` is the only sender today and follows it for coordinates only.
