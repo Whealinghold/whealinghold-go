@@ -124,6 +124,7 @@ Facts we checked:
 
 ## Not decided here
 
+- **Skills that need a body part.** ADR 0041 adds `needs_slot` to a pack skill.
 - **Doors and routines.** May a walking NPC open a door? The allow-list has
   `open`, so a routine can, but whether a locked door refuses an NPC without
   a key is ADR 0034's.

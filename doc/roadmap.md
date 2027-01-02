@@ -157,6 +157,11 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Stacks and materials, crafting, sockets and sets, salvage | 0023 to 0026 | lib |
 | Gated exits, reputation, patrons | 0029, 0018, 0019 | lib |
 | NPC spawn and reset, behaviour, loadout, loot points, drops, corpses | 0038, 0039 | lib |
+| Combat, damage and death (vitals, events, the combat fight) | 0040 | lib |
+| Limb damage and severing (optional) | 0041 | lib |
+| Damage types and defenses | 0042 | lib |
+| Damage over time and healing over time | 0043 | lib |
+| Damage pipeline, mitigation hooks and helpers | 0044 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |

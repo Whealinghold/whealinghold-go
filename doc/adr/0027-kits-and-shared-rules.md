@@ -102,6 +102,8 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 | **needs** | a requirement text such as `heat < high and effect:flying` (ADR 0029). The only meaning of the word | a recipe's list of inputs (`inputs`, ADR 0024), a hook's note of what it relies on (`relies_on`, ADR 0020) |
 | **grant** | a passive effect id that a source carries (ADR 0028) | a timed effect |
 | **status** | a source that a living has for a while, with an end time (ADR 0028) | a grant, or a condition |
+| **type** | a damage type id such as `fire` or `electric` (ADR 0042) | a slot kind, an item kind or an event kind |
+| **meter** | a named bounded number on a living, such as life (ADR 0040) | a stat, a band or a counter (ADR 0015) |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -120,10 +122,10 @@ text rules of `doc/lib/conventions.md` apply to the defaults.
 `doc/lib/conventions.md` says std holds no quantities. A few numbers are
 mechanism, not game rules, and they are allowed: an item's **level**, its
 **durability** and **condition**, a stack's **count**, a material's
-**properties**, and a wallet's **balance** (ADR 0035, which Lode changes only
-when a game rule calls it). Lode stores them, saves them and shows their
-band. It never compares one to a stat, never spends one on its own, and
-never decides what it does.
+**properties**, a living's **vitals** (ADR 0040) and a wallet's **balance**
+(ADR 0035, which Lode changes only when a game rule calls it). Lode stores
+them, saves them and shows their band. It never compares one to a stat,
+never spends one on its own, and never decides what it does.
 What it does is a hook that a game writes. The conventions list is updated
 when the first of these is built.
 
@@ -231,8 +233,12 @@ the commands. So:
   measure is ever a label. A game's own ids fold into one value, `game`.
 - **One exception:** `events{kind}` (ADR 0020) has one value for each Lode
   event kind, plus `game`. Lode fixes that list, so no game can grow it.
-  About 45 kinds are proposed. The list must stay below 64, and the law test
-  of ADR 0020 checks it.
+  About 54 kinds are proposed (ADRs 0040 to 0043 add nine: seven `living_`
+  kinds, `limb_down` and `status_tick`). The list must stay below 64, and the
+  law test of ADR 0020 checks it.
+- **Hook order conventions** (ADR 0044): 20 to 49 the game's conversion, 50
+  the world, 60 to 66 the shipped defenses, 68 absorbing layers, 70 and above
+  see the final number. They are not enforced.
 - Proposed names (each ADR's Consequences says which it uses):
   `events{kind}` and `events_outcome{event}` (ADR 0020), `timed_action{event}`
   (ADR 0016), `pulse{event}`, `stats{event}`, `reputation{event}`,
@@ -241,13 +247,18 @@ the commands. So:
   (ADR 0028), `map_events{event}` (ADR 0031), `quest{event}` (ADR 0032) and
   `party{event}` (ADR 0033) and `npc{event}` (ADRs 0038 and 0039). That is 18
   names and at most about 200 series (64 for `events`, 8 for each of the
-  others). ADRs 0034 to 0036 must name theirs in the same way.
+  others). ADRs 0034 to 0036 must name theirs in the same way. ADR 0040 adds
+  `combat{event}` ADR 0041 adds `limb{event}` and ADR 0042 adds
+  `defense{event}` ADR 0043 adds `dot{event}` and ADR 0044 adds
+  `damage{event}`.
 - **What is already used.** The lib uses about 20 names today (`time_`,
   `encounter_`, `linkdead`, `logins`, `llm_replies` and others), and
   `command` has one series for each command name. With the 18 above that is
-  about 38 of the 64 names, before the names of ADRs 0034 to 0036. Past 64 names or 512 series `metric_count`
-  raises, and the lib's `pcall` wrappers would then drop metrics without a
-  word, so the budget is checked, not hoped for.
+  about 38 of the 64 names, before the names of ADRs 0034 to 0036. ADRs 0040 to
+  0044 add five more (`combat`, `limb`, `defense`, `dot`, `damage`). Past 64
+  names or 512 series `metric_count` raises, and the lib's `pcall` wrappers
+  would then drop metrics without a word, so the budget is checked, not
+  hoped for.
 - Each ADR that adds a name lists the values of its `event` label. A lint in
   `check-game` cannot count lib names, so the law test for each system does,
   and one test counts every name and series the lib can make.
@@ -272,6 +283,11 @@ The ADRs were not written in the order they must be built. The order is:
 | after 0020 | ADR 0035 (wallets) | money moves through events and `chardoc` |
 | after 0035, 0037 | ADR 0036 (banks) | the wallet document, `Chardoc.edit`, and dates in the player's zone |
 | after 0020, 0021, 0023, 0035 | ADR 0038 and ADR 0039 (`lib/npc.md`), with 0016 for skills in packs | spawn, loadout, drops and corpses use the pipeline, item levels, stacks and wallets |
+| after 0020, with 0016, 0028 | ADR 0040 (combat, damage, death: vitals, the seven `living_` kinds, the combat fight) | it wires 0038 and 0039 to a real fight, and needs no battle map |
+| after 0040, 0012, 0028 | ADR 0041 (limb meters, disabled limbs, severing for monsters) | optional, and a game that leaves `limbs.kinds` unset pays nothing |
+| after 0040, 0028 | ADR 0042 (damage types as data, defenses as grants, the order of the hooks) | works with or without limbs, and a game with no types sees `hit` only |
+| after 0028, 0040 | ADR 0043 (damage over time: `ticks`, `dot`, `hot`, the round tick) | with 0042 for types, and it needs no limbs |
+| with 0040 | ADR 0044 (one door for damage, `ev:write`, `ev:absorb`, `ev.result`, the trace, the mitigation helpers) | it completes 0040, so build it with 0040 |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

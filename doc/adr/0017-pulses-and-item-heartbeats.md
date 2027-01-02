@@ -144,6 +144,8 @@ Facts from the code and docs:
 
 ## Not decided here
 
+- **Regen and ticks in a fight.** ADR 0040 adds the `regen` pulse, and ADR 0043
+  runs a status tick once for each round in a fight.
 - Whether the cap is a count (the current lean) or a share of the work
   budget, which adapts to load.
 - The batch size N. Measure first.

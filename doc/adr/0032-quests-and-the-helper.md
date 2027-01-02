@@ -628,6 +628,9 @@ Steps 1 and 2 give a working quest system with a journal and no helper.
 
 ## Not decided here
 
+- **Kill steps.** A step that counts a kill hooks `living_die` in `after`
+  (ADR 0040), which carries `killer` and `contributors`.
+
 - **Resetting a quest by hand,** and a limit on repeats. Both are a hook
   today.
 - **Guild or raid quests** with a shared document and a roster. A party quest

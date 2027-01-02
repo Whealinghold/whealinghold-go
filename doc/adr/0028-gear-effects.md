@@ -218,7 +218,8 @@ The id is the file name, as for a recipe. A file that returns `false` removes
 a shipped status. Fields:
 
 - `name` is the word a player reads. `duration` is a whole number of seconds,
-  1 or more, at most `status.max_duration` (default 86400).
+  1 or more, at most `status.max_duration` (default 86400). A status may give
+  `ticks` instead (ADR 0043), and `dot` or `hot` for damage or healing.
 - `grants` and `hooks` are exactly the fields above, with the same limits.
   A tick hook works as for gear, and the subscription rule below holds.
 - `tags` are opaque words (ADR 0027). A cure or a dispel names tags.
@@ -353,6 +354,11 @@ effects they grant and the hooks they carry, in order. It is the answer to
 
 ## Consequences
 
+- **Later ADRs build on this one.** ADR 0041 registers a `Gear.exclude`
+  predicate for disabled limbs. ADR 0042 gives six grant prefixes a meaning
+  (`immune_`, `resist_`, `vuln_`, `soak_`, `amp_`, `pierce_`). ADR 0040 and
+  ADR 0044 make the default `on_gear_tick` call `receive_damage` and
+  `receive_heal`. ADR 0043 adds `ticks`, `dot` and `hot` to a status.
 - No driver change. The work is `lode/util/gear.lua` (`Gear.sources`,
   `Gear.exclude`, `Effects`), `lode/util/status.lua` and
   `lode/daemons/status.lua`, the `status { }` constructor, the `scope`, `as`
@@ -403,7 +409,8 @@ effects they grant and the hooks they carry, in order. It is the answer to
 - **Statuses with no end.** A status needs a duration today. One that lasts
   until removed would also serve as a flag (a quest stage, a mark), so it
   waits for the question of per-character flags.
-- **Durations in rounds or turns.** A status ends by wall-clock time only. A
+- **Durations in rounds or turns.** ADR 0043 adds `ticks`, a count of the
+  clock the living is on. Otherwise a status ends by wall-clock time only. A
   fight that wants "three rounds" or a turn-based game needs a named clock
   (`clock = "round"`). The field is left open for it, and ADR 0016 is where the
   clocks are defined.
@@ -413,6 +420,9 @@ effects they grant and the hooks they carry, in order. It is the answer to
   strongest wins" is a game hook that reads `Effects.value`.
 - **Conditions on a grant** ("only at night"). A carried hook can check the
   world, and a game can wrap `Effects.has`. Lode adds nothing.
-- **`gear_round`.** It waits for combat.
+- **`gear_round`.** Not needed. ADR 0043 runs a tick hook once for each round
+  in a fight, as `gear_tick`, and adds `ticks`, `dot` and `hot` to a status.
+  ADR 0040 makes the default `on_gear_tick` write meters, and death clear
+  statuses.
 - **Curses.** An item that cannot be removed is `can_remove` (ADR 0012 hooks),
   and a cursed effect is a grant. Nothing new is needed, and nothing is shipped.

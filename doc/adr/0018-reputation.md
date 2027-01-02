@@ -307,6 +307,10 @@ the prefix to `PROTECTED`, and the deletion of a character deletes it (see
 
 ## Not decided here
 
+- **Kills.** ADR 0040's `living_die` is the event a kill step or a
+  reputation change hooks, in `after`. It carries `killer` and
+  `contributors`. Lode adds no rule.
+
 - **Who holds a standing.** An NPC or faction holding standing towards another
   faction, and a standing shared by an account.
 - **Command names** and how they sit with the other commands.

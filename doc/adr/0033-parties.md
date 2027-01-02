@@ -142,7 +142,8 @@ It lives in memory only. It knows nothing of combat, rows, feet or quests.
 - The **guide** is the party's leader. If the leader is **down** (part 5), the
   guide is the emergency leader. If that one is down too, or none is set,
   there is no guide and nobody follows.
-- **Down** is a hook, `is_down(party, who)`, default `false`. A game says
+- **Down** is a hook, `is_down(party, who)`, default `false` (with ADR 0040
+  built, `Combat.is_down(who)` or dead). A game says
   what dead, a ghost or unconscious means. `std` never reads a hit point.
 - **When the guide walks an exit**, each member follows if **all** hold:
   - `party_follow` is on, and the member is not the guide;

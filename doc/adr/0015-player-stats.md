@@ -116,6 +116,8 @@ queue gets under load.
 
 ## Not decided here
 
+- **Which events count.** Kills and damage come from `living_damage` and
+  `living_die` `after` hooks (ADR 0040, 0044).
 - **Leaderboards.** `list_objects` returns only keys, at most 10000, with no
   sorting or sums. The likely answer is a small top-N document per counter,
   written at flush time. A driver-side aggregate is only worth discussing if

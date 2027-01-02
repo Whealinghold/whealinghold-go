@@ -327,6 +327,10 @@ logout).
 
 ## Not decided here
 
+- **Wear on a hit.** Armour and weapon wear from combat is a kit `after`
+  hook on `living_damage` that calls `Condition.wear` (ADR 0040). Lode ships
+  none by default.
+
 - **One number for the whole item.** An item has one condition. A suit with
   separate plates, or a cyber-limb with several systems, would need parts that
   each have a condition. That is an extension, and the events and bands would

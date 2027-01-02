@@ -192,7 +192,7 @@ return behaviour {
   strings, most wanted first, for example `{ "heal", "flee", "damage" }`. The
   default answers `{ "damage" }`. The fantasy kit replaces it with a rule
   that reads `npc:hp_fraction()` (a game hook) and the foes in the fight.
-  Lode reads no hit points itself.
+  Lode reads no hit points itself (ADR 0040's vitals are a number it stores).
 - **N16. Choosing.** For each intent in order, Lode looks for skills in the
   NPC's packs whose tags include it, that are off cooldown and for which
   `npc:can_use_skill(id, target)` answers true (default true). The first
@@ -277,8 +277,10 @@ return behaviour {
   ```
 
   - `level` and `max_hp` come from `Stats(def)`. The default reads the
-    file's `level` and `max_hp` when they are numbers, else 0. `std` reads
-    neither: only this daemon does. A game that keeps them elsewhere writes
+    file's `level` and its life meter (`vitals = { life = n }`, ADR 0040, or
+    `max_hp` in a game with no vitals) when they are numbers, else 0. `std`
+    reads neither: only this daemon does. A game that keeps them elsewhere
+    writes
     `game/loot/stats.lua`, which shadows the default as a whole and returns
     `function(def) return { level = n, hp = n } end`.
   - `abilities = { "flies", "poison_bite" }` is a list of ids on the NPC.

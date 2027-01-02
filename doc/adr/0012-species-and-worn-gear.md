@@ -64,6 +64,7 @@ rules of play.
 - O2: where a new character gets a species. There is no character creation
   hook yet. This is a product and accounts decision and needs its own ADR.
   Until then a player has the configured default species, which is empty.
+- Losing a slot at run time, in memory only, for a monster (ADR 0041).
 - Tags that change at run time (a curse). A game can override `has_tag`.
 - Per-slot layer narrowing in a species.
 - NPC equipment loadouts (now ADR 0039), and auto-removing a worn item on

@@ -192,6 +192,10 @@ writes its own (a scrapper's terminal in a science-fiction game) ignores it.
 
 ## Not decided here
 
+- **Severed parts.** A corpse's `origin()` may list `missing` slot kinds
+  and carry a `sever_drops` part (ADR 0041, ADR 0039). Butchery may read
+  them. Lode adds no rule.
+
 - **The salvage-recipe route,** an uncraft recipe for one item class, and a
   per-item `salvage = { ... }` override. Both are cut for the first version.
 - **`fail_yield`** (a partial return on failure) and a bulk form,

@@ -132,6 +132,10 @@ A hook gets the event. It may:
 - call `ev:emit(kind, data, apply)` to queue a follow-up event;
 - call `ev:chance(p)` for a random outcome that a preview can recognise.
 
+ADR 0044 adds to this API: `ev:write(meter, delta, why)` and
+`ev:absorb(meter, cap)` (pure records that `apply` makes), `ev.result` for
+`after` hooks, and `data.original`.
+
 A hook may read any state. Because `data` is copied once, a hook that changes
 a field does not change the emitter's own table. A table inside `data` is
 shared (a shortcut: copy deeper if a kind needs it).
@@ -355,6 +359,11 @@ Two rules keep the player's ear free:
   each action when combat arrives.
 - **Calendar subscribers** (`doc/lib/calendar.md`) stay. They announce time.
   They do not change an outcome.
+- **Damage** (ADRs 0040 to 0044). The `living_damage.resist` example is now
+  the default hooks of ADR 0042 (`living_damage.percent` and others). A
+  follow-up of `living_damage` or `living_heal` is run through the target's
+  `receive_damage` or `receive_heal` method (ADR 0044), not by the daemon
+  alone.
 
 ### Tooling
 
@@ -409,9 +418,10 @@ Two rules keep the player's ear free:
 
 ## Not decided here
 
-- **Which events ship first.** Damage waits for combat. The first kinds are
-  probably `living_move`, `item_take` and `item_drop`, because they exist
-  today.
+- **Which events ship first.** The first kinds are probably `living_move`,
+  `item_take` and `item_drop`, because they exist today. ADR 0040 adds the
+  combat kinds: `living_attack`, `living_damage`, `living_heal`,
+  `living_down`, `living_die`, `living_revive` and `living_flee`.
 - **Whether every state change goes through it.** We lean towards a chosen set
   of key behaviours, so the cost stays low and the list is short.
 - **Replay and logging.** Events are data, so they could be logged and

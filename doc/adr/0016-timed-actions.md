@@ -137,7 +137,11 @@ Facts from the code:
   (`-heartbeat`). That is a small driver change, and the `/healthz`
   threshold must follow it. A game that wants 1 second can then choose it.
   Nothing has been measured.
-- **Whether damage interrupts by default.** Left to the game's rules.
+- **Whether damage interrupts by default.** No. ADR 0040 ships the
+  interrupt as a fantasy kit hook, and the game's `interrupts` decides.
+- **Ticks of a timed action in a fight.** A timed action counts the same
+  ticks as a counted status: a heartbeat outside a fight and a round inside
+  it (ADR 0043 reuses this rule, and changes nothing here).
 - **Queued actions**, so a second cast waits instead of interrupting.
 - **Resources:** mana, cooldowns and components. They are game rules.
 - **The tick daemon's cost** with many actors. Measure first.

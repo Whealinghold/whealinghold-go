@@ -74,9 +74,10 @@ filter. It ships no pool. The fantasy kit may ship a sample.
   with a weights table over a single formula string, because a game's
   numbers always end up needing an `if`.
 - **Level and hit points come from one small file,** `Stats(def)`
-  (`lode/loot/stats.lua`). The default reads the file's `level` and `max_hp`
-  when they are numbers, and counts 0 when not. Only the NPC daemon reads
-  them: `std` does not know what hit points are (`conventions.md`). A game
+  (`lode/loot/stats.lua`). The default reads the file's `level` and its life
+  meter, `vitals = { life = n }` (ADR 0040), or `max_hp` in a game with no
+  vitals, when they are numbers, and counts 0 when not. Only the NPC daemon
+  reads them: `std` does not know what hit points are (`conventions.md`). A game
   that keeps them elsewhere writes `game/loot/stats.lua`. We say this
   plainly because it is a shortcut: a game with no `max_hp` field on its NPC
   files gets no credit for hit points until it overrides.
@@ -195,9 +196,13 @@ per-currency or per-area scale. The scale can grow that later.
 - **Drop quality from the NPC's level.** A hook at `modify` can set it.
   Lode ships none.
 - **A per-area or per-currency money scale.**
-- **Loot points for players,** or for an item.
-- **Wiring the encounter to `Npc.die`.** This is combat's decision. Until a
-  game does it, nothing calls `Npc.die`, and the parts can be tested with a
-  fake caller.
+- **Loot points for players,** or for an item. Also for defenses: a monster's
+  resistances are data on its file (ADR 0042), and the default score ignores
+  them. A game that wants them writes `game/loot/score.lua`.
+- **Wiring the encounter to `Npc.die`.** Decided in ADR 0040: the default
+  `on_die` of an NPC calls `Npc.die`, from the event `living_die`. Its
+  `Stats(def)` reads the life meter (`vitals = { life = n }`).
+- **Severed parts.** ADR 0041 adds `sever_drops` and a `missing` list in
+  `origin()`, for games that use limbs.
 - **Rare "unique" drops** and a drop ledger that says how many of an item
   exist. Unique gear is the owner's `exceptions` today.

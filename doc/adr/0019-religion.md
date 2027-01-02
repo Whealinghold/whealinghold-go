@@ -305,7 +305,7 @@ collision.
 - **Repeated wrath.** A curse that keeps acting is a status with a tick hook
   (ADR 0028), which the game applies from an `after` hook on `patron_wrath`.
   Lode fires the entry and exit events only.
-- **An avatar's death.** The kind that a death emits waits for combat.
+- **An avatar's death.** The kind is `living_die` (ADR 0040).
 - **Relations across three or more pantheons** beyond the rules above.
 - **Patrons that grant power to non-followers,** such as a shrine blessing.
 - **Several servers.** Memory values are only right with one game loop in one
