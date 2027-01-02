@@ -305,11 +305,12 @@ A **channel** is a file, `channels/<id>.lua`:
 | `default` | whether a character who has not chosen is on it |
 | `join` | lowest role that may be on it (`player`, `moderator`, ...) |
 | `can_join(who)` | optional function: a game rule on top of `join` |
-| `audience` | `"all"` (default), `"party"`, or `function(speaker) -> list` |
+| `audience` | `"all"` (default), `"party"`, `"room"`, or `function(speaker) -> list` |
 | `history` | lines kept for each listener, up to the global cap |
 
-- **Lode ships two channels:** `ooc` (`default = true`, for everyone) and
-  `staff` (`join = "moderator"`, `default = true` for those who may). Both are
+- **Lode ships three channels:** `ooc` (`default = true`, for everyone),
+  `looc` (local OOC: `audience = "room"`, `default = true`, see below) and
+  `staff` (`join = "moderator"`, `default = true` for those who may). All are
   neutral. A game adds its own files, or removes one with `false` (ADR 0027,
   merge by id). Lode ships `party` too, which exists when ADR 0033 does.
 - **A channel a character may not join does not exist for them.** It is not
@@ -353,6 +354,26 @@ A **channel** is a file, `channels/<id>.lua`:
   member is gone and misses the line). A function gives a game its own:
   a guild, the speaker's area (`Area.of`, ADR 0014), a faction. It returns
   livings, and the seal (part 8) removes anyone who has the channel off.
+- **Local OOC.** A player who wants to step outside the story for the
+  people in the room ("brb, phone") uses `looc <text>`: "LOOC, Ann: brb." It
+  is a channel with `audience = "room"`: every other player in the speaker's
+  room who has it on. An in-character player simply has `looc` off
+  (`/channels off looc`) and hears nothing of it. There is no IC or OOC
+  state on a character, because a state cannot be heard: each line says
+  what it is, in the fixed order of every channel line. Like `ignore`, the
+  seal keeps the opt-out, and the speaker is **not told** who did not
+  receive the line (that would show another player's settings). It is
+  private and not voiced, so a deaf listener gets it and nothing is
+  respelled. The default is on. An in-character game sets `default = false`
+  in its `game/config/comm.lua` overlay, and then a player opts in, and a
+  character with it off who tries to speak is told how to turn it on (as
+  above). **A hidden speaker is refused before any event** with
+  `texts.cannot_while_hidden` ("You cannot do that while hidden."), because
+  the line would show that someone is in the room, and ADR 0050 says a
+  hidden thing cannot be told from an absent one. A listener who cannot see
+  the speaker is not a reason to drop the line: a blind player must still
+  get it, so the speaker is named as in any channel. Without `Stealth` built
+  nothing is hidden and the check does nothing.
 - **The party channel is a channel.** `party say <text>` is the command ADR 0033
   left "not decided". The bare `party <text>` is not speech: `party` takes
   subcommands, and an unknown one gets the reply of ADR 0054.
@@ -481,7 +502,8 @@ take 0), or the file fails to load with a message.
 - **Texts** are data, in `texts` (ADR 0027): the line templates for each mode,
   `someone`, `unknown`, `cannot_speak`, `not_taking_tells`, `no_reply`,
   `too_fast`,
-  `too_long`, `channel_off`, `not_in_party`. The defaults are neutral words.
+  `too_long`, `channel_off`, `not_in_party`, `cannot_while_hidden`. The
+  defaults are neutral words.
 - **Metric:** one name, `comm{event}`, with eight values: `say`, `whisper`,
   `tell`, `channel`, `refused`, `overheard`, `ignored` (a listener removed by
   an ignore) and `filtered` (removed by the seal for another reason). No
@@ -510,7 +532,7 @@ take 0), or the file fails to load with a message.
 
 - a channel id that fails the pattern, repeats one, or equals a command word;
 - a channel with an unknown `join` role, or `audience = "party"` with no
-  parties (a note);
+  parties (a note), or an `audience` that is not one of the four forms;
 - a voice with no `verb`, a `verb` over 24 characters or with a brace, a
   `letters` or `words` entry whose result is more than double, and a
   voice whose `fn` grows a 240-character test string past the bound (an
@@ -605,6 +627,9 @@ Each step is shippable alone.
   - a `lines` entry reaches only its listener, and a bad one is dropped by
     the seal; a voice that adds a brace falls back to `plain`; every text
     is escaped exactly once;
+  - `looc` reaches exactly the other players in the speaker's room who
+    have it on, including a deaf one, never a listener in another room,
+    and a hidden speaker is refused and emits no event;
   - a channel the character may not join is not listed, not suggested,
     and answers with the unknown-input reply;
   - a party invite or gift offer from an ignored name is refused with the
@@ -635,7 +660,8 @@ Each step is shippable alone.
   `ev.data.lines`, set by a `modify` hook and checked by the seal (part 2).
 - **Shout, yell and distance.** A sound in the next room. ADR 0052 has the
   same gap. `Comm` is one room for `say`.
-- **Directed say** (`say to Bo ...`), **emotes** and **poses**.
+- **Directed say** (`say to Bo ...`) and **poses**. Emotes are decided in
+  ADR 0058, as a fifth mode of `Comm`.
 - **Away or busy notes** on a `tell`, and **mail** to an offline character.
 - **Moderation:** a mute, a word filter, a report of a line, a moderator's
   view of private text. These need the moderation policy of the roadmap. The

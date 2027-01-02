@@ -88,6 +88,14 @@ listener to its own words (the seam for languages).
   listed, not suggested, and its verb gets the unknown-input reply.
 - C16. `audience = "party"` reaches other members of the speaker's party
   with it on, never a held member. A party line holds no room name.
+- C16a. `audience = "room"` reaches the other livings in the speaker's
+  room who are players with the channel on. It is private: no voice, no
+  sound sense, so a deaf listener gets it. Lode ships `looc` with it, and
+  a game sets `default = false` to make a room in-character unless a player
+  opts in. A speaker who is hidden (ADR 0051) is refused with
+  `texts.cannot_while_hidden` before any event, because the line would show
+  that someone is in the room (ADR 0050). The listener sees the speaker by
+  name, as in any channel. Nobody is told who has it off.
 
 ## 5. Policies and hooks on `Living`
 

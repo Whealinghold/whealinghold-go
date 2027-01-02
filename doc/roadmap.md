@@ -173,6 +173,8 @@ Each has a proposed ADR. The order to build them is the table in ADR 0027,
 | Communication: say, whisper, tell, channels, voices, ignore, history | 0053 | lib |
 | Unknown-input reply and the slash-verb rule | 0054 | lib |
 | Giving and receiving: NPC hand-in for quests, offers between players | 0055 | lib |
+| Pronouns and gender | 0057 | lib |
+| Emotes: groups, adverbs, targets, freeform | 0058 | lib |
 | Directions, room ids, map, Mudlet package | 0031 parts 1 to 4 | lib |
 | WebSocket transport and browser client | 0031 part 5 | driver and lib |
 | Quests and the quest helper | 0032 | lib |

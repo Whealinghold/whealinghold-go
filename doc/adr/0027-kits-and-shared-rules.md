@@ -119,6 +119,10 @@ shipped verb and take it (ADRs 0050, 0051 and 0053 amend
 | **channel** | a named chat line with members who turn it on or off, as data (ADR 0053) | a room, a party or a command |
 | **voice** | how a species or a status makes a speaker sound: a spoken verb and an optional respelling (ADR 0053) | a language, a skill or a stat |
 | **sense** | which sense a room line needs, `sight` or `sound` (ADR 0052) | a grant, a stat or a status |
+| **pronoun set** | a file of five words and a label for a living, such as `she/her` (ADR 0057) | a gender, a species or a voice |
+| **gender** | an opaque string on an NPC or species that a config map turns into a pronoun set (ADR 0057) | a pronoun set, or a field Lode asks a player for |
+| **emote** | a line about what a character does: a canned file or freeform text (ADR 0058) | a social command, a pose or a skill |
+| **adverb** | a word from a closed list that an emote may take (ADR 0058) | freeform text |
 
 - **`from` always means the low end of a band,** and each ADR says what it
   measures: item level (0021), percent (0022), 0 to 100 (0023).
@@ -368,6 +372,8 @@ The ADRs were not written in the order they must be built. The order is:
 | with 0053 | ADR 0054 (unknown-input reply, `unknown_say`, `command_unknown`) | it needs nothing, and ADR 0053 removes the bare line as chat |
 | after 0047; soft 0032, 0038, 0039, 0023, 0033, 0053 | ADR 0055 (giving and receiving: `can_receive`, NPC `wants` and `match`, origin, `Requests` for offers and party invites, `accept`, `decline`, `Transfer.batch`) | the receiver gate needs only `Living:give`; `wants` needs the NPC and quest files; origin needs the drops and stacks |
 | after 0031 parts 1 to 4; soft 0038, 0050, 0052 | ADR 0056 (virtual room servers: rooms built from a path, a grid and symbols, `World:path_of`, region fog bitmaps, the "around you" sentence) | ids, cells and the fog bitmap live in 0031's rules and map document; spawns, ambient senses and the sight gate are used only when built |
+| after 0012; soft 0050 | ADR 0057 (pronoun sets, `Pron`, `gender`, `/pronouns`) | it needs only the species field; the viewer rule uses the sight gate when built |
+| after 0053, 0057; soft 0038, 0050, 0051, 0052, 0054 | ADR 0058 (emotes: the `emote` mode of `Comm`, groups, adverbs, `emote info`, freeform) | it needs the `Comm` daemon and pronouns; the senses, hiding, NPC routines and the typo suggestion are used only when built |
 | last | ADR 0031 part 5 (WebSocket and web client, a driver change) | it changes nothing in parts 1 to 4 |
 
 Each wave is shippable alone. A game that uses nothing from a later wave sees

@@ -111,6 +111,8 @@ doc/
     0054-unknown-input.md       a typo reply for a line no command takes (proposed)
     0055-giving-and-receiving.md  give to NPCs and players, wants, origin, offers (proposed)
     0056-virtual-room-servers.md  wilderness rooms from a grid and symbols (proposed)
+    0057-pronouns-and-gender.md  pronoun sets, gender, player choice (proposed)
+    0058-emotes.md              one emote command, groups, adverbs, targets, freeform (proposed)
 ```
 
 ## Rules
